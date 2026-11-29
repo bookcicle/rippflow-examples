@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "handlers": {
+    "order_handler": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    }
+  }
+}

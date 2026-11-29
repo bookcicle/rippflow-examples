@@ -1,0 +1,44 @@
+name: replayable-order-scoring
+version: 1.0.0
+durability:
+  mode: replayable
+  replay:
+    maxReplaySpanPhases: 4
+    requireExplicitHandlerSafety: true
+    allowIntraInvocationDag: true
+    maxIntraInvocationBranches: 4
+    joinPayloadContract: deterministic_canonical_v1
+    checkpointPolicy:
+      mode: adaptive_cost
+      assumedFailureRatePpm: 1000
+      targetRecoveryLatencyMs: 5000
+      workerMemoryMib: 1024
+phases:
+  normalize_order:
+    service: order_handler
+    requires: []
+    replaySafety: deterministic_replay_safe
+    estimatedDurationMs: 20
+    handlerSha256: "1111111111111111111111111111111111111111111111111111111111111111"
+  score_risk:
+    service: order_handler
+    requires:
+      - normalize_order
+    replaySafety: deterministic_replay_safe
+    estimatedDurationMs: 35
+    handlerSha256: "2222222222222222222222222222222222222222222222222222222222222222"
+  fetch_fx_rate:
+    service: order_handler
+    requires:
+      - normalize_order
+    replaySafety: nondeterministic_recorded
+    estimatedDurationMs: 80
+    recordIntentBeforeInvoke: false
+  charge_customer:
+    service: order_handler
+    requires:
+      - score_risk
+      - fetch_fx_rate
+    replaySafety: side_effect_idempotent
+    estimatedDurationMs: 120
+    terminal: true
