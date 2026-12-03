@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "handlers": {
+    "diag.offline": {
+      "wasm": "dist/offline_diag.wasm",
+      "wasmSha256": "2cb77e54f3c5c024fd6efcfac13253f032b7f6d9ab697358ee1df1032975675b",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowedPorts": [],
+          "requireHttps": true,
+          "allowLoopbackForLocalDev": false
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    }
+  }
+}

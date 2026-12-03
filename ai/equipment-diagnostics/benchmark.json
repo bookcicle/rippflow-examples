@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "app": "ai/equipment-diagnostics",
+  "title": "Reference Application 05 — Industrial Equipment Diagnostics (Air-Gapped Offline Edge + Connectivity-Gated Cloud LLM)",
+  "recordedAtUtc": "2026-12-03T11:11:00Z",
+  "providerExecutionMode": "deterministic_mock",
+  "liveCloudLlmUsed": false,
+  "runtime": {
+    "witAbiVersion": "rippflow:handler@1.0.0",
+    "witWorld": "rippflow-handler",
+    "embeddedEngine": "wasmtime 49.0.7",
+    "runtimeGroup": "wasm-micro",
+    "wasmMicroCaps": {
+      "maxLinearMemoryBytes": 33554432,
+      "fuelBudget": 50000000,
+      "wallClockTimeoutMs": 5000,
+      "maxHostCalls": 64,
+      "maxInputBytes": 262144,
+      "maxOutputBytes": 262144,
+      "maxExternalHttpCalls": 4,
+      "maxExternalHttpRequestBytes": 65536,
+      "maxExternalHttpResponseBytes": 262144,
+      "maxExternalHttpTimeoutMs": 3000
+    }
+  },
+  "artifacts": {
+    "offline_diag": {
+      "path": "dist/offline_diag.wasm",
+      "language": "rust (wasm32-wasip2)",
+      "sizeBytes": 152372,
+      "sha256": "2cb77e54f3c5c024fd6efcfac13253f032b7f6d9ab697358ee1df1032975675b",
+      "httpOutboundEnabled": false,
+      "wasmCompileLatencyUs": 27378
+    },
+    "cloud_diag": {
+      "path": "dist/cloud_diag.wasm",
+      "language": "rust (wasm32-wasip2)",
+      "sizeBytes": 191568,
+      "sha256": "5682e509f875b2a22530576a19320ad9d87106bf0648bdeb0a403e8c21b8d782",
+      "httpOutboundEnabled": true,
+      "allowedHosts": [
+        "127.0.0.1"
+      ],
+      "wasmCompileLatencyUs": 20771
+    }
+  },
+  "hostEnvironment": {
+    "platform": "Linux-7.3.6-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "arch": "x86_64",
+    "cpuCount": 32,
+    "containersUsedForExecution": false
+  },
+  "measuredBenchmarks": {
+    "standaloneAirGappedOfflineEdgeRun": {
+      "command": "rippflow edge run --workflow-def workflow.offline.json --handlers handlers.offline.json --db <tmp> --input <MS-DEV-00001> --json",
+      "networkCalls": 0,
+      "llmCalls": 0,
+      "samples": 5,
+      "coldProcessWallClockMs": [
+        43.75,
+        41.51,
+        34.83,
+        39.65,
+        52.3
+      ],
+      "p50Ms": 41.51,
+      "p95Ms": 52.3,
+      "notes": "Includes full cold CLI process startup, SQLite WAL init, Wasmtime component compile & instantiation, deterministic triage, and durable checkpoint commit with zero network access."
+    },
+    "fullThreePhaseCloudAssistedEdgeRun": {
+      "command": "rippflow edge run --workflow-def workflow.json --handlers handlers.json --db <tmp> --input <MS-DEV-00002> --json",
+      "httpCallsPerPhase": {
+        "local-threshold-triage": 0,
+        "cloud-assisted-analysis": 2,
+        "verify-and-publish": 4
+      },
+      "llmCalls": 1,
+      "simulatedBudgetCommittedMicroUsd": 605,
+      "samples": 5,
+      "coldProcessWallClockMs": [
+        64.46,
+        71.01,
+        64.95,
+        60.77,
+        68.11
+      ],
+      "p50Ms": 64.95,
+      "p95Ms": 71.01,
+      "notes": "Includes cold CLI startup, SQLite WAL checkpoints across 3 phases, both WASM components, 6 loopback HTTP broker calls, and deterministic mock LLM provider."
+    },
+    "sqliteWalCrashRecovery": {
+      "command": "rippflow edge recover --workflow-def workflow.json --handlers handlers.json --db <tmp> --tenant edge-local --json",
+      "measuredRecoverMs": 33.85,
+      "restoredShardCheckpoints": 1,
+      "skippedCompletedPhases": [
+        "local-threshold-triage"
+      ],
+      "resumedPhases": [
+        "cloud-assisted-analysis",
+        "verify-and-publish"
+      ]
+    }
+  },
+  "verificationSummary": {
+    "rustUnitTestsPassed": 9,
+    "rustUnitTestsFailed": 0,
+    "scenariosPassed": 9,
+    "scenariosTotal": 9,
+    "independentHarnessVerifier": "rf-cert-harness verify-diagnostics",
+    "autonomousActuationViolations": 0,
+    "airGapBoundaryProbeDeniedByHost": true
+  }
+}

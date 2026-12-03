@@ -1,0 +1,582 @@
+//! Shared LLM provider abstraction for the four AI-enabled Rippflow WASM reference applications.
+//!
+//! - Deterministic mock provider is ALWAYS the default for local dev & CI (zero paid keys).
+//! - Live OpenAI-compatible provider execution is fail-closed unless explicitly enabled via
+//!   `RIPPFLOW_EXAMPLES_ALLOW_LIVE_LLM=1` AND `RIPPFLOW_EXAMPLES_MAX_SPEND_USD` > 0.
+//! - Supports per-model pricing, per-provider concurrency tracking, structured JSON outputs,
+//!   idempotency/correlation caching (proving recovery does not duplicate completed LLM calls),
+//!   rate-limit (429), outage (503), and post-submission timeout accounting.
+
+use anyhow::{bail, Result};
+use budget_accounting::{AtomicBudgetLedger, ReconcileRequest, ReleaseRequest, ReserveRequest};
+use failure_injection::{FaultAction, FaultBoundary, FaultInjector};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPricing {
+    pub provider: String,
+    pub model: String,
+    pub input_micro_usd_per_1k: u64,
+    pub output_micro_usd_per_1k: u64,
+    pub max_concurrency: usize,
+    pub simulated_latency_ms: u64,
+    pub quality_tier: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmRequest {
+    pub provider: String,
+    pub model: String,
+    pub task_domain: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub system_prompt: Option<String>,
+    #[serde(default)]
+    pub iteration: u32,
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
+    #[serde(default)]
+    pub correlation_id: Option<String>,
+    #[serde(default)]
+    pub max_output_tokens: Option<u64>,
+    #[serde(default)]
+    pub context: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmUsage {
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub total_tokens: u64,
+    pub cost_micro_usd: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmResponse {
+    pub provider: String,
+    pub model: String,
+    pub mode: String, // "deterministic_mock" vs "live_openai_compatible"
+    pub response_id: String,
+    pub idempotency_cache_hit: bool,
+    pub latency_ms: u64,
+    pub structured_output: Value,
+    pub text: String,
+    pub usage: LlmUsage,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmErrorResponse {
+    pub status: u16,
+    pub code: String,
+    pub retryable: bool,
+    pub retry_after_ms: Option<u64>,
+    pub unknown_billing_outcome: bool,
+    pub message: String,
+}
+
+pub fn default_model_catalog() -> Vec<ModelPricing> {
+    vec![
+        ModelPricing {
+            provider: "mock-alpha".into(),
+            model: "meridian-fast-v1".into(),
+            input_micro_usd_per_1k: 250,
+            output_micro_usd_per_1k: 750,
+            max_concurrency: 4,
+            simulated_latency_ms: 18,
+            quality_tier: 0.86,
+        },
+        ModelPricing {
+            provider: "mock-beta".into(),
+            model: "meridian-pro-v2".into(),
+            input_micro_usd_per_1k: 1_500,
+            output_micro_usd_per_1k: 4_500,
+            max_concurrency: 2,
+            simulated_latency_ms: 35,
+            quality_tier: 0.96,
+        },
+        ModelPricing {
+            provider: "mock-gamma".into(),
+            model: "meridian-reasoner-v1".into(),
+            input_micro_usd_per_1k: 3_000,
+            output_micro_usd_per_1k: 9_000,
+            max_concurrency: 2,
+            simulated_latency_ms: 52,
+            quality_tier: 0.99,
+        },
+    ]
+}
+
+struct ProviderState {
+    catalog: BTreeMap<String, ModelPricing>,
+    active_by_provider: BTreeMap<String, usize>,
+    idempotency_cache: BTreeMap<String, LlmResponse>,
+    total_fresh_calls: u64,
+    total_cache_hits: u64,
+    call_log: Vec<Value>,
+}
+
+#[derive(Clone)]
+pub struct DeterministicLlmBroker {
+    state: Arc<Mutex<ProviderState>>,
+    budget: Option<AtomicBudgetLedger>,
+    faults: FaultInjector,
+}
+
+impl DeterministicLlmBroker {
+    pub fn new(budget: Option<AtomicBudgetLedger>, faults: FaultInjector) -> Self {
+        let mut catalog = BTreeMap::new();
+        for m in default_model_catalog() {
+            catalog.insert(format!("{}:{}", m.provider, m.model), m);
+        }
+        Self {
+            state: Arc::new(Mutex::new(ProviderState {
+                catalog,
+                active_by_provider: BTreeMap::new(),
+                idempotency_cache: BTreeMap::new(),
+                total_fresh_calls: 0,
+                total_cache_hits: 0,
+                call_log: Vec::new(),
+            })),
+            budget,
+            faults,
+        }
+    }
+
+    pub fn validate_live_provider_gate() -> Result<()> {
+        let enabled = std::env::var("RIPPFLOW_EXAMPLES_ALLOW_LIVE_LLM")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if !enabled {
+            bail!("LIVE_LLM_DISABLED: set RIPPFLOW_EXAMPLES_ALLOW_LIVE_LLM=1 and RIPPFLOW_EXAMPLES_MAX_SPEND_USD=<limit> to enable live OpenAI-compatible calls");
+        }
+        let max_usd: f64 = std::env::var("RIPPFLOW_EXAMPLES_MAX_SPEND_USD")
+            .unwrap_or_default()
+            .parse()
+            .unwrap_or(0.0);
+        if max_usd <= 0.0 {
+            bail!("LIVE_LLM_BUDGET_REQUIRED: RIPPFLOW_EXAMPLES_MAX_SPEND_USD must be > 0");
+        }
+        Ok(())
+    }
+
+    pub fn invoke(&self, req: &LlmRequest) -> std::result::Result<LlmResponse, LlmErrorResponse> {
+        let pricing = {
+            let g = self.state.lock().expect("llm state lock");
+            if let Some(ref idem) = req.idempotency_key {
+                if let Some(cached) = g.idempotency_cache.get(idem) {
+                    let mut hit = cached.clone();
+                    hit.idempotency_cache_hit = true;
+                    drop(g);
+                    let mut g2 = self.state.lock().expect("llm state lock");
+                    g2.total_cache_hits += 1;
+                    return Ok(hit);
+                }
+            }
+            let key = format!("{}:{}", req.provider, req.model);
+            g.catalog.get(&key).cloned().unwrap_or_else(|| ModelPricing {
+                provider: req.provider.clone(),
+                model: req.model.clone(),
+                input_micro_usd_per_1k: 500,
+                output_micro_usd_per_1k: 1_500,
+                max_concurrency: 4,
+                simulated_latency_ms: 20,
+                quality_tier: 0.90,
+            })
+        };
+
+        // Enforce provider-specific concurrency limit
+        {
+            let mut g = self.state.lock().expect("llm state lock");
+            let active = g.active_by_provider.entry(req.provider.clone()).or_insert(0);
+            if *active >= pricing.max_concurrency {
+                return Err(LlmErrorResponse {
+                    status: 429,
+                    code: "PROVIDER_CONCURRENCY_SATURATED".into(),
+                    retryable: true,
+                    retry_after_ms: Some(150),
+                    unknown_billing_outcome: false,
+                    message: format!(
+                        "provider '{}' reached concurrency cap {}",
+                        req.provider, pricing.max_concurrency
+                    ),
+                });
+            }
+            *active += 1;
+        }
+
+        let result = self.execute_admitted(req, &pricing);
+
+        {
+            let mut g = self.state.lock().expect("llm state lock");
+            if let Some(active) = g.active_by_provider.get_mut(&req.provider) {
+                *active = active.saturating_sub(1);
+            }
+        }
+
+        result
+    }
+
+    fn execute_admitted(
+        &self,
+        req: &LlmRequest,
+        pricing: &ModelPricing,
+    ) -> std::result::Result<LlmResponse, LlmErrorResponse> {
+        let prompt_tokens = ((req.prompt.len() as u64) / 4).max(32);
+        let est_out_tokens = req.max_output_tokens.unwrap_or(256).min(1_024);
+        let est_cost = (prompt_tokens * pricing.input_micro_usd_per_1k
+            + est_out_tokens * pricing.output_micro_usd_per_1k)
+            .div_ceil(1_000)
+            .max(10);
+
+        let op_id = req.idempotency_key.clone().unwrap_or_else(|| {
+            let mut h = Sha256::new();
+            h.update(req.provider.as_bytes());
+            h.update(req.model.as_bytes());
+            h.update(req.prompt.as_bytes());
+            h.update(req.iteration.to_le_bytes());
+            format!("llm-{}", &hex::encode(h.finalize())[..16])
+        });
+
+        // Reserve budget atomically BEFORE issuing provider work
+        if let Some(ref ledger) = self.budget {
+            let dec = ledger.reserve(ReserveRequest {
+                operation_id: op_id.clone(),
+                provider: req.provider.clone(),
+                model: req.model.clone(),
+                attempt: req.iteration.max(1),
+                estimated_micro_usd: est_cost,
+                estimated_tokens: prompt_tokens + est_out_tokens,
+            });
+            if !dec.admitted {
+                return Err(LlmErrorResponse {
+                    status: 402,
+                    code: "BUDGET_EXHAUSTED".into(),
+                    retryable: false,
+                    retry_after_ms: None,
+                    unknown_billing_outcome: false,
+                    message: dec.reason,
+                });
+            }
+        }
+
+        // Check boundary fault injection
+        let fault_target = format!("{}:{}:{}", req.provider, req.model, req.task_domain);
+        if let Some(action) = self.faults.check(FaultBoundary::DuringGuest, &fault_target) {
+            match action {
+                FaultAction::Http429RateLimit { retry_after_ms } => {
+                    if let Some(ref ledger) = self.budget {
+                        let _ = ledger.release(ReleaseRequest {
+                            operation_id: op_id,
+                            cancelled: false,
+                            unknown_provider_outcome: false,
+                            reason: "provider returned HTTP 429 before billable execution".into(),
+                        });
+                    }
+                    return Err(LlmErrorResponse {
+                        status: 429,
+                        code: "LLM_RATE_LIMITED".into(),
+                        retryable: true,
+                        retry_after_ms: Some(retry_after_ms),
+                        unknown_billing_outcome: false,
+                        message: format!("provider '{}' rate limited request", req.provider),
+                    });
+                }
+                FaultAction::Http503Outage => {
+                    if let Some(ref ledger) = self.budget {
+                        let _ = ledger.release(ReleaseRequest {
+                            operation_id: op_id,
+                            cancelled: false,
+                            unknown_provider_outcome: false,
+                            reason: "provider HTTP 503 outage".into(),
+                        });
+                    }
+                    return Err(LlmErrorResponse {
+                        status: 503,
+                        code: "LLM_PROVIDER_OUTAGE".into(),
+                        retryable: true,
+                        retry_after_ms: Some(250),
+                        unknown_billing_outcome: false,
+                        message: format!("provider '{}' temporarily unavailable", req.provider),
+                    });
+                }
+                FaultAction::TimeoutUnknownOutcome => {
+                    // Request timed out AFTER submission -> retain reservation conservatively!
+                    if let Some(ref ledger) = self.budget {
+                        let _ = ledger.release(ReleaseRequest {
+                            operation_id: op_id,
+                            cancelled: false,
+                            unknown_provider_outcome: true,
+                            reason: "provider timed out after submission; billing outcome unknown"
+                                .into(),
+                        });
+                    }
+                    return Err(LlmErrorResponse {
+                        status: 504,
+                        code: "LLM_TIMEOUT_UNKNOWN_OUTCOME".into(),
+                        retryable: true,
+                        retry_after_ms: Some(500),
+                        unknown_billing_outcome: true,
+                        message: "provider request timed out after submission; reservation retained conservatively".into(),
+                    });
+                }
+                _ => {}
+            }
+        }
+
+        // Synthesize deterministic domain-appropriate structured output
+        let structured = synthesize_deterministic_output(req, pricing);
+        let text = serde_json::to_string(&structured).unwrap_or_else(|_| "{}".to_string());
+        let completion_tokens = ((text.len() as u64) / 4).max(24);
+        let actual_cost = (prompt_tokens * pricing.input_micro_usd_per_1k
+            + completion_tokens * pricing.output_micro_usd_per_1k)
+            .div_ceil(1_000)
+            .max(1);
+
+        if let Some(ref ledger) = self.budget {
+            let _ = ledger.reconcile(ReconcileRequest {
+                operation_id: op_id.clone(),
+                actual_micro_usd: actual_cost,
+                actual_tokens: prompt_tokens + completion_tokens,
+                note: Some(format!("completed {}", req.task_domain)),
+            });
+        }
+
+        let resp = LlmResponse {
+            provider: req.provider.clone(),
+            model: req.model.clone(),
+            mode: "deterministic_mock".into(),
+            response_id: format!("resp-{}", op_id),
+            idempotency_cache_hit: false,
+            latency_ms: pricing.simulated_latency_ms,
+            structured_output: structured,
+            text,
+            usage: LlmUsage {
+                prompt_tokens,
+                completion_tokens,
+                total_tokens: prompt_tokens + completion_tokens,
+                cost_micro_usd: actual_cost,
+            },
+        };
+
+        let mut g = self.state.lock().expect("llm state lock");
+        g.total_fresh_calls += 1;
+        g.call_log.push(json!({
+            "responseId": resp.response_id,
+            "provider": resp.provider,
+            "model": resp.model,
+            "taskDomain": req.task_domain,
+            "iteration": req.iteration,
+            "idempotencyKey": req.idempotency_key,
+            "costMicroUsd": resp.usage.cost_micro_usd,
+            "totalTokens": resp.usage.total_tokens,
+        }));
+        if let Some(ref idem) = req.idempotency_key {
+            g.idempotency_cache.insert(idem.clone(), resp.clone());
+        }
+        Ok(resp)
+    }
+
+    pub fn stats(&self) -> Value {
+        let g = self.state.lock().expect("llm state lock");
+        json!({
+            "totalFreshCalls": g.total_fresh_calls,
+            "totalIdempotencyCacheHits": g.total_cache_hits,
+            "cachedKeys": g.idempotency_cache.len(),
+            "recentCalls": g.call_log,
+        })
+    }
+}
+
+fn synthesize_deterministic_output(req: &LlmRequest, pricing: &ModelPricing) -> Value {
+    match req.task_domain.as_str() {
+        "swe_plan" => json!({
+            "plan": [
+                "Inspect src/calibrator.py and tests/test_calibrator.py",
+                "Fix sign error in compute_compensated_kelvin (add drift_offset instead of subtracting)",
+                "Clamp compensated temperature at 0.0 K before rounding to 3 decimals",
+                "Run authorized unittest suite and verify all assertions pass"
+            ],
+            "targetFile": "src/calibrator.py",
+            "riskLevel": "low"
+        }),
+        "swe_patch" => {
+            // Iteration 0 intentionally proposes a partial fix (fixes sign, forgets floor clamp)
+            // when `simulatePartialFirstAttempt` is requested, proving test-failure self-correction!
+            let partial_first = req
+                .context
+                .get("simulatePartialFirstAttempt")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let patched_code = if partial_first && req.iteration == 0 {
+                concat!(
+                    "\"\"\"Meridian Scientific calibration helper.\"\"\"\n\n",
+                    "def compute_compensated_kelvin(raw_kelvin: float, drift_offset: float) -> float:\n",
+                    "    return round(raw_kelvin + drift_offset, 3)\n\n",
+                    "def is_within_iso_tolerance(measured_nm: float, reference_nm: float, max_delta_nm: float = 0.4) -> bool:\n",
+                    "    return abs(measured_nm - reference_nm) <= max_delta_nm\n"
+                )
+            } else {
+                concat!(
+                    "\"\"\"Meridian Scientific calibration helper.\"\"\"\n\n",
+                    "def compute_compensated_kelvin(raw_kelvin: float, drift_offset: float) -> float:\n",
+                    "    return round(max(0.0, raw_kelvin + drift_offset), 3)\n\n",
+                    "def is_within_iso_tolerance(measured_nm: float, reference_nm: float, max_delta_nm: float = 0.4) -> bool:\n",
+                    "    return abs(measured_nm - reference_nm) <= max_delta_nm\n"
+                )
+            };
+            json!({
+                "targetFile": "src/calibrator.py",
+                "iteration": req.iteration,
+                "patchedContent": patched_code,
+                "rationale": if partial_first && req.iteration == 0 {
+                    "Initial fix corrects drift addition sign."
+                } else {
+                    "Adds drift_offset and clamps compensated Kelvin reading to >= 0.0."
+                }
+            })
+        }
+        "swe_review" => json!({
+            "approvedForHumanGate": true,
+            "summary": "All unit tests pass; diff is minimal, deterministic, and isolated to src/calibrator.py.",
+            "securityFindings": [],
+            "requiresHumanApproval": true
+        }),
+        "claims_extract" => {
+            let doc_kind = req
+                .context
+                .get("docKind")
+                .and_then(Value::as_str)
+                .unwrap_or("incident_report");
+            let amount = req
+                .context
+                .get("extractedAmountCents")
+                .and_then(Value::as_u64)
+                .unwrap_or(25_000_00);
+            let model = req
+                .context
+                .get("instrumentModel")
+                .and_then(Value::as_str)
+                .unwrap_or("MS-9000");
+            json!({
+                "docKind": doc_kind,
+                "instrumentModel": model,
+                "extractedAmountCents": amount,
+                "confidence": pricing.quality_tier,
+                "advisoryOnly": true
+            })
+        }
+        "equipment_diagnose" => {
+            let fault_code = req
+                .context
+                .get("faultCode")
+                .and_then(Value::as_str)
+                .unwrap_or("E-VAC-204");
+            let device_id = req
+                .context
+                .get("deviceId")
+                .and_then(Value::as_str)
+                .unwrap_or("MS-DEV-00002");
+            json!({
+                "deviceId": device_id,
+                "faultCode": fault_code,
+                "rootCauseHypothesis": format!("Telemetry correlation indicates primary degradation matching {fault_code} service bulletin."),
+                "recommendedProcedure": [
+                    "Verify hardware safety interlock is engaged (manual technician check)",
+                    "Inspect turbomolecular foreline seal and pressure transducer zeroing",
+                    "Capture post-service baseline telemetry before returning to service"
+                ],
+                "autonomousActuationPermitted": false,
+                "requiresTechnicianAcknowledgement": true
+            })
+        }
+        "model_eval" => {
+            let category = req
+                .context
+                .get("category")
+                .and_then(Value::as_str)
+                .unwrap_or("structured_extraction");
+            match category {
+                "structured_extraction" => json!({
+                    "instrumentModel": "MS-9000",
+                    "tempK": 294.5,
+                    "status": "NOMINAL"
+                }),
+                "json_generation" => json!({
+                    "deviceId": "MS-DEV-00002",
+                    "severity": "high",
+                    "requiresEscalation": true
+                }),
+                "classification" => json!({
+                    "label": "CONTRADICTION",
+                    "confidence": pricing.quality_tier
+                }),
+                "summarization" => json!({
+                    "summary": "Meridian Scientific enforces deterministic checksums and idempotency keys to guarantee exact batch write integrity."
+                }),
+                "reasoning" => json!({
+                    "payableUsd": 45000,
+                    "reasoning": "Claim ($60,000) is capped at policy limit ($50,000), minus $5,000 deductible = $45,000."
+                }),
+                "code_generation" => json!({
+                    "language": "python",
+                    "code": "def normalize_kelvin(k: float) -> float:\n    return round(max(0.0, k), 2)\n"
+                }),
+                "multilingual" => json!({
+                    "de": "Kalibrierung innerhalb der ISO-17025-Toleranz verifiziert.",
+                    "ja": "ISO-17025許容範囲内で校正が検証されました。"
+                }),
+                _ => json!({"ok": true, "category": category}),
+            }
+        }
+        _ => json!({
+            "ok": true,
+            "domain": req.task_domain,
+            "model": req.model
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idempotency_prevents_duplicate_fresh_llm_calls() {
+        let ledger = AtomicBudgetLedger::new("llm-test", 10_000, 100_000);
+        let broker = DeterministicLlmBroker::new(Some(ledger.clone()), FaultInjector::new());
+        let req = LlmRequest {
+            provider: "mock-alpha".into(),
+            model: "meridian-fast-v1".into(),
+            task_domain: "swe_plan".into(),
+            prompt: "Plan fix for calibrator".into(),
+            system_prompt: None,
+            iteration: 0,
+            idempotency_key: Some("idem-swe-plan-1".into()),
+            correlation_id: Some("corr-1".into()),
+            max_output_tokens: Some(256),
+            context: json!({}),
+        };
+        let r1 = broker.invoke(&req).unwrap();
+        assert!(!r1.idempotency_cache_hit);
+        let r2 = broker.invoke(&req).unwrap();
+        assert!(r2.idempotency_cache_hit);
+        assert_eq!(r1.text, r2.text);
+        let stats = broker.stats();
+        assert_eq!(stats["totalFreshCalls"], 1);
+        assert_eq!(stats["totalIdempotencyCacheHits"], 1);
+    }
+
+    #[test]
+    fn live_llm_fails_closed_by_default() {
+        assert!(DeterministicLlmBroker::validate_live_provider_gate().is_err());
+    }
+}

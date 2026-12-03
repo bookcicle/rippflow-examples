@@ -1,0 +1,6 @@
+{
+  "brokerUrl": "http://127.0.0.1:18404",
+  "etlDir": "etl",
+  "partitionCount": 4,
+  "runId": "meridian-etl-smoke-run-01"
+}

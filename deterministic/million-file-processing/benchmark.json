@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 1,
+  "app": "deterministic/million-file-processing",
+  "title": "Reference Application 02 — Million-File Processing Pipeline Benchmarks",
+  "recordedAtUtc": "2026-12-03T11:10:00Z",
+  "measurementScope": "measured_local_and_edge_wasm_micro",
+  "hardware": {
+    "os": "Linux-7.3.6-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "arch": "x86_64",
+    "cpuModel": "Intel(R) Core(TM) i9-14900K",
+    "cpuCount": 32,
+    "ramGib": 125.45
+  },
+  "runtime": {
+    "rippflowCliVersion": "0.1.4",
+    "embeddedWasmtimeVersion": "49.0.7",
+    "witAbiVersion": "rippflow:handler@1.0.0",
+    "runtimeGroup": "wasm-micro",
+    "limits": {
+      "maxLinearMemoryBytes": 33554432,
+      "fuelBudget": 50000000,
+      "wallClockTimeoutMs": 5000,
+      "maxExternalHttpCalls": 4,
+      "maxExternalHttpRequestBytes": 65536,
+      "maxExternalHttpResponseBytes": 262144,
+      "maxExternalHttpTimeoutMs": 3000,
+      "maxConcurrentPerTenant": 8,
+      "governorMaxPerTenantActiveHttpCalls": 4
+    }
+  },
+  "artifact": {
+    "path": "dist/handler.wasm",
+    "sizeBytes": 233837,
+    "sha256": "6dc1ace223636dbd89891de8c9983e46dd62f27a43fc4a0ede98edeffb972f63",
+    "coldCompileLatencyUs": 37598,
+    "coldCompileLatencyMs": 37.6
+  },
+  "measuredRuns": {
+    "smokeEdgeSqlite": {
+      "profile": "smoke",
+      "executionMode": "rippflow edge run --db (SQLite WAL durable checkpoints)",
+      "files": 100,
+      "completedFiles": 91,
+      "failedFiles": 6,
+      "excludedFiles": 3,
+      "shards": 10,
+      "batchSize": 10,
+      "invocations": 12,
+      "iterations": 5,
+      "runsMs": [69.94, 69.65, 64.34, 72.51, 68.75],
+      "p50Ms": 69.65,
+      "p95Ms": 72.51,
+      "p99Ms": 72.51,
+      "meanMs": 69.04,
+      "throughputFilesPerSecP50": 1435.75,
+      "estimatedWarmPerInvocationMs": 2.62,
+      "independentlyVerified": true
+    },
+    "smokeDev": {
+      "profile": "smoke",
+      "executionMode": "rippflow dev (LocalEngine 8-worker async pool + preflight checks)",
+      "files": 100,
+      "completedFiles": 91,
+      "failedFiles": 6,
+      "excludedFiles": 3,
+      "shards": 10,
+      "batchSize": 10,
+      "invocations": 12,
+      "iterations": 5,
+      "runsMs": [2003.72, 2194.78, 603.9, 685.68, 585.57],
+      "p50Ms": 685.68,
+      "p95Ms": 2194.78,
+      "p99Ms": 2194.78,
+      "meanMs": 1214.73,
+      "throughputFilesPerSecP50": 145.84,
+      "notes": "Includes LocalEngine startup preflight plus transient retries when 8 concurrent local workers contend for WasmRuntimeGovernor's 4-active-HTTP per-tenant ceiling.",
+      "independentlyVerified": true
+    },
+    "smallEdgeSqlite100Shards": {
+      "profile": "small",
+      "executionMode": "rippflow edge run --db (SQLite WAL durable checkpoints)",
+      "files": 1000,
+      "completedFiles": 914,
+      "failedFiles": 58,
+      "excludedFiles": 28,
+      "shards": 100,
+      "batchSize": 10,
+      "invocations": 102,
+      "summarySource": "compact-summaries",
+      "iterations": 3,
+      "runsMs": [182.22, 177.03, 166.0],
+      "p50Ms": 177.03,
+      "p95Ms": 182.22,
+      "meanMs": 175.08,
+      "throughputFilesPerSecP50": 5648.76,
+      "estimatedWarmPerInvocationMs": 1.37,
+      "independentlyVerified": true
+    },
+    "smallDev100Shards": {
+      "profile": "small",
+      "executionMode": "rippflow dev (LocalEngine 8-worker async pool)",
+      "files": 1000,
+      "completedFiles": 914,
+      "failedFiles": 58,
+      "excludedFiles": 28,
+      "shards": 100,
+      "batchSize": 10,
+      "invocations": 102,
+      "summarySource": "compact-summaries",
+      "iterations": 3,
+      "runsMs": [513.7, 536.39, 773.4],
+      "p50Ms": 536.39,
+      "p95Ms": 773.4,
+      "meanMs": 607.83,
+      "throughputFilesPerSecP50": 1864.32,
+      "independentlyVerified": true
+    }
+  },
+  "scenarioSuite": {
+    "script": "tests/run_scenarios.py",
+    "scenariosTotal": 10,
+    "scenariosPassed": 10,
+    "independentVerifier": "rf-cert-harness verify-million-file",
+    "smokeReconciliationDigestSha256": "aa886b0f9d9b5d21d8178a1719164751ea5d38fb10ded02df4fd2230437aa597"
+  },
+  "datasetProfiles": [
+    {
+      "profile": "smoke",
+      "files": 100,
+      "estimatedDiskMib": 0.13,
+      "defaultBatchSize": 10,
+      "partitions": 10,
+      "status": "measured_and_certified"
+    },
+    {
+      "profile": "small",
+      "files": 1000,
+      "estimatedDiskMib": 0.76,
+      "defaultBatchSize": 10,
+      "partitions": 100,
+      "status": "measured_and_certified"
+    },
+    {
+      "profile": "standard",
+      "files": 10000,
+      "estimatedDiskMib": 7.04,
+      "recommendedBatchSize": 100,
+      "partitions": 100,
+      "status": "supported_with_batch_sizing_or_cloud_fanout"
+    },
+    {
+      "profile": "large",
+      "files": 100000,
+      "estimatedDiskMib": 69.87,
+      "recommendedArchitecture": "hierarchical_partition_batches_in_cloud_runtime",
+      "status": "modeled_cloud_target"
+    },
+    {
+      "profile": "enterprise",
+      "files": 1000000,
+      "estimatedDiskMib": 698.15,
+      "recommendedArchitecture": "hierarchical_partition_batches_with_s3_iam_broker",
+      "status": "modeled_cloud_target"
+    }
+  ],
+  "stepFunctionsComparison": {
+    "methodology": "analytical_comparison_against_published_aws_pricing_not_live_cloud_run",
+    "workload": "1,000,000 files processed in batches of 50 files/shard (20,000 shards)",
+    "awsStepFunctionsDistributedMap": {
+      "stateTransitionsEstimate": 80004,
+      "distributedMapPricingNotes": "Standard Workflow state transitions ($0.025 / 1,000) or Express child executions + S3 ItemReader/ResultWriter overhead; each 256 KiB payload limit requires S3 manifest handoff; Lambda cold starts per runtime container.",
+      "keyDifferentiator": "Cloud-only AWS service; cannot execute offline on local developer machines or edge SQLite devices with identical artifacts."
+    },
+    "rippflowWasmMicro": {
+      "coldStartMs": 37.6,
+      "warmInstantiationMs": 1.4,
+      "artifactSizeBytes": 233837,
+      "keyDifferentiator": "Single 228 KiB portable wasm32-wasip2 component runs identically across local dev, SQLite WAL edge recovery, and future Cloud wasm-runtime-v1 cells with strict 32 MiB memory / 50M fuel / 0-credential sandboxing."
+    }
+  }
+}

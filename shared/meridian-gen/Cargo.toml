@@ -1,0 +1,19 @@
+[package]
+name = "meridian-gen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Multithreaded seeded enterprise synthetic dataset and event-stream generator for Meridian Scientific"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+crc32fast.workspace = true
+hex.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

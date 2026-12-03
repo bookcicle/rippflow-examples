@@ -1,0 +1,79 @@
+name: equipment-diagnostics-async-tech-ack
+version: "1.0.0"
+
+default_group: wasm-micro
+
+defaults:
+  phaseTimeout: 5s
+
+controls:
+  policyVersion: 1
+  limits:
+    maxIterations: 8
+    maxToolCalls: 8
+    maxHandlerInvocations: 16
+    maxConcurrentOperations: 4
+    maxDuration: 15m
+    maxRetries: 3
+    maxRecoveryAttempts: 3
+  budgets:
+    - name: equipment-cloud-llm
+      resource: model_cost
+      unit: usd
+      limit: "0.50"
+      enforcement: hard
+
+phases:
+  local-threshold-triage:
+    service: diag.offline
+    requires: []
+    scope: root
+    group: wasm-micro
+    timeout: 5s
+    sla:
+      timeoutSecs: 5
+      maxAttempts: 1
+
+  cloud-assisted-analysis:
+    service: diag.cloud
+    requires:
+      - local-threshold-triage
+    scope: root
+    group: wasm-micro
+    timeout: 5s
+    controls:
+      budget: equipment-cloud-llm
+    sla:
+      timeoutSecs: 5
+      maxAttempts: 3
+
+  technician-ack-gate:
+    type: async_tool
+    tool: meridian-field-technician-ack
+    service: diag.technician_ack
+    mode: async_sqs
+    scope: root
+    requires:
+      - cloud-assisted-analysis
+    timeout: 5s
+    callback:
+      required: true
+      authenticated: true
+      authMode: scoped_token_hmac
+      timeout: 30s
+    adapter:
+      kind: aws_lambda
+      target: local-process
+      idempotentDispatch: true
+
+  verify-and-publish:
+    service: diag.cloud
+    requires:
+      - technician-ack-gate
+    scope: root
+    group: wasm-micro
+    timeout: 5s
+    sla:
+      timeoutSecs: 5
+      maxAttempts: 3
+    terminal: true

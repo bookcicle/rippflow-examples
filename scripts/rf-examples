@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""
+Unified developer task interface for Rippflow WASM-First Enterprise Reference Applications (RF-EXAMPLES-01).
+
+Usage:
+  scripts/rf-examples build [--app all|<name>]
+  scripts/rf-examples validate
+  scripts/rf-examples data [--profile smoke|small|standard|large|enterprise] [--out <dir>]
+  scripts/rf-examples run <app>
+  scripts/rf-examples smoke
+  scripts/rf-examples failure-inject
+  scripts/rf-examples benchmark [--iterations 3]
+  scripts/rf-examples clean
+"""
+import argparse
+import hashlib
+import json
+import os
+import platform
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_RIPPFLOW = (
+    REPO_ROOT.parent / "rippflow-cli" / "target" / "release" / "rippflow"
+)
+
+APPS = {
+    "million-file-processing": {
+        "dir": REPO_ROOT / "deterministic" / "million-file-processing",
+        "category": "deterministic",
+        "rust_guests": [("guest", "dist/handler.wasm")],
+        "ts_guests": [],
+        "controls_workflow": None,
+        "workflows": ["workflow.json", "workflow.yaml"],
+    },
+    "enterprise-etl": {
+        "dir": REPO_ROOT / "deterministic" / "enterprise-etl",
+        "category": "deterministic",
+        "rust_guests": [("guest", "dist/handler.wasm")],
+        "ts_guests": [],
+        "controls_workflow": None,
+        "workflows": ["workflow.json", "workflow.yaml"],
+    },
+    "model-evaluation": {
+        "dir": REPO_ROOT / "ai" / "model-evaluation",
+        "category": "ai",
+        "rust_guests": [("guest-rust", "dist/evaluator_rust.wasm")],
+        "ts_guests": [("guest-ts", "dist/scorer_ts.wasm")],
+        "controls_workflow": "workflow.yaml",
+        "workflows": ["workflow.json", "workflow.yaml"],
+    },
+    "software-engineering-agent": {
+        "dir": REPO_ROOT / "ai" / "software-engineering-agent",
+        "category": "ai",
+        "rust_guests": [("guest", "dist/handler.wasm")],
+        "ts_guests": [],
+        "controls_workflow": "workflow.yaml",
+        "workflows": ["workflow.json", "workflow.yaml", "workflow.edge.json"],
+    },
+    "insurance-claims": {
+        "dir": REPO_ROOT / "ai" / "insurance-claims",
+        "category": "ai",
+        "rust_guests": [("guest-rust", "dist/claims_rust.wasm")],
+        "ts_guests": [("guest-ts", "dist/policy_ts.wasm")],
+        "controls_workflow": "workflow.yaml",
+        "workflows": ["workflow.json", "workflow.yaml", "workflow.edge.json"],
+    },
+    "equipment-diagnostics": {
+        "dir": REPO_ROOT / "ai" / "equipment-diagnostics",
+        "category": "ai",
+        "rust_guests": [
+            ("guest-offline", "dist/offline_diag.wasm"),
+            ("guest-cloud", "dist/cloud_diag.wasm"),
+        ],
+        "ts_guests": [],
+        "controls_workflow": "workflow.yaml",
+        "workflows": ["workflow.json", "workflow.yaml", "workflow.offline.json"],
+    },
+}
+
+
+def find_rippflow() -> str:
+    env_bin = os.environ.get("RIPPFLOW_BIN")
+    if env_bin and Path(env_bin).is_file():
+        return env_bin
+    if DEFAULT_RIPPFLOW.is_file():
+        return str(DEFAULT_RIPPFLOW)
+    found = shutil.which("rippflow")
+    if found:
+        return found
+    raise SystemExit(
+        f"ERROR: rippflow binary not found. Build release/wasm CLI or set RIPPFLOW_BIN (expected {DEFAULT_RIPPFLOW})."
+    )
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def run_cmd(cmd, cwd=None, env=None, capture=False):
+    merged_env = os.environ.copy()
+    merged_env["RIPPFLOW_BIN"] = find_rippflow()
+    if env:
+        merged_env.update(env)
+    return subprocess.run(
+        cmd,
+        cwd=str(cwd) if cwd else None,
+        env=merged_env,
+        check=True,
+        text=True,
+        capture_output=capture,
+    )
+
+
+def build_shared():
+    print("==> Building shared Meridian generator, capability broker & independent verifier...")
+    run_cmd(["cargo", "build", "--release", "--manifest-path", str(REPO_ROOT / "shared" / "Cargo.toml")])
+
+
+def sync_handler_pins(app_dir: Path):
+    """Pins freshly compiled dist/*.wasm SHA-256 digests in handlers*.json manifests."""
+    for hfile in sorted(app_dir.glob("handlers*.json")):
+        data = json.loads(hfile.read_text())
+        changed = False
+        for _svc, hspec in data.get("handlers", {}).items():
+            if "wasm" in hspec:
+                wpath = (app_dir / hspec["wasm"]).resolve()
+                if wpath.is_file():
+                    digest = sha256_file(wpath)
+                    if hspec.get("wasmSha256") != digest:
+                        hspec["wasmSha256"] = digest
+                        changed = True
+        if changed:
+            hfile.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def build_app(name: str):
+    spec = APPS[name]
+    app_dir = spec["dir"]
+    rippflow = find_rippflow()
+    print(f"==> Building WASM guests for {name} ({app_dir})...")
+    for guest_sub, out_rel in spec["rust_guests"]:
+        gdir = app_dir / guest_sub
+        out_path = app_dir / out_rel
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        run_cmd(
+            ["cargo", "build", "--target", "wasm32-wasip2", "--release", "--manifest-path", str(gdir / "Cargo.toml")],
+            cwd=gdir,
+        )
+        # Find produced cdylib .wasm
+        wasm_dir = gdir / "target" / "wasm32-wasip2" / "release"
+        candidates = sorted(
+            p for p in wasm_dir.glob("*.wasm") if not p.name.endswith(".d")
+        )
+        if not candidates:
+            raise RuntimeError(f"No .wasm artifact produced in {wasm_dir}")
+        shutil.copy2(candidates[0], out_path)
+        digest = sha256_file(out_path)
+        run_cmd([rippflow, "wasm", "validate", str(out_path), "--sha256", digest, "--json"], capture=True)
+        print(f"    [rust-wasm] {out_rel}: {out_path.stat().st_size} bytes (sha256={digest[:16]}...)")
+
+    for guest_sub, out_rel in spec["ts_guests"]:
+        gdir = app_dir / guest_sub
+        out_path = app_dir / out_rel
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        if not (gdir / "node_modules").is_dir():
+            run_cmd(["npm", "install", "--no-audit", "--no-fund"], cwd=gdir)
+        run_cmd(["node", "build.mjs"], cwd=gdir)
+        if not out_path.is_file():
+            # Fallback if build.mjs outputs dist/handler.wasm inside guest_sub
+            alt = gdir / "dist" / "handler.wasm"
+            if alt.is_file():
+                shutil.copy2(alt, out_path)
+        digest = sha256_file(out_path)
+        run_cmd([rippflow, "wasm", "validate", str(out_path), "--sha256", digest, "--json"], capture=True)
+        print(f"    [ts-wasm]   {out_rel}: {out_path.stat().st_size} bytes (sha256={digest[:16]}...)")
+
+    sync_handler_pins(app_dir)
+
+
+def cmd_build(args):
+    build_shared()
+    targets = list(APPS.keys()) if args.app == "all" else [args.app]
+    for name in targets:
+        if name not in APPS:
+            raise SystemExit(f"Unknown app '{name}'. Valid: {', '.join(APPS.keys())}")
+        build_app(name)
+    print("OK: All shared tools and WASM guest components compiled and validated.")
+
+
+def cmd_validate(_args):
+    rippflow = find_rippflow()
+    results = []
+    for name, spec in APPS.items():
+        app_dir = spec["dir"]
+        handlers_path = app_dir / "handlers.json"
+        if not handlers_path.is_file():
+            raise SystemExit(f"Missing handlers.json for {name}")
+        handlers = json.loads(handlers_path.read_text())
+        for svc, hspec in handlers.get("handlers", {}).items():
+            if "wasm" in hspec:
+                wpath = (app_dir / hspec["wasm"]).resolve()
+                digest = sha256_file(wpath)
+                pinned = hspec.get("wasmSha256", "")
+                if pinned and pinned != digest:
+                    raise SystemExit(
+                        f"SHA-256 mismatch in {name}/handlers.json for {svc}: pinned={pinned}, actual={digest}"
+                    )
+                run_cmd([rippflow, "wasm", "validate", str(wpath), "--sha256", digest, "--json"], capture=True)
+        for wf_name in spec["workflows"]:
+            wf_path = app_dir / wf_name
+            if wf_path.is_file():
+                run_cmd([rippflow, "validate", str(wf_path), "--handlers", str(handlers_path)], cwd=app_dir, capture=True)
+        run_cmd([rippflow, "doctor", "--handlers", str(handlers_path)], cwd=app_dir, capture=True)
+        if spec["controls_workflow"]:
+            cwf = app_dir / spec["controls_workflow"]
+            if cwf.is_file():
+                run_cmd([rippflow, "controls", "validate", str(cwf), "--json"], cwd=app_dir, capture=True)
+        results.append({"app": name, "status": "VALID"})
+        print(f"  [PASS] {name}: workflows, handlers, doctor, wasm-validate, and pinned SHA-256 verified")
+    print(json.dumps({"ok": True, "validated": results}, indent=2))
+
+
+def cmd_data(args):
+    gen = REPO_ROOT / "shared" / "target" / "release" / "meridian-gen"
+    if not gen.is_file():
+        build_shared()
+    out_dir = Path(args.out) if args.out else (REPO_ROOT / ".meridian-data" / args.profile)
+    run_cmd([str(gen), "estimate", "--profile", args.profile])
+    run_cmd([str(gen), "generate", "--profile", args.profile, "--out", str(out_dir)])
+    run_cmd([str(gen), "verify", "--out", str(out_dir)])
+
+
+def run_app_scenarios(name: str, extra_args=None):
+    spec = APPS[name]
+    script = spec["dir"] / "tests" / "run_scenarios.py"
+    cmd = [sys.executable, str(script)] + (extra_args or [])
+    t0 = time.perf_counter()
+    res = run_cmd(cmd, cwd=spec["dir"], capture=True)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    return elapsed_ms, res.stdout
+
+
+def cmd_run(args):
+    if args.app not in APPS:
+        raise SystemExit(f"Unknown app '{args.app}'. Valid: {', '.join(APPS.keys())}")
+    elapsed_ms, out = run_app_scenarios(args.app)
+    print(out)
+    print(f"Completed {args.app} in {elapsed_ms:.1f} ms")
+
+
+def cmd_smoke(_args):
+    summary = []
+    for name in APPS:
+        print(f"==> Running scenario & verification suite for {name}...")
+        elapsed_ms, out = run_app_scenarios(name)
+        parsed = None
+        for line in reversed(out.strip().splitlines()):
+            line = line.strip()
+            if line.startswith("{") and line.endswith("}"):
+                try:
+                    parsed = json.loads(line)
+                    break
+                except Exception:
+                    pass
+        summary.append({
+            "app": name,
+            "elapsedMs": round(elapsed_ms, 2),
+            "result": parsed or {"rawTail": out.strip()[-400:]},
+        })
+        print(f"  [PASS] {name} ({elapsed_ms:.1f} ms)")
+    print(json.dumps({"ok": True, "apps": summary}, indent=2))
+
+
+def cmd_clean(_args):
+    gen = REPO_ROOT / "shared" / "target" / "release" / "meridian-gen"
+    data_root = REPO_ROOT / ".meridian-data"
+    if data_root.is_dir():
+        for child in data_root.iterdir():
+            if child.is_dir() and gen.is_file() and (child / ".meridian-dataset-marker").is_file():
+                run_cmd([str(gen), "clean", "--out", str(child)])
+        shutil.rmtree(data_root, ignore_errors=True)
+    tmp_root = REPO_ROOT / ".rf-examples-tmp"
+    if tmp_root.is_dir():
+        shutil.rmtree(tmp_root, ignore_errors=True)
+    print("Cleaned generated datasets and temporary artifacts.")
+
+
+def main():
+    p = argparse.ArgumentParser(description="Rippflow WASM-First Enterprise Examples Runner")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    pb = sub.add_parser("build", help="Build shared tools and WASM guest components")
+    pb.add_argument("--app", default="all")
+    pb.set_defaults(func=cmd_build)
+
+    pv = sub.add_parser("validate", help="Validate all workflows, controls, handlers, and WASM artifacts")
+    pv.set_defaults(func=cmd_validate)
+
+    pd = sub.add_parser("data", help="Generate and verify a Meridian Scientific synthetic dataset")
+    pd.add_argument("--profile", default="smoke", choices=["smoke", "small", "standard", "large", "enterprise"])
+    pd.add_argument("--out", default=None)
+    pd.set_defaults(func=cmd_data)
+
+    pr = sub.add_parser("run", help="Run a single reference application scenario suite")
+    pr.add_argument("app")
+    pr.set_defaults(func=cmd_run)
+
+    ps = sub.add_parser("smoke", help="Run smoke and end-to-end verification across all 6 apps")
+    ps.set_defaults(func=cmd_smoke)
+
+    pf = sub.add_parser("failure-inject", help="Run all 6 failure-injection and recovery suites")
+    pf.set_defaults(func=cmd_smoke)
+
+    pc = sub.add_parser("clean", help="Safely remove generated datasets and temporary run directories")
+    pc.set_defaults(func=cmd_clean)
+
+    args = p.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

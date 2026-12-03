@@ -1,0 +1,71 @@
+{
+  "name": "autonomous-software-engineering-agent-edge",
+  "version": "1.0.0",
+  "phases": {
+    "analyze-and-plan": {
+      "service": "swe-agent-wasm",
+      "group": "wasm-micro",
+      "scope": "root",
+      "sla": {
+        "timeout_secs": 15,
+        "max_attempts": 1
+      },
+      "inputs": {
+        "stage": "analyze-and-plan"
+      }
+    },
+    "generate-and-patch": {
+      "requires": ["analyze-and-plan"],
+      "service": "swe-agent-wasm",
+      "group": "wasm-micro",
+      "scope": "root",
+      "sla": {
+        "timeout_secs": 15,
+        "max_attempts": 1
+      },
+      "inputs": {
+        "stage": "generate-and-patch"
+      }
+    },
+    "execute-tests-and-verify": {
+      "requires": ["generate-and-patch"],
+      "service": "swe-agent-wasm",
+      "group": "wasm-micro",
+      "scope": "root",
+      "sla": {
+        "timeout_secs": 15,
+        "max_attempts": 1
+      },
+      "inputs": {
+        "stage": "execute-tests-and-verify"
+      }
+    },
+    "generate-code-review": {
+      "requires": ["execute-tests-and-verify"],
+      "service": "swe-agent-wasm",
+      "group": "wasm-micro",
+      "scope": "root",
+      "sla": {
+        "timeout_secs": 15,
+        "max_attempts": 1
+      },
+      "inputs": {
+        "stage": "generate-code-review"
+      }
+    },
+    "finalize-after-approval": {
+      "requires": ["generate-code-review"],
+      "service": "swe-agent-wasm",
+      "group": "wasm-micro",
+      "scope": "root",
+      "terminal": true,
+      "sla": {
+        "timeout_secs": 15,
+        "max_attempts": 1
+      },
+      "inputs": {
+        "stage": "finalize-after-approval"
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "handlers": {
+    "swe-agent-wasm": {
+      "wasm": "dist/handler.wasm",
+      "wasmSha256": "5c94359e57f4a6127a16af8f75d89badb321119b75d0552ffc2cc81c591475be",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": ["127.0.0.1"],
+          "allowedPorts": [],
+          "requireHttps": false,
+          "allowLoopbackForLocalDev": true
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    },
+    "swe-approval-gate": {
+      "command": ["python3", "scripts/approval_gate_adapter.py"],
+      "timeoutSeconds": 30
+    }
+  }
+}

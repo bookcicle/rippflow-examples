@@ -1,0 +1,29 @@
+[package]
+name = "test-harness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Local host-brokered capability server, independent ground-truth verifiers, certification runner, and benchmark harness"
+
+[dependencies]
+anyhow.workspace = true
+artifact-adapters = { path = "../artifact-adapters" }
+budget-accounting = { path = "../budget-accounting" }
+clap.workspace = true
+crc32fast.workspace = true
+failure-injection = { path = "../failure-injection" }
+hex.workspace = true
+llm-providers = { path = "../llm-providers" }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[[bin]]
+name = "rf-broker"
+path = "src/bin/rf_broker.rs"
+
+[[bin]]
+name = "rf-cert-harness"
+path = "src/main.rs"

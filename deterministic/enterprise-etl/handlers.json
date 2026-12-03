@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "handlers": {
+    "etl-worker": {
+      "wasm": "dist/handler.wasm",
+      "wasmSha256": "aa440c3cd3ba733e8dfc96dbea12993f45de649a56af6969b427441f7460e9a2",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": ["127.0.0.1"],
+          "allowedPorts": [],
+          "requireHttps": false,
+          "allowLoopbackForLocalDev": true
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    }
+  }
+}

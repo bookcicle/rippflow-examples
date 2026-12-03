@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "app": "deterministic/enterprise-etl",
+  "referenceApplication": "04 — Enterprise Data ETL",
+  "runtime": {
+    "cliVersion": "0.1.4",
+    "abiVersion": "rippflow:handler@1.0.0",
+    "runtimeGroup": "wasm-micro",
+    "engine": "Wasmtime 49.0.7 (WASI 0.2 Component Model)",
+    "containersUsed": false
+  },
+  "artifact": {
+    "path": "dist/handler.wasm",
+    "language": "rust",
+    "target": "wasm32-wasip2",
+    "sizeBytes": 280916,
+    "sha256": "aa440c3cd3ba733e8dfc96dbea12993f45de649a56af6969b427441f7460e9a2"
+  },
+  "wasmMicroEnvelope": {
+    "maxLinearMemoryBytes": 33554432,
+    "fuelBudget": 50000000,
+    "wallClockTimeoutMs": 5000,
+    "maxExternalHttpCalls": 4,
+    "maxExternalHttpRequestBytes": 65536,
+    "maxExternalHttpResponseBytes": 262144,
+    "maxExternalHttpTimeoutMs": 3000
+  },
+  "hardware": {
+    "os": "Linux-7.3.6-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "arch": "x86_64",
+    "cpuCount": 32,
+    "cpuModel": "Intel(R) Core(TM) i9-14900K",
+    "memoryGib": 125.5
+  },
+  "measuredSmokeBaseline": {
+    "datasetProfile": "smoke",
+    "seed": 20261203,
+    "etlRecordsTotal": 765,
+    "rawOrderRowsBatch1": 367,
+    "uniqueValidOrdersBatch1": 336,
+    "deduplicatedRowsBatch1": 23,
+    "quarantinedOrdersBatch1": 8,
+    "rawOrderRowsBatch2": 359,
+    "uniqueValidOrdersBatch2": 332,
+    "deduplicatedRowsBatch2": 15,
+    "quarantinedOrdersBatch2": 12,
+    "lateArrivalOrdersBatch2": 50,
+    "shards": 4,
+    "invocationsPerWorkflowRun": 6,
+    "wasmCompileLatencyMs": {
+      "samples": 5,
+      "p50": 42.77,
+      "p95": 44.16
+    },
+    "edgeExecutorEngineMs": {
+      "samples": 10,
+      "p50": 63.0,
+      "p95": 70.0
+    },
+    "edgeRunWallClockMs": {
+      "samples": 10,
+      "mean": 77.64,
+      "p50": 75.82,
+      "p95": 82.62,
+      "p99": 82.62
+    },
+    "devRunWallClockMs": {
+      "samples": 3,
+      "mean": 359.69,
+      "p50": 374.07
+    },
+    "wirePayloadBudgets": {
+      "batch1CommitRequestBytes": 59931,
+      "batch2CommitRequestBytes": 61263,
+      "wireCompactionTier": 2,
+      "headroomBelow64KiBBytes": 4273,
+      "canonicalOutputSha256Batch1": "11a718821791dae029991574bb2e6ec856968e76aabb04e963d10daf57c5c0a5"
+    }
+  },
+  "scaleArchitectureNotes": {
+    "smokeDirectInlineMaxOrders": 420,
+    "largerProfiles": [
+      {
+        "profile": "small",
+        "etlRecords": 7650,
+        "recommendedPattern": "range-chunked broker reads (<=200 KiB/slice) + artifact-pointer commit via host S3/DB bulk loader"
+      },
+      {
+        "profile": "standard",
+        "etlRecords": 76500,
+        "recommendedPattern": "manifest-partitioned shard chunks + staged object-storage bulk load fenced by commitToken"
+      },
+      {
+        "profile": "large",
+        "etlRecords": 765000,
+        "recommendedPattern": "multi-wave shard fan-out + columnar Parquet/COPY staging pointer commit"
+      },
+      {
+        "profile": "enterprise",
+        "etlRecords": 7650000,
+        "recommendedPattern": "streaming shard windows + customer-owned IAM role S3 COPY/MERGE fenced transaction"
+      }
+    ]
+  },
+  "scenariosVerified": 10,
+  "independentVerifier": "rf-cert-harness verify-etl"
+}

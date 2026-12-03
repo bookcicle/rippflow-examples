@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "app": "ai/software-engineering-agent",
+  "title": "Reference Application 01 — Autonomous Software Engineering Agent",
+  "recordedAtUtc": "2026-12-03T12:10:58Z",
+  "providerExecutionMode": "deterministic_mock",
+  "budgetEnforcementScope": "application_level_host_broker_with_declarative_controls_policy",
+  "runtime": {
+    "witAbiVersion": "rippflow:handler@1.0.0",
+    "witWorld": "rippflow-handler",
+    "witContractSha256": "7b0463d433a06b6f4265c5d0fc21fe70f893b0a895299a2f4fce026b1c0349e8",
+    "runtimeGroup": "wasm-micro",
+    "embeddedWasmtimeVersion": "49.0.7",
+    "controlsPolicyDigest": "rfpol_v1_5fcec15bda42aa8a9509eefe93d5a43354ca6da973a85c40742776ccbb1a193a",
+    "wasmMicroCaps": {
+      "maxLinearMemoryBytes": 33554432,
+      "fuelBudget": 50000000,
+      "wallClockTimeoutMs": 5000,
+      "maxHostCalls": 64,
+      "maxExternalHttpCalls": 4,
+      "maxExternalHttpRequestBytes": 65536,
+      "maxExternalHttpResponseBytes": 262144,
+      "maxExternalHttpTimeoutMs": 3000,
+      "filesystemPreopens": 0,
+      "envVarsExposed": 0
+    }
+  },
+  "artifact": {
+    "path": "dist/handler.wasm",
+    "language": "rust",
+    "target": "wasm32-wasip2",
+    "sizeBytes": 182493,
+    "sha256": "5c94359e57f4a6127a16af8f75d89badb321119b75d0552ffc2cc81c591475be",
+    "reproducibleWithRippflowWasmBuild": true
+  },
+  "hardware": {
+    "os": "Linux-7.3.6-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "arch": "x86_64",
+    "cpuModel": "Intel(R) Core(TM) i9-14900K",
+    "logicalCores": 32,
+    "totalMemoryMib": 128464
+  },
+  "measurements": {
+    "wasmComponentCompileLatencyUs": {
+      "sampleCount": 5,
+      "samples": [27106, 28195, 28495, 26515, 28814],
+      "p50Us": 28195,
+      "p95Us": 28814,
+      "p99Us": 28814
+    },
+    "edgeSqliteEndToEndMs": {
+      "workflow": "workflow.edge.json",
+      "phases": 5,
+      "sampleCount": 5,
+      "samples": [85.05, 95.67, 89.28, 91.06, 84.48],
+      "p50Ms": 89.28,
+      "p95Ms": 95.67,
+      "p99Ms": 95.67,
+      "notes": "Includes isolated repo inspect, 3 mock LLM calls, patch apply, real python3 unittest execution, SQLite WAL checkpointing, and artifact writes."
+    },
+    "localAsyncToolEndToEndMs": {
+      "workflow": "workflow.yaml",
+      "phases": 6,
+      "sampleCount": 5,
+      "samples": [371.98, 363.94, 532.3, 506.29, 362.76],
+      "p50Ms": 371.98,
+      "p95Ms": 532.3,
+      "p99Ms": 532.3,
+      "notes": "Includes all 5 WASM phases plus authenticated scoped_token_hmac async_tool human-approval-gate callback round-trip."
+    }
+  },
+  "certifiedScenarios": {
+    "total": 9,
+    "passed": 9,
+    "independentVerifier": "rf-cert-harness verify-swe",
+    "scenarios": [
+      "1_happy_path_with_approval_and_verify",
+      "2_test_failure_self_correction_rework",
+      "3_llm_rate_limit_429_retry",
+      "4_budget_exhaustion_fail_closed",
+      "5_worker_crash_after_llm_idempotency_recovery",
+      "6_runtime_restart_during_approval_wait",
+      "7_duplicate_approval_callbacks_dedup",
+      "8_explicit_cancellation_and_sigterm",
+      "9_unauthorized_tool_operation_rejection"
+    ]
+  }
+}

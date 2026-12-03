@@ -1,0 +1,19 @@
+[package]
+name = "artifact-adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Local filesystem, AWS IAM-role connection-contract S3 adapter, ETL commit/watermark store, SWE repo worker, and Meridian instrument simulator"
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+failure-injection = { path = "../failure-injection" }
+hex.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

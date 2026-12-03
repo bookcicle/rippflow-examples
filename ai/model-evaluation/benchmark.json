@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "app": "ai/model-evaluation",
+  "title": "Reference Application 06 — AI Model Evaluation and Benchmarking (Polyglot Rust + TypeScript WASM)",
+  "recordedAtUtc": "2026-12-03T11:17:16Z",
+  "providerExecutionMode": "deterministic_mock",
+  "liveProviderResultsIncluded": false,
+  "simulatedPerformanceDisclaimer": "Latency, token, quality, and cost metrics are produced by the deterministic local mock LLM broker and MUST NOT be interpreted as measured commercial live LLM provider performance.",
+  "budgetEnforcementScope": "application_level_host_broker",
+  "runtimeEnvironment": {
+    "os": "Linux 7.3.6-300.fc45.x86_64 x86_64",
+    "cpu": "Intel(R) Core(TM) i9-14900K (32 logical CPUs)",
+    "memoryTotalGib": 125,
+    "wasmEngine": "Wasmtime 49.0.7",
+    "witAbiVersion": "rippflow:handler@1.0.0",
+    "witContractSha256": "7b0463d433a06b6f4265c5d0fc21fe70f893b0a895299a2f4fce026b1c0349e8",
+    "runtimeGroup": "wasm-micro",
+    "wasmMicroEnvelope": {
+      "maxLinearMemoryBytes": 33554432,
+      "fuelBudget": 50000000,
+      "wallClockTimeoutMs": 5000,
+      "maxHostCalls": 64,
+      "maxExternalHttpCalls": 4,
+      "maxExternalHttpRequestBytes": 65536,
+      "maxExternalHttpResponseBytes": 262144,
+      "maxExternalHttpTimeoutMs": 3000,
+      "filesystemPreopens": 0,
+      "environmentVariables": 0
+    }
+  },
+  "artifacts": {
+    "evaluatorRust": {
+      "service": "eval.rust",
+      "language": "rust",
+      "target": "wasm32-wasip2",
+      "path": "dist/evaluator_rust.wasm",
+      "sizeBytes": 199199,
+      "sha256": "634713c3b5d312dc4b4e6ed47efabbcbdede581d4137db3f3695229ee24e604c",
+      "coldCompileLatencyUs": {
+        "samples": 5,
+        "min": 27875,
+        "median": 29013,
+        "max": 34369
+      }
+    },
+    "scorerTypeScript": {
+      "service": "eval.scorer_ts",
+      "language": "typescript",
+      "toolchain": "Node v24.14.1 stripTypeScriptTypes + @bytecodealliance/componentize-js ^0.24.0 (disableFeatures: ['http', 'fetch-event'])",
+      "path": "dist/scorer_ts.wasm",
+      "sizeBytes": 11492913,
+      "sha256": "d9a639c1bee8876b38bf29272df0ef3ef6fbfa09ece1e3e6367aa88a313adf8b",
+      "coldCompileLatencyUs": {
+        "samples": 5,
+        "min": 784081,
+        "median": 811395,
+        "max": 838477
+      }
+    }
+  },
+  "workflowValidation": {
+    "workflowJsonValid": true,
+    "workflowYamlValid": true,
+    "controlsPolicyValid": true,
+    "controlsPolicyDigest": "rfpol_v1_007c55bb43000f5de4d74a9284174979ae181776f7ffb38ff4f878086cb887ae",
+    "edgeValidatePassed": true,
+    "handlersDoctorPassed": true
+  },
+  "endToEndMatrixBenchmark": {
+    "workload": "7 evaluation categories x 3 mock models = 21 cells (1 load-matrix + 21 evaluate-cell Rust WASM + 1 score-and-report TypeScript WASM = 23 WASM invocations)",
+    "samples": 5,
+    "wallClockMs": {
+      "min": 1227.0,
+      "p50": 1397.62,
+      "p95": 3666.42,
+      "max": 3666.42,
+      "rawSamplesMs": [1227.0, 1391.6, 1397.62, 1831.93, 3666.42]
+    },
+    "stabilityRuns": {
+      "consecutiveFullSuiteRuns": 5,
+      "scenariosPerRun": 10,
+      "passedScenarioExecutions": 50,
+      "failedScenarioExecutions": 0
+    }
+  },
+  "scenarioVerification": {
+    "01_multi_provider_all_7_categories": "PASS (21/21 cells, 7 categories, 3 models, rf-cert-harness verify-model-eval PASS)",
+    "02_provider_throttling_429": "PASS (2 injected HTTP 429 faults on mock-alpha recovered via 2 EdgeExecutor retries)",
+    "03_provider_outage_503_fallback": "PASS (7 persistent HTTP 503 outages on mock-beta fell back cleanly to mock-alpha)",
+    "04_concurrent_budget_contention": "PASS (4 concurrent worker processes, 2400 micro-USD cap, 0 overshoot, 8 completed / 8 skipped)",
+    "05_budget_exhaustion_partial_results": "PASS (2800 micro-USD cap, 15 completed / 6 skipped, partialReport=true, 0 overshoot)",
+    "06_post_submission_timeout_retention": "PASS (2 timeout_unknown_outcome faults retained 4800 micro-USD conservatively)",
+    "07_duplicate_result_delivery": "PASS (10 shard deliveries -> 7 fresh LLM calls, 3 cache hits, 3 TS scorer duplicates deduplicated)",
+    "08_worker_crash_after_provider_and_recovery": "PASS (edge run --db crashed after provider response on shard 4; edge recover --db finished with 7 total fresh calls & 1 cache hit)",
+    "09_selective_rerun_failed_evaluations": "PASS (2 failed cells selectively rerun under same runId and merged into 7/7 completed report)",
+    "10_live_provider_fails_closed": "PASS (LIVE_LLM_DISABLED, LIVE_LLM_BUDGET_REQUIRED, LIVE_LLM_HOST_CAPABILITY_DENIED, and Wasmtime host allowlist denial verified with 0 broker LLM calls)"
+  }
+}

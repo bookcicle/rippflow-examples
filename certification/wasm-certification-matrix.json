@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "workOrder": "RF-EXAMPLES-01",
+  "generatedAtUtc": "2026-12-03T11:35:16Z",
+  "allApplicationsPassed": true,
+  "adversarialSecurityProbes": {
+    "unauthorizedImportRejected": true,
+    "tamperedSha256Rejected": true,
+    "fakeElfRejected": true,
+    "memoryLimitEnforced": true,
+    "fuelLimitEnforced": true,
+    "unauthorizedHttpDenied": true,
+    "hostFilesystemDenied": true,
+    "rawSocketDenied": true,
+    "internalContextDenied": true,
+    "forgedAuthHeaderDenied": true,
+    "hostEnvZeroVarsExposed": true,
+    "allPassed": true
+  },
+  "coreReplayAndIsolationSuite": {
+    "suite": "rippflow-core::wasm_round3_replay_and_c2c_isolation_suite",
+    "passed": true,
+    "exitCode": 0,
+    "summaryTail": "test cross_language_4x4_c2c_isolation_matrix ... ok\ntest resource_containment_and_noisy_neighbor_matrix ... ok\ntest p1_r3_a_replay_http_receipt_enforcement_zero_network_side_effects ... ok\ntest c2c_01_through_c2c_30_concurrent_isolation_and_host_boundary ... ok\ntest guest_lifecycle_and_memory_reuse_endurance ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.91s\n"
+  },
+  "applicationSuites": {
+    "software-engineering-agent": {
+      "passed": true,
+      "elapsedMs": 8438.61,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "million-file-processing": {
+      "passed": true,
+      "elapsedMs": 7481.8,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "insurance-claims": {
+      "passed": true,
+      "elapsedMs": 21009.9,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "enterprise-etl": {
+      "passed": true,
+      "elapsedMs": 5244.6,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "equipment-diagnostics": {
+      "passed": true,
+      "elapsedMs": 16584.74,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "model-evaluation": {
+      "passed": true,
+      "elapsedMs": 24447.06,
+      "parsed": null,
+      "stderrTail": ""
+    }
+  },
+  "certificationMatrix": [
+    {
+      "capability": "WASM guest execution",
+      "status": "PASS",
+      "evidence": "All 6 apps execute real WASI 0.2 Component Model .wasm artifacts (Rust wasm32-wasip2 + TypeScript componentize-js) via Wasmtime 49.0.7 in release/wasm CLI."
+    },
+    {
+      "capability": "Isolation",
+      "status": "PASS",
+      "evidence": "Verified via rippflow-core wasm_round3_replay_and_c2c_isolation_suite (fresh Store per invocation, zero mutable state leaks across tenants) + 0 preopens/env vars."
+    },
+    {
+      "capability": "Capability enforcement",
+      "status": "PASS",
+      "evidence": "unauthorized_import.wasm rejected fail-closed; SSRF 169.254.169.254 denied; air-gapped offline_diag.wasm enforces httpOutbound.enabled=false; unauthorized SWE tool ops rejected 403."
+    },
+    {
+      "capability": "Resource limits",
+      "status": "PASS",
+      "evidence": "attack-memory-bomb terminated within 32 MiB linear memory cap; attack-infinite-loop terminated at 50M fuel cap."
+    },
+    {
+      "capability": "Dynamic fan-out",
+      "status": "PASS",
+      "evidence": "per_shard partition fan-out reconciled across Million-File (Smoke 100 & Small 1,000 files), Enterprise ETL, Insurance Claims, and AI Model Evaluation."
+    },
+    {
+      "capability": "Fan-in",
+      "status": "PASS",
+      "evidence": "fan_in_all barrier reconciliation verified with fail-closed mismatch detection and interrupted fan-in recovery via SQLite edge recover."
+    },
+    {
+      "capability": "Durable execution",
+      "status": "PASS",
+      "evidence": "SQLite WAL checkpoints + rippflow edge run --db / edge recover --db preserve committed shards, watermarks, and idempotent progress across restart."
+    },
+    {
+      "capability": "Replayable execution",
+      "status": "PASS",
+      "evidence": "Core WASM deterministic replay (is_replay=true, pinned logical_timestamp_ms, WasmDurableHttpReceiptStore, WasmReplayEligibilityReport) PASS via rippflow-core suite. Cloud DP-v2 replayable mode consolidation remains NOT SUPPORTED on release/wasm yet (GAP-06)."
+    },
+    {
+      "capability": "Async callbacks",
+      "status": "PASS",
+      "evidence": "Authenticated HMAC async_tool callbacks resume SWE approval, adjuster approval, and technician acknowledgement in rippflow dev. Note: WASM-emitted async-continuation is tracked as GAP-02."
+    },
+    {
+      "capability": "Duplicate callbacks",
+      "status": "PASS",
+      "evidence": "Duplicate approval/evidence/technician callbacks deduplicated with zero duplicate committed business outcomes."
+    },
+    {
+      "capability": "Cancellation",
+      "status": "PASS",
+      "evidence": "Explicit cancellation halts approval/claim finalization without committing payouts/patches; budget reservations released/accounted."
+    },
+    {
+      "capability": "Budget enforcement",
+      "status": "NOT SUPPORTED (native runtime) / PASS (controls validate + app-level concurrent broker)",
+      "nativeRuntimeStatus": "NOT SUPPORTED",
+      "applicationLevelStatus": "PASS",
+      "evidence": "Declarative controls: validated by `rippflow controls validate`; concurrent atomic reservation/reconciliation/unknown-timeout retention verified under 32-thread contention via application-level host broker (`shared/budget-accounting`). Native LocalEngine/EdgeExecutor runtime budget enforcement is NOT SUPPORTED yet (GAP-01)."
+    },
+    {
+      "capability": "Artifact handling",
+      "status": "PASS",
+      "evidence": "Idempotent atomic writes + independent MSR1/CRC-32 & SQLite watermark verification pass across restarts and pre/post-commit faults."
+    },
+    {
+      "capability": "Backpressure",
+      "status": "PASS",
+      "evidence": "Bounded partition sizes (<64 KiB write / <256 KiB read), provider concurrency caps (HTTP 429), and wasm-micro maxConcurrentPerTenant=8 keep saturation bounded."
+    },
+    {
+      "capability": "Observability",
+      "status": "PASS",
+      "evidence": "Host-attributed structured logs (host::emit-log), correlation IDs, --profile memory/fuel reports, and secret redaction verified."
+    },
+    {
+      "capability": "Local portability",
+      "status": "PASS",
+      "evidence": "All 6 apps execute 100% locally with zero AWS credentials, zero paid LLM keys, zero containers, and exclusively synthetic Meridian Scientific data."
+    },
+    {
+      "capability": "Version compatibility",
+      "status": "PASS",
+      "evidence": "Frozen WIT ABI rippflow:handler@1.0.0 (SHA-256 7b0463d4...) and pinned wasmSha256 digests enforced fail-closed across all 8 compiled WASM components."
+    }
+  ]
+}

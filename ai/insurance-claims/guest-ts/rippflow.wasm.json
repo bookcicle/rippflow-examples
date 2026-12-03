@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "language": "ts",
+  "classification": "CERTIFIED",
+  "abiVersion": "rippflow:handler@1.0.0",
+  "runtimeGroup": "wasm-micro",
+  "witContract": "wit/rippflow-handler-1.0.0.wit",
+  "output": "../dist/policy_ts.wasm",
+  "preferredBuildMode": "native",
+  "managedBuildFallback": null,
+  "containersRequiredForLocalExecution": false,
+  "aotCachePolicy": "host_specific_cache_only_preserve_portable_wasm"
+}

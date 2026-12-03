@@ -1,0 +1,14 @@
+{
+  "name": "meridian-claims-policy-ts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic Insurance Claims Policy Rules Engine compiled to WASI 0.2 Component Model via componentize-js",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/policy_engine.test.mjs"
+  },
+  "devDependencies": {
+    "@bytecodealliance/componentize-js": "^0.25.0"
+  }
+}

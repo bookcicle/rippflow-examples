@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "handlers": {
+    "million-file-handler": {
+      "wasm": "dist/handler.wasm",
+      "wasmSha256": "6dc1ace223636dbd89891de8c9983e46dd62f27a43fc4a0ede98edeffb972f63",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": ["127.0.0.1"],
+          "allowedPorts": [],
+          "allowedMethods": ["POST"],
+          "requireHttps": false,
+          "allowLoopbackForLocalDev": true
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    }
+  }
+}

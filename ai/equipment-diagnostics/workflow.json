@@ -1,0 +1,40 @@
+{
+  "name": "equipment-diagnostics",
+  "version": "1.0.0",
+  "phases": {
+    "local-threshold-triage": {
+      "service": "diag.offline",
+      "requires": [],
+      "scope": "root",
+      "sla": {
+        "timeoutSecs": 5,
+        "maxAttempts": 1
+      },
+      "terminal": false
+    },
+    "cloud-assisted-analysis": {
+      "service": "diag.cloud",
+      "requires": [
+        "local-threshold-triage"
+      ],
+      "scope": "root",
+      "sla": {
+        "timeoutSecs": 5,
+        "maxAttempts": 3
+      },
+      "terminal": false
+    },
+    "verify-and-publish": {
+      "service": "diag.cloud",
+      "requires": [
+        "cloud-assisted-analysis"
+      ],
+      "scope": "root",
+      "sla": {
+        "timeoutSecs": 5,
+        "maxAttempts": 3
+      },
+      "terminal": true
+    }
+  }
+}

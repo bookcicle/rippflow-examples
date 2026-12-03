@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "handlers": {
+    "diag.offline": {
+      "wasm": "dist/offline_diag.wasm",
+      "wasmSha256": "2cb77e54f3c5c024fd6efcfac13253f032b7f6d9ab697358ee1df1032975675b",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowedPorts": [],
+          "requireHttps": true,
+          "allowLoopbackForLocalDev": false
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    },
+    "diag.cloud": {
+      "wasm": "dist/cloud_diag.wasm",
+      "wasmSha256": "5682e509f875b2a22530576a19320ad9d87106bf0648bdeb0a403e8c21b8d782",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
+          "allowedPorts": [],
+          "requireHttps": false,
+          "allowLoopbackForLocalDev": true
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    },
+    "diag.technician_ack": {
+      "command": [
+        "python3",
+        "scripts/technician_ack_adapter.py"
+      ],
+      "timeoutSeconds": 5
+    }
+  }
+}

@@ -1,0 +1,10 @@
+[package]
+name = "budget-accounting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Application-level atomic concurrent budget reservation and reconciliation ledger for Rippflow WASM examples"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true

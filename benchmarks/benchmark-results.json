@@ -1,0 +1,277 @@
+{
+  "schemaVersion": 1,
+  "workOrder": "RF-EXAMPLES-01",
+  "target": "rippflow-wasm-local-and-edge",
+  "generatedAtUtc": "2026-12-03T11:37:41Z",
+  "datasetGenerationExcludedFromTimings": true,
+  "localTimingsNotExtrapolatedToAwsCosts": true,
+  "providerExecutionMode": "deterministic_mock",
+  "hardware": {
+    "os": "Linux",
+    "release": "7.3.6-300.fc45.x86_64",
+    "arch": "x86_64",
+    "cpuModel": "Intel(R) Core(TM) i9-14900K",
+    "logicalCores": 32,
+    "totalMemoryMib": 128463
+  },
+  "runtimeRevisions": {
+    "rippflowCore": "68b14ded6fd8ef4537602872c151bea138b10f6a",
+    "rippflowCli": "ace646e4b7cf89a2319e11c5f7ddebd678145b97",
+    "rippflowExamples": "3615ae320157cbcfc1cebe15513e60afd4e66070"
+  },
+  "plannedComparisonTargets": [
+    "aws-step-functions-standard (not implemented in phase 1)",
+    "aws-step-functions-express (not implemented in phase 1)",
+    "temporal (not implemented in phase 1)"
+  ],
+  "applications": [
+    {
+      "app": "million-file-processing",
+      "kind": "deterministic",
+      "languages": [
+        "rust"
+      ],
+      "iterations": 2,
+      "artifacts": [
+        {
+          "artifact": "handler.wasm",
+          "sizeBytes": 233837,
+          "sha256": "6dc1ace223636dbd89891de8c9983e46dd62f27a43fc4a0ede98edeffb972f63",
+          "abiVersion": "rippflow:handler@1.0.0",
+          "coldCompileLatencyUs": 39093,
+          "importsCount": 16
+        }
+      ],
+      "suiteLatencyMs": {
+        "samples": [
+          7612.61,
+          7533.63
+        ],
+        "mean": 7573.12,
+        "p50": 7573.12,
+        "p95": 7608.661,
+        "p99": 7611.82
+      },
+      "suiteThroughputRunsPerSec": 0.132,
+      "standaloneGuestMetrics": null,
+      "scenarioTelemetry": null
+    },
+    {
+      "app": "enterprise-etl",
+      "kind": "deterministic",
+      "languages": [
+        "rust"
+      ],
+      "iterations": 2,
+      "artifacts": [
+        {
+          "artifact": "handler.wasm",
+          "sizeBytes": 280916,
+          "sha256": "aa440c3cd3ba733e8dfc96dbea12993f45de649a56af6969b427441f7460e9a2",
+          "abiVersion": "rippflow:handler@1.0.0",
+          "coldCompileLatencyUs": 47094,
+          "importsCount": 16
+        }
+      ],
+      "suiteLatencyMs": {
+        "samples": [
+          3841.6,
+          3648.0
+        ],
+        "mean": 3744.8,
+        "p50": 3744.8,
+        "p95": 3831.92,
+        "p99": 3839.664
+      },
+      "suiteThroughputRunsPerSec": 0.267,
+      "standaloneGuestMetrics": null,
+      "scenarioTelemetry": null
+    },
+    {
+      "app": "model-evaluation",
+      "kind": "ai",
+      "languages": [
+        "rust",
+        "ts"
+      ],
+      "iterations": 2,
+      "artifacts": [
+        {
+          "artifact": "evaluator_rust.wasm",
+          "sizeBytes": 199199,
+          "sha256": "634713c3b5d312dc4b4e6ed47efabbcbdede581d4137db3f3695229ee24e604c",
+          "abiVersion": "rippflow:handler@1.0.0",
+          "coldCompileLatencyUs": 27607,
+          "importsCount": 16
+        },
+        {
+          "artifact": "scorer_ts.wasm",
+          "sizeBytes": 11492913,
+          "sha256": "d9a639c1bee8876b38bf29272df0ef3ef6fbfa09ece1e3e6367aa88a313adf8b",
+          "abiVersion": "rippflow:handler@1.0.0",
+          "coldCompileLatencyUs": 834284,
+          "importsCount": 18
+        }
+      ],
+      "suiteLatencyMs": {
+        "samples": [
+          21287.71,
+          23038.35
+        ],
+        "mean": 22163.03,
+        "p50": 22163.03,
+        "p95": 22950.818,
+        "p99": 23020.844
+      },
+      "suiteThroughputRunsPerSec": 0.045,
+      "standaloneGuestMetrics": null,
+      "scenarioTelemetry": null
+    },
+    {
+      "app": "software-engineering-agent",
+      "kind": "ai",
+      "languages": [
+        "rust"
+      ],
+      "iterations": 2,
+      "artifacts": [
+        {
+          "artifact": "handler.wasm",
+          "sizeBytes": 182493,
+          "sha256": "5c94359e57f4a6127a16af8f75d89badb321119b75d0552ffc2cc81c591475be",
+          "abiVersion": "rippflow:handler@1.0.0",
+          "coldCompileLatencyUs": 31310,
+          "importsCount": 16
+        }
+      ],
+      "suiteLatencyMs": {
+        "samples": [
+          9499.27,
+          8606.41
+        ],
+        "mean": 9052.84,
+        "p50": 9052.84,
+        "p95": 9454.627,
+        "p99": 9490.341
+      },
+      "suiteThroughputRunsPerSec": 0.11,
+      "standaloneGuestMetrics": null,
+      "scenarioTelemetry": null
+    },
+    {
+      "app": "insurance-claims",
+      "kind": "ai",
+      "languages": [
+        "rust",
+        "ts"
+      ],
+      "iterations": 2,
+      "artifacts": [
+        {
+          "artifact": "claims_rust.wasm",
+          "sizeBytes": 250678,
+          "sha256": "7df562ecc8780b21108d2a7289a1a75c3ce2169f09d01af3e5a94d3706dbaeb3",
+          "abiVersion": "rippflow:handler@1.0.0",
+          "coldCompileLatencyUs": 32915,
+          "importsCount": 16
+        },
+        {
+          "artifact": "policy_ts.wasm",
+          "sizeBytes": 11481455,
+          "sha256": "77962a74ebeed78bd051df482bef5ac4cab44d5bfd522ed195c190b95ccf5ba8",
+          "abiVersion": "rippflow:handler@1.0.0",
+          "coldCompileLatencyUs": 869067,
+          "importsCount": 18
+        }
+      ],
+      "suiteLatencyMs": {
+        "samples": [
+          20555.78,
+          19402.75
+        ],
+        "mean": 19979.26,
+        "p50": 19979.265,
+        "p95": 20498.128,
+        "p99": 20544.25
+      },
+      "suiteThroughputRunsPerSec": 0.05,
+      "standaloneGuestMetrics": null,
+      "scenarioTelemetry": null
+    },
+    {
+      "app": "equipment-diagnostics",
+      "kind": "ai-edge",
+      "languages": [
+        "rust"
+      ],
+      "iterations": 2,
+      "artifacts": [
+        {
+          "artifact": "offline_diag.wasm",
+          "sizeBytes": 152372,
+          "sha256": "2cb77e54f3c5c024fd6efcfac13253f032b7f6d9ab697358ee1df1032975675b",
+          "abiVersion": "rippflow:handler@1.0.0",
+          "coldCompileLatencyUs": 28248,
+          "importsCount": 16
+        },
+        {
+          "artifact": "cloud_diag.wasm",
+          "sizeBytes": 191568,
+          "sha256": "5682e509f875b2a22530576a19320ad9d87106bf0648bdeb0a403e8c21b8d782",
+          "abiVersion": "rippflow:handler@1.0.0",
+          "coldCompileLatencyUs": 20361,
+          "importsCount": 16
+        }
+      ],
+      "suiteLatencyMs": {
+        "samples": [
+          9368.28,
+          8804.12
+        ],
+        "mean": 9086.2,
+        "p50": 9086.2,
+        "p95": 9340.072,
+        "p99": 9362.638
+      },
+      "suiteThroughputRunsPerSec": 0.11,
+      "standaloneGuestMetrics": {
+        "artifactSha256": "2cb77e54f3c5c024fd6efcfac13253f032b7f6d9ab697358ee1df1032975675b",
+        "cacheHit": false,
+        "compileLatencyUs": 24186,
+        "instantiateLatencyUs": 166,
+        "executeLatencyUs": 99,
+        "totalLatencyUs": 24988,
+        "fuelBudget": 50000000,
+        "fuelConsumed": 320921,
+        "peakLinearMemoryBytes": 1114112,
+        "hostCalls": 1,
+        "logEntries": 1,
+        "logBytes": 292,
+        "logEntriesDropped": 0,
+        "stdoutBytes": 0,
+        "stderrBytes": 0,
+        "httpCalls": 0,
+        "contextMutations": 0,
+        "replayReport": {
+          "artifactSha256": "2cb77e54f3c5c024fd6efcfac13253f032b7f6d9ab697358ee1df1032975675b",
+          "abiVersion": "rippflow:handler@1.0.0",
+          "deterministicModeActive": true,
+          "clockReads": 0,
+          "rngReads": 0,
+          "deterministicRngReads": 0,
+          "nondeterministicRngReads": 0,
+          "insecureSeedReads": 0,
+          "nondeterministicClockOrRngUsed": false,
+          "outboundHttpCalls": 0,
+          "replayReconstructedHttpCalls": 0,
+          "metadataHostReads": 0,
+          "varyingMetadataFieldsPresent": false,
+          "contextMutations": 0,
+          "asyncContinuationRequested": false,
+          "classification": "pure_deterministic_replay_eligible"
+        }
+      },
+      "scenarioTelemetry": null
+    }
+  ]
+}

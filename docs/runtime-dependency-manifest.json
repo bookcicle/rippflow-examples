@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "workOrder": "RF-EXAMPLES-01",
+  "recordedAtUtc": "2026-12-03T10:42:00Z",
+  "localOnly": true,
+  "worktreeRoot": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01",
+  "frozenContracts": {
+    "witAbiVersion": "rippflow:handler@1.0.0",
+    "witWorld": "rippflow-handler",
+    "witContractPath": "shared/wit/rippflow-handler-1.0.0.wit",
+    "witContractSha256": "7b0463d433a06b6f4265c5d0fc21fe70f893b0a895299a2f4fce026b1c0349e8",
+    "wasmtimeVersion": "49.0.7",
+    "receiptContractVersion": 2,
+    "defaultRuntimeGroup": "wasm-micro",
+    "wasmMicroLimits": {
+      "maxLinearMemoryBytes": 33554432,
+      "maxTotalAttributableMemoryBytes": 37748736,
+      "maxWasmStackBytes": 524288,
+      "fuelBudget": 50000000,
+      "wallClockTimeoutMs": 5000,
+      "maxHostCalls": 64,
+      "maxInputBytes": 262144,
+      "maxOutputBytes": 262144,
+      "maxContextMutationBytes": 65536,
+      "maxLogBytes": 32768,
+      "maxLogEntries": 128,
+      "maxExternalHttpCalls": 4,
+      "maxExternalHttpRequestBytes": 65536,
+      "maxExternalHttpResponseBytes": 262144,
+      "maxExternalHttpTimeoutMs": 3000,
+      "maxConcurrentPerTenant": 8
+    }
+  },
+  "repositories": {
+    "bookcicle/rippflow-core": {
+      "baseRef": "origin/release/wasm",
+      "pinnedSha": "68b14ded6fd8ef4537602872c151bea138b10f6a",
+      "commitSummary": "feat(wasm): RF-WASM-02 expanded 10-language polyglot certification, WasmGC DRC & 1g-4g packing (#68)",
+      "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-core",
+      "worktreeBranch": "feat/rf-examples-01-core-wasm",
+      "addendumRefStatus": "MATCHED_EXACT"
+    },
+    "bookcicle/rippflow-cli": {
+      "baseRef": "origin/release/wasm",
+      "pinnedSha": "ace646e4b7cf89a2319e11c5f7ddebd678145b97",
+      "companionFixLocalSha": "eefb0a97394a4e1e06a8445118f47baca86b27db",
+      "companionFixSummary": "feat(edge): add --max-invocations and --tenant flags for large shard runs and recovery parity",
+      "supersededFeatureHeadSha": "51ecf37ddf5eaf7c59b6001a846baac6aff87823",
+      "commitSummary": "feat(wasm): RF-WASM-02 polyglot CLI scaffolds, doctor checks, wasm-1g..4g limits & tests (#305)",
+      "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-cli",
+      "worktreeBranch": "feat/rf-examples-01-cli-wasm",
+      "addendumRefStatus": "UPDATED_TO_WAVE2_SQUASH_SHA_PLUS_LOCAL_FIX"
+    },
+    "bookcicle/rippflow-docs": {
+      "baseRef": "origin/release/wasm",
+      "pinnedSha": "b39982056e183a6f0c040380a16607e8c4f76114",
+      "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot certification & evidence cohort (#124)",
+      "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-docs",
+      "worktreeBranch": "feat/rf-examples-01-docs-wasm"
+    },
+    "bookcicle/ui": {
+      "baseRef": "origin/release/wasm",
+      "pinnedSha": "e1a9f2339",
+      "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot matrix & chained attestation (#1637)",
+      "notes": "Read-only reference pin from local bookcicle-ui-mono/ui checkout after fetching origin/release/wasm"
+    },
+    "bookcicle/rippflow-examples": {
+      "baseRef": "origin/main",
+      "pinnedSha": "3615ae320157cbcfc1cebe15513e60afd4e66070",
+      "commitSummary": "sec(plugins): harden local-ports stdio drawer, doc-viewer XML/ZIP bounds, and install.sh (#13)",
+      "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-examples",
+      "worktreeBranch": "feat/rf-examples-01-wasm-sandbox",
+      "notes": "No origin/release/wasm branch exists in bookcicle/rippflow-examples; branched cleanly off origin/main"
+    }
+  },
+  "stagedExecutionReadiness": {
+    "localWasmExecution": "TARGET_CERTIFIED_IN_RF_EXAMPLES_01",
+    "nativeDeviceEdgeExecution": "TARGET_CERTIFIED_IN_RF_EXAMPLES_01",
+    "durableCloudExecution": "DEFERRED_PENDING_CONTROLLER_WASM_RUNTIME_V1",
+    "replayableCloudExecution": "DEFERRED_PENDING_REPLAYABLE_BRANCH_INTEGRATION",
+    "sharedCloudExecution": "DEFERRED_PENDING_SHARED_CLOUD_WASM_ENABLEMENT"
+  }
+}

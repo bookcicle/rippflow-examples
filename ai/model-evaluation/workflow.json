@@ -1,0 +1,60 @@
+{
+  "name": "ai-model-evaluation",
+  "version": "1.0.0",
+  "default_group": "wasm-micro",
+  "phases": {
+    "load-matrix": {
+      "service": "eval.rust",
+      "scope": "root",
+      "group": "wasm-micro",
+      "requires": [],
+      "sla": {
+        "timeoutSecs": 30,
+        "maxAttempts": 2
+      },
+      "inputs": {
+        "stage": "load-matrix"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["evaluate-cell"]
+        }
+      }
+    },
+    "evaluate-cell": {
+      "service": "eval.rust",
+      "scope": "per_shard",
+      "group": "wasm-micro",
+      "requires": ["load-matrix"],
+      "sla": {
+        "timeoutSecs": 30,
+        "maxAttempts": 8
+      },
+      "inputs": {
+        "stage": "evaluate-cell"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["score-and-report"]
+        }
+      }
+    },
+    "score-and-report": {
+      "service": "eval.scorer_ts",
+      "scope": "fan_in_all",
+      "group": "wasm-micro",
+      "requires": ["evaluate-cell"],
+      "terminal": true,
+      "sla": {
+        "timeoutSecs": 30,
+        "maxAttempts": 2
+      },
+      "inputs": {
+        "stage": "score-and-report"
+      },
+      "outcomes": {
+        "completed": {}
+      }
+    }
+  }
+}

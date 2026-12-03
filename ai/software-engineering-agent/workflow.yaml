@@ -1,0 +1,118 @@
+name: autonomous-software-engineering-agent
+version: 1.0.0
+defaults:
+  phaseTimeout: 30s
+controls:
+  policyVersion: 1
+  scope: workflow_run
+  limits:
+    maxIterations: 4
+    maxPhaseExecutions: 16
+    maxToolCalls: 12
+    maxExternalRequests: 24
+    maxDuration: 15m
+    maxRetries: 3
+    violation: terminate
+  budgets:
+    - id: swe-agent-model-spend
+      resource: model_cost
+      unit: usd
+      limit: "0.50"
+      maxExposurePerOp: "0.10"
+      enforcement: hard
+      violation: terminate
+    - id: swe-agent-output-tokens
+      resource: tokens_output
+      unit: tokens
+      limit: 50000
+      enforcement: hard
+      violation: terminate
+  gates:
+    - id: human-patch-approval
+      enforcementPoint: before_external_side_effect
+      action: finalize_approved_patch
+      target: src/calibrator.py
+      timeout: 1h
+      onTimeout: terminate
+phases:
+  analyze-and-plan:
+    service: swe-agent-wasm
+    group: wasm-micro
+    scope: root
+    sla:
+      timeout_secs: 15
+      max_attempts: 3
+    inputs:
+      stage: analyze-and-plan
+
+  generate-and-patch:
+    requires:
+      - analyze-and-plan
+    service: swe-agent-wasm
+    group: wasm-micro
+    scope: root
+    sla:
+      timeout_secs: 15
+      max_attempts: 3
+    inputs:
+      stage: generate-and-patch
+
+  execute-tests-and-verify:
+    requires:
+      - generate-and-patch
+    service: swe-agent-wasm
+    group: wasm-micro
+    scope: root
+    sla:
+      timeout_secs: 15
+      max_attempts: 2
+    inputs:
+      stage: execute-tests-and-verify
+    outcomes:
+      completed:
+        next:
+          - generate-code-review
+      rework:
+        rerun_phase: generate-and-patch
+        max_loops: 3
+
+  generate-code-review:
+    requires:
+      - execute-tests-and-verify
+    service: swe-agent-wasm
+    group: wasm-micro
+    scope: root
+    sla:
+      timeout_secs: 15
+      max_attempts: 3
+    inputs:
+      stage: generate-code-review
+
+  human-approval-gate:
+    requires:
+      - generate-code-review
+    type: async_tool
+    tool: human_approval_gate
+    service: swe-approval-gate
+    scope: root
+    timeout: 30s
+    callback:
+      required: true
+      authenticated: true
+      timeout: 60s
+      authMode: scoped_token_hmac
+    inputs:
+      stage: human-approval-gate
+
+  finalize-after-approval:
+    requires:
+      - human-approval-gate
+    service: swe-agent-wasm
+    group: wasm-micro
+    scope: root
+    terminal: true
+    sla:
+      timeout_secs: 15
+      max_attempts: 2
+    inputs:
+      stage: finalize-after-approval

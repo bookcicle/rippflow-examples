@@ -1,21 +1,75 @@
 # Rippflow Public Examples
 
-Official public example repository for [Rippflow](https://rippflow.bookcicle.com). Every workflow, handler, and governed tool recipe here runs locally with the `rippflow` CLI (`rippflow dev`, `rippflow validate`, `rippflow controls validate`, `rippflow tools validate`, `rippflow tools invoke --dry-run`).
+Official example repository for [Rippflow](https://rippflow.bookcicle.com), establishing Rippflow's portable **WASI 0.2 Component Model WASM runtime (`rippflow:handler@1.0.0`, `wasm-micro`)** as the default execution model for enterprise reference applications alongside legacy CLI recipes and Studio plugins.
+
+## WASM-First Enterprise Reference Applications (`RF-EXAMPLES-01`)
+
+Six production-oriented enterprise workloads modeled around **Meridian Scientific** (a fictional multinational scientific instrument manufacturer). All workflow-owned business logic compiles to real **WASI 0.2 Component Model `.wasm` guests** (Rust `wasm32-wasip2` and TypeScript via Node 24 + `@bytecodealliance/componentize-js` with `disableFeatures: ['http', 'fetch-event']`) and executes locally through Rippflow's embedded Wasmtime `49.0.7` sandbox — **zero AWS account, zero paid LLM API keys, zero containers, zero customer data**.
+
+### Quick Start
+
+```sh
+# 1. Build shared Meridian Scientific generator, capability broker, verifier, and all 8 WASM components
+scripts/rf-examples build
+
+# 2. Validate every workflow, controls policy, handlers manifest, and pinned wasmSha256
+scripts/rf-examples validate
+
+# 3. Generate and checksum-verify the Meridian Scientific synthetic dataset (smoke|small|standard|large|enterprise)
+scripts/rf-examples data --profile smoke
+
+# 4. Run all 6 reference application end-to-end & failure-injection suites (58 scenarios + independent verifiers)
+scripts/rf-examples smoke
+
+# 5. Run the 17-capability WASM runtime certification matrix & reproducible local benchmarks
+python3 certification/run_certification_matrix.py
+python3 benchmarks/run_benchmarks.py
+
+# 6. Safely remove generated datasets and temporary artifacts
+scripts/rf-examples clean
+```
+
+### Enterprise WASM Reference Catalog
+
+| # | Application | Directory | WASM Guest Languages | Execution Modes Certified | Key Capabilities Demonstrated | Quick Run |
+|---|---|---|---|---|---|---|
+| 01 | **Autonomous Software Engineering Agent** | [`ai/software-engineering-agent/`](ai/software-engineering-agent/README.md) | Rust (`wasm32-wasip2`) | Local (`dev`), Edge SQLite (`edge run/recover`) | Iterative `rework` self-correction loop, isolated repo & allowlisted test worker (403 rejection), idempotent LLM recovery, authenticated HMAC `async_tool` human approval, SIGTERM cancellation | `scripts/rf-examples run software-engineering-agent` |
+| 02 | **Million-File Processing Pipeline** | [`deterministic/million-file-processing/`](deterministic/million-file-processing/README.md) | Rust (`wasm32-wasip2`) | Local (`dev`), Edge SQLite (`edge run/recover`) | Dynamic `per_shard` fan-out & `fan_in_all` reconciliation, deterministic SHA-256 + `MSR1` RLE compression, idempotent batch writes, 1,000-file / 100-shard Small profile, exact completion accounting (0 silent data loss) | `scripts/rf-examples run million-file-processing` |
+| 03 | **Insurance Claims Processing** | [`ai/insurance-claims/`](ai/insurance-claims/README.md) | **Polyglot:** Rust (`wasm32-wasip2`) + **TypeScript** (`componentize-js`) | Local (`dev`), Edge SQLite (`edge run/recover`) | Mixed advisory LLM extraction + deterministic TypeScript WASM policy rules engine (LLM never makes binding decisions), missing/contradictory evidence detection, durable adjuster approval waits, duplicate/forged callback defense, timeout escalation | `scripts/rf-examples run insurance-claims` |
+| 04 | **Enterprise Data ETL** | [`deterministic/enterprise-etl/`](deterministic/enterprise-etl/README.md) | Rust (`wasm32-wasip2`) | Local (`dev`), Edge SQLite (`edge run/recover`) | Multi-stage snapshot -> partition transform -> join/dedup/quarantine -> commit-fenced SQLite load & watermark advance, schema v1/v2 normalization, incremental batch-2 + late-arriving records, pre/post-commit crash fencing | `scripts/rf-examples run enterprise-etl` |
+| 05 | **Industrial Equipment Diagnostics** | [`ai/equipment-diagnostics/`](ai/equipment-diagnostics/README.md) | Rust (`wasm32-wasip2` dual guest) | **Air-Gapped Offline Edge** (`httpOutbound: false`), Edge SQLite, Local (`dev`) | 100% air-gapped offline threshold triage (`0` network / `0` LLM calls), connectivity-gated cloud LLM diagnostics, network outage graceful degradation, technician ack callback, unresolved fault escalation, zero autonomous actuation | `scripts/rf-examples run equipment-diagnostics` |
+| 06 | **AI Model Evaluation & Benchmarking** | [`ai/model-evaluation/`](ai/model-evaluation/README.md) | **Polyglot:** Rust (`wasm32-wasip2`) + **TypeScript** (`componentize-js`) | Local (`dev`), Edge SQLite (`edge run/recover`) | 7 synthetic evaluation categories × 3 models, atomic concurrent shared budget reservations (0 overshoot), conservative timeout retention, HTTP 429 retry & HTTP 503 automatic model fallback, selective rerun, mock vs live fail-closed separation | `scripts/rf-examples run model-evaluation` |
+
+### Shared Infrastructure, Certification & Benchmarks
+
+- **Meridian Scientific Dataset & Event-Stream Generator:** [`shared/meridian-gen/`](shared/meridian-gen/Cargo.toml) (`estimate`, `generate [--incremental]`, `verify`, `clean`, `stream` across 10 enterprise event types and `smoke`/`small`/`standard`/`large`/`enterprise` profiles up to 1,000,000 files & 7,650,000 ETL records).
+- **Shared Capability Brokers & Independent Verifiers:** [`shared/llm-providers/`](shared/llm-providers/Cargo.toml), [`shared/budget-accounting/`](shared/budget-accounting/Cargo.toml), [`shared/artifact-adapters/`](shared/artifact-adapters/Cargo.toml), [`shared/failure-injection/`](shared/failure-injection/Cargo.toml), [`shared/test-harness/`](shared/test-harness/Cargo.toml), [`shared/wasm-guest-common/`](shared/wasm-guest-common/Cargo.toml).
+- **Certification & Benchmarks:**
+  - [WASM Runtime Certification Matrix](certification/WASM-CERTIFICATION-MATRIX.md) ([JSON](certification/wasm-certification-matrix.json))
+  - [Reproducible Local Benchmark Report](benchmarks/BENCHMARK-REPORT.md) ([JSON](benchmarks/benchmark-results.json))
+  - [Runtime Dependency Manifest](docs/runtime-dependency-manifest.json)
+  - [Defect & Product Capability Gap Register](docs/DEFECT-AND-CAPABILITY-GAP-REGISTER.md)
+  - [Cloud IAM Connection Compatibility & Staged Readiness](docs/CLOUD-IAM-COMPATIBILITY.md)
+  - [Local Release-Readiness Report](docs/LOCAL-RELEASE-READINESS-REPORT.md)
+
+---
 
 ## Prerequisites
 
-- **`rippflow` CLI** installed and on `PATH`
-- **Python 3** (required by most example handlers)
-- **Rust (`cargo`), Node.js, and JDK 21+** (for the polyglot and native Rust handler examples)
+- **`rippflow` CLI** (`release/wasm` build on `PATH` or via `RIPPFLOW_BIN`)
+- **Rust (`cargo` + `rustup target add wasm32-wasip2`)** — compiles all native shared tools and Rust WASM components
+- **Node.js >= 24 (`npm`)** — compiles TypeScript WASM components (`@bytecodealliance/componentize-js`)
+- **Python 3** — runs scenario test suites, `scripts/rf-examples`, and legacy example handlers
+- **JDK 21+** (optional, only for legacy `examples/java/` and `examples/polyglot/`)
 
-Build the simulated Rust handler binary and compile the Java handler once from the repository root:
+Build the legacy simulated Rust handler binary and compile the Java handler if running the legacy catalog below:
 
 ```sh
 cargo build --locked --bin rust-example-handler
 javac examples/java/RippflowHandler.java
 ```
 
-## Example Catalog
+## Legacy CLI & Plugin Example Catalog
 
 | Directory | Description | Primary CLI Command |
 |---|---|---|
