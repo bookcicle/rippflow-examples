@@ -8,7 +8,7 @@
 use anyhow::{Context, Result};
 use artifact_adapters::{
     EtlDestinationAdapter, IsolatedSweWorkspaceAdapter, LocalArtifactStore,
-    MeridianInstrumentSimulator,
+    MeridianInstrumentSimulator, SupplyChainRegistryAdapter,
 };
 use budget_accounting::{AtomicBudgetLedger, ReconcileRequest, ReleaseRequest, ReserveRequest};
 use failure_injection::{FaultInjector, FaultRule};
@@ -30,6 +30,7 @@ pub struct BrokerContext {
     pub faults: FaultInjector,
     pub swe: Option<IsolatedSweWorkspaceAdapter>,
     pub devices: Option<MeridianInstrumentSimulator>,
+    pub supply_chain: SupplyChainRegistryAdapter,
     pub approvals: Arc<Mutex<BTreeMap<String, ApprovalRecord>>>,
     pub callback_duplicates_rejected: Arc<Mutex<u64>>,
 }
@@ -93,6 +94,17 @@ impl BrokerContext {
             None
         };
 
+        let supply_chain_db = cfg
+            .etl_db_path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("supply-chain-registry.db");
+        let supply_chain = SupplyChainRegistryAdapter::open(
+            supply_chain_db,
+            cfg.dataset_root.clone(),
+            faults.clone(),
+        )?;
+
         Ok(Self {
             artifacts,
             etl,
@@ -101,6 +113,7 @@ impl BrokerContext {
             faults,
             swe,
             devices,
+            supply_chain,
             approvals: Arc::new(Mutex::new(BTreeMap::new())),
             callback_duplicates_rejected: Arc::new(Mutex::new(0)),
         })
@@ -487,6 +500,71 @@ fn route_request(ctx: &BrokerContext, method: &str, path: &str, query: &str, bod
                 None => (200, json!({"found": false, "gateId": gate_id})),
             }
         }
+
+        // ── Supply Chain Security Registry, Schedule & Notification Routes ───
+        ("POST", "/v1/supply-chain/schedule/acquire") => {
+            match ctx.supply_chain.acquire_schedule_slot(&json_body) {
+                Ok(v) => (200, v),
+                Err(e) => (400, json!({"error": e.to_string()})),
+            }
+        }
+        ("POST", "/v1/supply-chain/schedule/complete") => {
+            match ctx.supply_chain.complete_schedule_slot(&json_body) {
+                Ok(v) => (200, v),
+                Err(e) => (400, json!({"error": e.to_string()})),
+            }
+        }
+        ("GET", "/v1/supply-chain/findings") => match ctx.supply_chain.list_findings() {
+            Ok(items) => (200, json!({"ok": true, "count": items.len(), "findings": items})),
+            Err(e) => (500, json!({"error": e.to_string()})),
+        },
+        ("POST", "/v1/supply-chain/findings/upsert") => {
+            match ctx.supply_chain.upsert_finding(&json_body) {
+                Ok(v) => (200, v),
+                Err(e) => {
+                    let code = if e.to_string().contains("UNAUTHORIZED_") { 403 } else { 400 };
+                    (code, json!({"error": e.to_string()}))
+                }
+            }
+        }
+        ("POST", "/v1/supply-chain/notify") => {
+            match ctx.supply_chain.deliver_notification(&json_body) {
+                Ok(v) => (200, v),
+                Err(e) => (503, json!({"error": e.to_string()})),
+            }
+        }
+        ("GET", "/v1/supply-chain/notifications") => match ctx.supply_chain.list_notifications() {
+            Ok(items) => (200, json!({"ok": true, "count": items.len(), "notifications": items})),
+            Err(e) => (500, json!({"error": e.to_string()})),
+        },
+        ("POST", "/v1/supply-chain/repo-inspect") => {
+            match ctx.supply_chain.read_only_repo_inspect(&json_body) {
+                Ok(v) => (200, v),
+                Err(e) => {
+                    let code = if e.to_string().contains("READ_ONLY_REPO_VIOLATION") { 403 } else { 404 };
+                    (code, json!({"error": e.to_string()}))
+                }
+            }
+        }
+        ("POST", "/v1/supply-chain/remediation/authorize") => {
+            match ctx.supply_chain.authorize_remediation(&json_body) {
+                Ok(v) => (200, v),
+                Err(e) => (400, json!({"error": e.to_string()})),
+            }
+        }
+        ("POST", "/v1/supply-chain/remediation/check") => {
+            match ctx.supply_chain.check_remediation_authorization(&json_body) {
+                Ok(v) => (200, v),
+                Err(e) => {
+                    let code = if e.to_string().contains("UNAUTHORIZED_REMEDIATION") { 403 } else { 400 };
+                    (code, json!({"error": e.to_string()}))
+                }
+            }
+        }
+        ("GET", "/v1/supply-chain/stats") => match ctx.supply_chain.stats() {
+            Ok(v) => (200, v),
+            Err(e) => (500, json!({"error": e.to_string()})),
+        },
 
         // ── Boundary Fault Injection Control ─────────────────────────────────
         ("POST", "/v1/faults/add") => match serde_json::from_value::<FaultRule>(json_body) {

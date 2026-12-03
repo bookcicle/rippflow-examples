@@ -79,6 +79,13 @@ BENCH_APPS = [
         "kind": "ai-edge",
         "languages": ["rust"],
     },
+    {
+        "id": "software-supply-chain-security",
+        "dir": REPO_ROOT / "ai" / "software-supply-chain-security",
+        "wasm": ["dist/supply_chain_rust.wasm", "dist/reporter_ts.wasm"],
+        "kind": "ai-security",
+        "languages": ["rust", "ts"],
+    },
 ]
 
 

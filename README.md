@@ -2,14 +2,14 @@
 
 Official example repository for [Rippflow](https://rippflow.bookcicle.com), establishing Rippflow's portable **WASI 0.2 Component Model WASM runtime (`rippflow:handler@1.0.0`, `wasm-micro`)** as the default execution model for enterprise reference applications alongside legacy CLI recipes and Studio plugins.
 
-## WASM-First Enterprise Reference Applications (`RF-EXAMPLES-01`)
+## WASM-First Enterprise Reference Applications (`RF-EXAMPLES-01` + `RF-EXAMPLES-07`)
 
-Six production-oriented enterprise workloads modeled around **Meridian Scientific** (a fictional multinational scientific instrument manufacturer). All workflow-owned business logic compiles to real **WASI 0.2 Component Model `.wasm` guests** (Rust `wasm32-wasip2` and TypeScript via Node 24 + `@bytecodealliance/componentize-js` with `disableFeatures: ['http', 'fetch-event']`) and executes locally through Rippflow's embedded Wasmtime `49.0.7` sandbox — **zero AWS account, zero paid LLM API keys, zero containers, zero customer data**.
+Seven production-oriented enterprise workloads modeled around **Meridian Scientific** (Apps 01–06) and Rippflow's own software supply chain security intelligence (App 07). All workflow-owned business logic compiles to real **WASI 0.2 Component Model `.wasm` guests** (Rust `wasm32-wasip2` and TypeScript via Node 24 + `@bytecodealliance/componentize-js` with `disableFeatures: ['http', 'fetch-event']`) and executes locally through Rippflow's embedded Wasmtime `49.0.7` sandbox — **zero AWS account, zero paid LLM API keys, zero containers, zero customer data, zero real email sends**.
 
 ### Quick Start
 
 ```sh
-# 1. Build shared Meridian Scientific generator, capability broker, verifier, and all 8 WASM components
+# 1. Build shared Meridian Scientific generator, capability broker, verifier, and all 11 WASM components
 scripts/rf-examples build
 
 # 2. Validate every workflow, controls policy, handlers manifest, and pinned wasmSha256
@@ -18,7 +18,7 @@ scripts/rf-examples validate
 # 3. Generate and checksum-verify the Meridian Scientific synthetic dataset (smoke|small|standard|large|enterprise)
 scripts/rf-examples data --profile smoke
 
-# 4. Run all 6 reference application end-to-end & failure-injection suites (58 scenarios + independent verifiers)
+# 4. Run all 7 reference application end-to-end & failure-injection suites (75 scenarios + independent verifiers)
 scripts/rf-examples smoke
 
 # 5. Run the 17-capability WASM runtime certification matrix & reproducible local benchmarks
@@ -39,6 +39,7 @@ scripts/rf-examples clean
 | 04 | **Enterprise Data ETL** | [`deterministic/enterprise-etl/`](deterministic/enterprise-etl/README.md) | Rust (`wasm32-wasip2`) | Local (`dev`), Edge SQLite (`edge run/recover`) | Multi-stage snapshot -> partition transform -> join/dedup/quarantine -> commit-fenced SQLite load & watermark advance, schema v1/v2 normalization, incremental batch-2 + late-arriving records, pre/post-commit crash fencing | `scripts/rf-examples run enterprise-etl` |
 | 05 | **Industrial Equipment Diagnostics** | [`ai/equipment-diagnostics/`](ai/equipment-diagnostics/README.md) | Rust (`wasm32-wasip2` dual guest) | **Air-Gapped Offline Edge** (`httpOutbound: false`), Edge SQLite, Local (`dev`) | 100% air-gapped offline threshold triage (`0` network / `0` LLM calls), connectivity-gated cloud LLM diagnostics, network outage graceful degradation, technician ack callback, unresolved fault escalation, zero autonomous actuation | `scripts/rf-examples run equipment-diagnostics` |
 | 06 | **AI Model Evaluation & Benchmarking** | [`ai/model-evaluation/`](ai/model-evaluation/README.md) | **Polyglot:** Rust (`wasm32-wasip2`) + **TypeScript** (`componentize-js`) | Local (`dev`), Edge SQLite (`edge run/recover`) | 7 synthetic evaluation categories × 3 models, atomic concurrent shared budget reservations (0 overshoot), conservative timeout retention, HTTP 429 retry & HTTP 503 automatic model fallback, selective rerun, mock vs live fail-closed separation | `scripts/rf-examples run model-evaluation` |
+| 07 | **Autonomous Software Supply Chain Security & Nightly Maintenance** | [`ai/software-supply-chain-security/`](ai/software-supply-chain-security/README.md) | **Polyglot:** Rust (`wasm32-wasip2`) + **TypeScript** (`componentize-js`) | Local (`dev`), Edge SQLite (`edge run/recover`), Scheduled (`02:00 UTC` config) | Authoritative lockfile vs deployed inventory across 9 categories, 8 advisory collectors, deterministic SemVer & 7-class production-impact triage, primary + independent reviewer LLM agents, 8-point Wasmtime AOT vs Guest plan, durable 10-state SQLite lifecycle, event-driven notifications (`NO_NOTIFICATION_REQUIRED` on clean scans), prompt-injection defense, human-gated remediation lane | `scripts/rf-examples run software-supply-chain-security` |
 
 ### Shared Infrastructure, Certification & Benchmarks
 

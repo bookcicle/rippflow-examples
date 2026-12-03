@@ -3,7 +3,8 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use test_harness::verify::{
     verify_enterprise_etl, verify_equipment_diagnostics, verify_insurance_claims,
-    verify_million_file_processing, verify_model_evaluation, verify_swe_agent,
+    verify_million_file_processing, verify_model_evaluation, verify_supply_chain_security,
+    verify_swe_agent,
 };
 
 #[derive(Parser)]
@@ -51,6 +52,12 @@ enum Cmd {
         #[arg(long)]
         output: PathBuf,
     },
+    VerifySupplyChain {
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        registry_db: PathBuf,
+    },
 }
 
 fn main() -> Result<()> {
@@ -68,6 +75,10 @@ fn main() -> Result<()> {
         Cmd::VerifyClaims { dataset, output } => verify_insurance_claims(&dataset, &output)?,
         Cmd::VerifyDiagnostics { output } => verify_equipment_diagnostics(&output)?,
         Cmd::VerifyModelEval { dataset, output } => verify_model_evaluation(&dataset, &output)?,
+        Cmd::VerifySupplyChain {
+            output,
+            registry_db,
+        } => verify_supply_chain_security(&output, &registry_db)?,
     };
     println!("{}", serde_json::to_string_pretty(&res)?);
     if !res.passed {

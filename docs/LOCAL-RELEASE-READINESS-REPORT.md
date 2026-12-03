@@ -27,7 +27,7 @@
   - Rust `1.100.1` (`wasm32-wasip2`, `wit-bindgen 0.57.1`) — **native build & execution ready** (bit-for-bit deterministic `.wasm` digests across rebuilds)
   - TypeScript / Node.js `v24.14.1` (`stripTypeScriptTypes` + `@bytecodealliance/componentize-js ^0.24.0` with `disableFeatures: ['http', 'fetch-event']`) — **native build & execution ready** (note: Wizer pre-init timestamps vary across fresh builds; `scripts/rf-examples build` compiles, validates, and refreshes `handlers.json` pins cleanly)
 
-## 3. Compiled WASM Artifacts (9 Components Across 6 Reference Applications)
+## 3. Compiled WASM Artifacts (11 Components Across 7 Reference Applications)
 
 | # | Application | Artifact | Language | Size | Bit-Reproducible SHA-256 / Latest Validated Pin |
 |---|---|---|---|---:|---|
@@ -40,16 +40,18 @@
 | 05 | `ai/equipment-diagnostics` | `dist/cloud_diag.wasm` | Rust (`wasm32-wasip2`) | `191,568 B` | `5682e509f875b2a22530576a19320ad9d87106bf0648bdeb0a403e8c21b8d782` |
 | 06 | `ai/model-evaluation` | `dist/evaluator_rust.wasm` | Rust (`wasm32-wasip2`) | `199,199 B` | `634713c3b5d312dc4b4e6ed47efabbcbdede581d4137db3f3695229ee24e604c` |
 | 06 | `ai/model-evaluation` | `dist/scorer_ts.wasm` | TypeScript (`componentize-js`) | `11,492,903 B` | `9ac15c46af5b03c5...` (refreshed by `scripts/rf-examples build`) |
+| 07 | `ai/software-supply-chain-security` | `dist/supply_chain_rust.wasm` | Rust (`wasm32-wasip2`) | `317,735 B` | `abd83ab6aebd5cff...` |
+| 07 | `ai/software-supply-chain-security` | `dist/reporter_ts.wasm` | TypeScript (`componentize-js`) | `11,528,605 B` | `c46c280c707b2420...` (refreshed by `scripts/rf-examples build`) |
 
 ## 4. Verification Summary
 
-- **Shared Foundation Unit Tests (`cargo test --release --manifest-path shared/Cargo.toml`):** 10/10 passed (`meridian-gen`, `budget-accounting`, `failure-injection`, `llm-providers`, `artifact-adapters`).
-- **Meridian Scientific Generator (`meridian-gen`):** Smoke (100 files / 765 ETL / 2 devices / 10 claims), Small (1,000 files), Enterprise disk estimator (`2,262.48 MiB`), streaming 10-event emitter, SHA-256 verification, incremental batch-2 generation, and marker-guarded cleanup all passed.
-- **Guest Unit Tests:** 38/38 passed across all Rust (`cargo test`) and TypeScript (`npm test`) guest crates.
+- **Shared Foundation Unit Tests (`cargo test --release --manifest-path shared/Cargo.toml`):** 11/11 passed (`meridian-gen`, `budget-accounting`, `failure-injection`, `llm-providers`, `artifact-adapters` incl. `supply_chain`).
+- **Meridian Scientific Generator (`meridian-gen`) + Live Supply Chain Inventory (`collectors/build_inventory.py`):** Smoke/Small/Enterprise estimator + 32-component live pinned worktree inventory across all 9 categories verified.
+- **Guest Unit Tests:** 44/44 passed across all Rust (`cargo test`) and TypeScript (`npm test`) guest crates.
 - **CLI Companion Fix Tests (`cargo test --release --bin rippflow edge::tests`):** 2/2 passed.
 - **Adversarial WASM Security & Resource-Limit Suite:** 11/11 passed (`unauthorizedImportRejected`, `tamperedSha256Rejected`, `fakeElfRejected`, `memoryLimitEnforced`, `fuelLimitEnforced`, `unauthorizedHttpDenied`, `hostFilesystemDenied`, `rawSocketDenied`, `internalContextDenied`, `forgedAuthHeaderDenied`, `hostEnvZeroVarsExposed`).
-- **Core Replay & Cross-Guest Isolation Suite (`rippflow-core::wasm_round3_replay_and_c2c_isolation_suite`):** 5/5 passed in `6.91 s` (including `p1_r3_a_replay_http_receipt_enforcement_zero_network_side_effects` and `c2c_01_through_c2c_30_concurrent_isolation_and_host_boundary`).
-- **End-to-End Application & Failure-Injection Suites:** **58/58 scenarios + 10-claim smoke batch PASS** across all 6 reference apps, with independent ground-truth reconciliation via `rf-cert-harness` (zero shared transform code with WASM guests).
+- **Core Replay & Cross-Guest Isolation Suite (`rippflow-core::wasm_round3_replay_and_c2c_isolation_suite`):** 5/5 passed in `6.96 s` (including `p1_r3_a_replay_http_receipt_enforcement_zero_network_side_effects` and `c2c_01_through_c2c_30_concurrent_isolation_and_host_boundary`).
+- **End-to-End Application & Failure-Injection Suites:** **75/75 scenarios + 10-claim smoke batch PASS** across all 7 reference apps (incl. all 17 RF-EXAMPLES-07 security intelligence, event-driven notification, and remediation-gate scenarios), with independent ground-truth reconciliation via `rf-cert-harness`.
 - **Certification Matrix & Reproducible Benchmarks:** Committed in `certification/WASM-CERTIFICATION-MATRIX.md` ([JSON](../certification/wasm-certification-matrix.json)) and `benchmarks/BENCHMARK-REPORT.md` ([JSON](../benchmarks/benchmark-results.json)).
 
 ## 5. P0 Repository Audit Record (CLI, Documentation, and Docs UI)

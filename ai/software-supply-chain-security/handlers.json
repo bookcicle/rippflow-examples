@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "handlers": {
+    "sc.rust": {
+      "wasm": "dist/supply_chain_rust.wasm",
+      "wasmSha256": "abd83ab6aebd5cff881ec26def7ede07d512cd12d4c39277b68a1281fe6d4476",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
+          "allowedPorts": [],
+          "requireHttps": false,
+          "allowLoopbackForLocalDev": true
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    },
+    "sc.reporter_ts": {
+      "wasm": "dist/reporter_ts.wasm",
+      "wasmSha256": "c46c280c707b2420d8743794c019d130f65105c01ca018fd393a71a550c394a4",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
+          "allowedPorts": [],
+          "requireHttps": false,
+          "allowLoopbackForLocalDev": true
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    }
+  }
+}

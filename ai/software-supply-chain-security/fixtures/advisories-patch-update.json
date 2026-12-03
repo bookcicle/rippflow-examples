@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "advisories-patch-update-v1",
+  "retrievedAt": "2026-12-04T02:00:30Z",
+  "collectorFailures": {},
+  "advisories": [
+    {
+      "advisoryId": "GHSA-wasm-9001-host-patched",
+      "cveId": "CVE-2026-9001",
+      "source": "github_security_advisories",
+      "sourceUrl": "https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-wasm-9001-host",
+      "packageName": "wasmtime",
+      "ecosystem": "cargo",
+      "severity": "CRITICAL",
+      "kevListed": true,
+      "affectedRange": "< 49.0.8",
+      "fixedVersion": "49.0.8",
+      "publishedAt": "2026-12-03T18:30:00Z",
+      "title": "Wasmtime 49.0.8 security release fixes CVE-2026-9001 pooling allocator host sandbox escape",
+      "description": "Bytecode Alliance has published Wasmtime 49.0.8 resolving CVE-2026-9001. Upgrade rippflow-core and rippflow-cli to 49.0.8, rebuild wasm-runtime-aot-only, recompile .cwasm AOT cache entries, and rotate key_epoch."
+    },
+    {
+      "advisoryId": "REL-WASMTIME-49.0.8",
+      "cveId": "CVE-2026-9001",
+      "source": "upstream_release_notes",
+      "sourceUrl": "https://github.com/bytecodealliance/wasmtime/releases/tag/v49.0.8",
+      "packageName": "wasmtime",
+      "ecosystem": "cargo",
+      "severity": "CRITICAL",
+      "kevListed": true,
+      "affectedRange": "< 49.0.8",
+      "fixedVersion": "49.0.8",
+      "publishedAt": "2026-12-03T18:30:00Z",
+      "title": "Wasmtime v49.0.8 Security Release Notes",
+      "description": "Security release patching CVE-2026-9001 while maintaining full WASI 0.2 Component Model ABI compatibility."
+    }
+  ]
+}

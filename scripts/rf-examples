@@ -82,6 +82,14 @@ APPS = {
         "controls_workflow": "workflow.yaml",
         "workflows": ["workflow.json", "workflow.yaml", "workflow.offline.json"],
     },
+    "software-supply-chain-security": {
+        "dir": REPO_ROOT / "ai" / "software-supply-chain-security",
+        "category": "ai",
+        "rust_guests": [("guest-rust", "dist/supply_chain_rust.wasm")],
+        "ts_guests": [("guest-ts", "dist/reporter_ts.wasm")],
+        "controls_workflow": "workflow.yaml",
+        "workflows": ["workflow.json", "workflow.yaml", "workflow.remediation.yaml"],
+    },
 }
 
 

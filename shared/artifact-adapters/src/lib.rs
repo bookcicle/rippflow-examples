@@ -6,6 +6,9 @@
 //! connection (`StorageConnectionRef::AwsIamRoleConnection`) rather than embedding AWS
 //! access keys or session tokens. Credentials are NEVER exposed to WASM guest memory.
 
+pub mod supply_chain;
+pub use supply_chain::SupplyChainRegistryAdapter;
+
 use anyhow::{bail, ensure, Context, Result};
 use base64::Engine;
 use failure_injection::{FaultAction, FaultBoundary, FaultInjector};

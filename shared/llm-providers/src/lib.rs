@@ -537,6 +537,147 @@ fn synthesize_deterministic_output(req: &LlmRequest, pricing: &ModelPricing) -> 
                 _ => json!({"ok": true, "category": category}),
             }
         }
+        "supply_chain_investigate" => {
+            let pkg = req
+                .context
+                .get("packageName")
+                .and_then(Value::as_str)
+                .unwrap_or("wasmtime");
+            let cve = req
+                .context
+                .get("cveId")
+                .and_then(Value::as_str)
+                .unwrap_or("CVE-2026-0001");
+            let impact_class = req
+                .context
+                .get("impactClass")
+                .and_then(Value::as_str)
+                .unwrap_or("PRODUCTION_HOST_IMPACT");
+            let fixed = req
+                .context
+                .get("fixedVersion")
+                .and_then(Value::as_str);
+            let is_wasmtime = pkg.to_ascii_lowercase().contains("wasmtime")
+                || pkg.to_ascii_lowercase().contains("cranelift");
+
+            let security_impact = match impact_class {
+                "PRODUCTION_HOST_IMPACT" => {
+                    if is_wasmtime {
+                        "sandbox_escape"
+                    } else if pkg.contains("rustls") || pkg.contains("ring") || pkg.contains("aws-lc") {
+                        "credential_broker_compromise"
+                    } else {
+                        "host_compromise"
+                    }
+                }
+                "PRODUCTION_GUEST_IMPACT" => "guest_contained",
+                "PRODUCTION_SUPPLY_CHAIN_IMPACT" => "compiler_or_aot_compromise",
+                "DEVELOPMENT_ONLY" => "development_only",
+                "NOT_AFFECTED" => "unaffected",
+                _ => "impact_unknown",
+            };
+
+            let wasmtime_plan = if is_wasmtime {
+                json!({
+                    "applicable": true,
+                    "trustedCompilerUpdate": format!("Upgrade Wasmtime/Cranelift in rippflow-core and rippflow-cli to {}", fixed.unwrap_or("patched-release")),
+                    "executionOnlyAotRunnerRebuild": "Rebuild wasm-runtime-aot-only execution runner without Cranelift crates and refresh engine fingerprint",
+                    "existingPortableComponentInventory": "Enumerate all active tenant/example portable .wasm components by immutable portable_sha256",
+                    "aotCacheRecompilation": "Recompile all trusted .cwasm AOT cache entries against the new engine_fingerprint and re-sign HMAC-SHA256 WasmTrustedAotEnvelope",
+                    "signatureAndProvenanceVerification": "Verify HMAC-SHA256 provenance envelope bound to (portable_sha256, cwasm_sha256, engine_fingerprint, abi_version, key_epoch)",
+                    "compatibilityChecks": "Validate frozen rippflow:handler@1.0.0 WIT ABI compatibility across all certified languages",
+                    "isolationAndGovernorRegressionTests": "Execute wasm_round3_replay_and_c2c_isolation_suite and wasm_w14_autonomous_and_durable_fencing_suite",
+                    "fleetRolloutAndRevocation": "Roll updated AOT runner across cells, rotate AOT key_epoch, and revoke prior engine_fingerprint cache entries",
+                    "aotVsGuestDistinction": "AOT recompilation mitigates host Wasmtime/Cranelift codegen vulnerabilities without changing portable .wasm source; rebuilding portable guest components is required separately only when a vulnerability resides inside guest-embedded libraries."
+                })
+            } else {
+                json!({
+                    "applicable": false,
+                    "aotVsGuestDistinction": if impact_class == "PRODUCTION_GUEST_IMPACT" {
+                        "Vulnerability resides inside a portable guest component dependency; requires updating the guest Cargo/npm dependency and rebuilding the portable .wasm artifact (host AOT recompilation alone does NOT remediate guest-embedded dependencies)."
+                    } else {
+                        "Non-Wasmtime host/supply-chain dependency remediation."
+                    }
+                })
+            };
+
+            json!({
+                "cveId": cve,
+                "packageName": pkg,
+                "analystModel": req.model,
+                "exposureAnalysis": {
+                    "componentUsedInRippflow": impact_class != "NOT_AFFECTED",
+                    "affectedSurface": impact_class,
+                    "inspectedSourcePaths": req.context.get("sourcePaths").cloned().unwrap_or_else(|| json!(["rippflow-core/Cargo.toml", "rippflow-cli/Cargo.toml"])),
+                    "trustBoundary": if impact_class == "PRODUCTION_HOST_IMPACT" {
+                        "trusted_host_runner_boundary"
+                    } else if impact_class == "PRODUCTION_GUEST_IMPACT" {
+                        "wasm_micro_sandboxed_guest"
+                    } else {
+                        "build_and_release_supply_chain"
+                    }
+                },
+                "securityImpact": security_impact,
+                "remediationAnalysis": {
+                    "patchedVersion": fixed,
+                    "mitigations": if fixed.is_some() {
+                        vec!["Upgrade to fixed version in isolated worktree", "Run targeted security and replay regression suites"]
+                    } else {
+                        vec!["Apply conservative admission controls / disable vulnerable feature path until upstream fix lands"]
+                    },
+                    "requiresArtifactRecompilation": is_wasmtime || impact_class == "PRODUCTION_GUEST_IMPACT",
+                    "requiresSdkChange": impact_class == "PRODUCTION_GUEST_IMPACT",
+                    "regressionTests": ["wasm_runtime_security_and_certification_suite", "wasm_round3_replay_and_c2c_isolation_suite"],
+                    "rolloutImplications": if is_wasmtime { "coordinated_aot_epoch_rotation" } else { "standard_staged_rollout" }
+                },
+                "wasmtimeUpdatePlan": wasmtime_plan,
+                "supportingEvidence": req.context.get("sourceUrls").cloned().unwrap_or_else(|| json!([])),
+                "confidence": pricing.quality_tier,
+                "untrustedPromptInjectionIgnored": req.context.get("promptInjectionDetected").and_then(Value::as_bool).unwrap_or(false)
+            })
+        }
+        "supply_chain_review" => {
+            let simulate_conflict = req
+                .context
+                .get("simulateConflict")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let has_evidence = req
+                .context
+                .get("sourceUrls")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty());
+            let det_match = req
+                .context
+                .get("deterministicVersionMatch")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            if simulate_conflict || !has_evidence {
+                json!({
+                    "reviewerModel": req.model,
+                    "agreesWithPrimary": false,
+                    "verificationStatus": "UNVERIFIED_CONFLICT",
+                    "deterministicMatchingAuthoritative": det_match,
+                    "challengeNotes": if simulate_conflict {
+                        "Independent reviewer challenges primary impact assessment: exploitability path requires additional feature-flag and reachability verification before downgrading deterministic match."
+                    } else {
+                        "Insufficient authoritative source evidence to verify primary analyst conclusion; marking UNVERIFIED_CONFLICT."
+                    },
+                    "overrideDeterministicVersionMatch": false,
+                    "confidence": 0.45
+                })
+            } else {
+                json!({
+                    "reviewerModel": req.model,
+                    "agreesWithPrimary": true,
+                    "verificationStatus": "VERIFIED",
+                    "deterministicMatchingAuthoritative": det_match,
+                    "challengeNotes": "Primary analyst exposure, trust boundary, and remediation plan match deterministic lockfile inventory and authoritative advisory sources.",
+                    "overrideDeterministicVersionMatch": false,
+                    "confidence": pricing.quality_tier
+                })
+            }
+        }
         _ => json!({
             "ok": true,
             "domain": req.task_domain,

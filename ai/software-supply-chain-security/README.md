@@ -1,0 +1,122 @@
+# Reference Application 07 — Autonomous Software Supply Chain Security & Nightly Maintenance
+
+**Polyglot WASI 0.2 Component Model Reference Application (Rust + TypeScript WASM)** targeting frozen `rippflow:handler@1.0.0` (`world rippflow-handler`) under strict `wasm-micro` sandbox caps.
+
+Monitors the actual pinned `release/wasm` dependency graph across `rippflow-core`, `rippflow-cli`, `rippflow-docs`, and `rippflow-examples`, distinguishing **deployed artifact versions (`deployedVersion`)** from **repository lockfile versions (`repoVersion`)**, performing 100% deterministic triage BEFORE spending any LLM budget, running dual-model independent verification on plausible production vulnerabilities, and delivering strictly event-driven, deduplicated alerts.
+
+---
+
+## Architecture
+
+```text
+Live Pinned Worktrees (release/wasm) + Deployed Overlay + 8 Advisory Collector Interfaces (Local Fixtures Default)
+          │
+          ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Phase 1: collect-and-normalize   [sc.rust — Rust wasm32-wasip2, root, <= 4 HTTP calls] │
+│  • Acquires non-overlapping schedule lease (skips duplicate/overlapping slots)         │
+│  • Deduplicates 8 advisory feeds by (CVE, package) preserving all authoritative URLs   │
+│  • SemVer range evaluation on deployedVersion & repoVersion (deployed prioritized!)    │
+│  • Deterministic 7-class classification BEFORE any LLM call (0 LLM calls on non-prod)  │
+│  • Prompt-injection detection & sanitization of untrusted advisory descriptions        │
+│  • Historical fingerprint comparison: admits ONLY new/changed prod or UNKNOWN findings │
+└──────────────────────────────────────────┬─────────────────────────────────────────────┘
+                                           ▼ (parallel per-shard fan-out: slot-0..slot-7)
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Phase 2: investigate-finding     [sc.rust — Rust wasm32-wasip2, per_shard, <= 4 calls]  │
+│  • Non-prod / unchanged / duplicate slots: ZERO LLM calls                              │
+│  • Admitted findings: Primary Analyst LLM (mock-alpha:meridian-fast-v1)                │
+│                     + Independent Reviewer LLM (mock-beta:meridian-pro-v2)             │
+│  • Automatic fallback failover (mock-gamma:meridian-reasoner-v1) on persistent 503     │
+│  • Deterministic version matches NEVER overridden by LLMs                              │
+│  • Generates 8-point Wasmtime AOT vs Guest update plan for Wasmtime/Cranelift CVEs     │
+│  • Atomic budget ledger: 0 overshoot, graceful partial on 402, conservative retention  │
+│    on 504 post-submission timeout, idempotency cache hits across SQLite edge recover   │
+└──────────────────────────────────────────┬─────────────────────────────────────────────┘
+                                           ▼ (fan_in_all)
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Phase 3: aggregate-and-notify    [sc.reporter_ts — TypeScript WASM, <= 4 HTTP calls]   │
+│  • Enforces honest monitoring coverage: failed collector NEVER marked clean            │
+│  • Event-driven notification policy: CRITICAL_ESCALATION / PRODUCTION_ALERT /          │
+│    MONITORING_FAILURE_ALERT / NO_NOTIFICATION_REQUIRED (0 emails on clean scans!)      │
+│  • Durable notification deduplication + retryable 503 delivery recovery                │
+│  • Writes machine-readable `supply-chain-report.json`                                  │
+└──────────────────────────────────────────┬─────────────────────────────────────────────┘
+                                           ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Phase 4: publish-reports         [sc.reporter_ts — TypeScript WASM, <= 4 HTTP calls]   │
+│  • Writes `supply-chain-report.md`, `notification-email.json`,                         │
+│    `weekly-trend-summary.json`, and `critical-alert.json` (when critical triggered)    │
+└──────────────────────────────────────────┬─────────────────────────────────────────────┘
+                                           ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Phase 5: close-schedule          [sc.rust — Rust wasm32-wasip2, terminal, <= 3 calls]  │
+│  • Records final budget snapshot, optional read-only repo inspection probe, and        │
+│    completes schedule slot (skipped for duplicate-schedule runs)                       │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Authoritative Inventory (All 9 Categories) & 8 Advisory Collectors
+
+- [`collectors/build_inventory.py`](collectors/build_inventory.py) extracts 32 pinned components directly from the live `release/wasm` worktrees (`rippflow-core/Cargo.toml` + `Cargo.lock`, `rippflow-cli/Cargo.toml` + `Cargo.lock`, `rippflow-docs/docs/wasm/release-wasm-manifest.json`, `rippflow-examples/shared/Cargo.toml`, `ai/*/guest-ts/package.json`) overlaid with [`fixtures/deployed-metadata-overlay.json`](fixtures/deployed-metadata-overlay.json):
+  1. **Wasmtime & WASI:** `wasmtime 49.0.7`, `wasmtime-wasi 49.0.7` (`deployed`, `host_runtime`)
+  2. **Cranelift & AOT:** `cranelift-codegen 0.136.7` (`deployed`, `supply_chain_toolchain`, absent from `wasm-runtime-aot-only`)
+  3. **Rust Runner:** `tokio 1.54.1`, `rusqlite 0.41.1`, `serde_json 1.0.154`, `sha2 0.11.1`
+  4. **HTTP, TLS & Crypto:** `reqwest 0.12.28`, `rustls 0.23.46`, `aws-lc-rs` (**deployed `1.18.2` vs repo `1.19.0`**), `ring 0.17.14`, `hyper 1.12.0`
+  5. **Language SDKs & Toolchains:** `rustc 1.96.0`, `wasi-sdk 34.0`, `tinygo 0.44.0`, `swift-6.4.3-wasm-embedded`, `wit-bindgen-cli 0.63.0`, `wasm-tools 1.263.0`
+  6. **Embedded Python & JS Runtimes:** `componentize-py 0.25.1`, `@bytecodealliance/componentize-js`
+  7. **Experimental & Blocked Toolchains:** `kotlin-wasm-gc 2.4.21` (`experimental`), `dotnet-nativeaot-llvm 10.0.0-rc.1` (`experimental`), `dart-wasm 3.14.2` (`TOOLCHAIN_BLOCKED`)
+  8. **AWS Runtime & Infrastructure:** `al2023-lambda-provided` (`versionAmbiguous: true`), `aws-sdk-s3/sqs/dynamodb/lambda`
+  9. **Reference App & Dev Dependencies:** `wit-bindgen 0.57.1`, `wasm-guest-common 0.1.0`, `guest:serde_json 1.0.154` (`wasm32-wasip2`), `proptest 1.12.0` (`development_only`)
+- [`collectors/advisory_collectors.py`](collectors/advisory_collectors.py) implements all 8 authorized sources (`github_security_advisories`, `osv`, `nvd_cve`, `cisa_kev`, `upstream_security_advisories`, `upstream_release_notes`, `repo_audit_tools`, `compiler_sdk_announcements`), strictly defaulting to local synthetic fixtures in [`fixtures/`](fixtures/) with zero external network calls.
+
+---
+
+## Strict `wasm-micro` Security & Governance Invariants
+
+- **Pinned Component Artifacts (`handlers.json`):**
+  - `sc.rust` -> `dist/supply_chain_rust.wasm` (`317,399` bytes, SHA-256 `2739368a5ac5de3c4d519e6969f00fbef816c142d1f6e21a14f7cffc956c91ed`)
+  - `sc.reporter_ts` -> `dist/reporter_ts.wasm` (`11,528,633` bytes, SHA-256 `550010fe0cba75c5b03fae048c00793397af8e5c557e423a552c212289abc2ee`, built with `disableFeatures: ['http', 'fetch-event']`)
+- **Hard Limits Enforced Every Invocation:** 32 MiB linear memory, 50M fuel, 5,000 ms timeout, 64 host calls, 256 KiB payload caps, <= 4 external HTTP calls (`127.0.0.1` allowlist only), 0 filesystem preopens, 0 env vars.
+- **Deterministic Authority & Fail-Closed Governance:**
+  - LLMs NEVER override deterministic SemVer matching (`overrideDeterministicVersionMatch === false`).
+  - `ACCEPTED_RISK` transitions fail closed (`HTTP 403 UNAUTHORIZED_RISK_ACCEPTANCE`) without an explicit human approver.
+  - Repository inspection during monitoring is strictly read-only (`HTTP 403 READ_ONLY_REPO_VIOLATION` on mutating modes).
+  - Optional remediation lives in the separate human-gated [`workflow.remediation.yaml`](workflow.remediation.yaml) (`controls.gates`), which fails closed without explicit human authorization (`HTTP 403 UNAUTHORIZED_REMEDIATION`) and unconditionally forbids `auto_merge`, `merge_main`, `production_deploy`, and `release_promotion`.
+
+---
+
+## Build, Validate & Run All 17 Certification Scenarios
+
+```bash
+# 1. Build & test Rust WASM guest (wasm32-wasip2)
+(cd guest-rust && cargo test && cargo build --target wasm32-wasip2 --release \
+  && cp target/wasm32-wasip2/release/supply_chain_rust_guest.wasm ../dist/supply_chain_rust.wasm)
+
+# 2. Build & test TypeScript WASM guest (Node 24 + componentize-js)
+(cd guest-ts && npm install && npm test && npm run build)
+
+# 3. Validate workflows, controls, handlers, Edge config & WASM components
+RIPPFLOW=../../../rippflow-cli/target/release/rippflow
+$RIPPFLOW validate workflow.yaml --json
+$RIPPFLOW validate workflow.json --json
+$RIPPFLOW validate workflow.remediation.yaml --json
+$RIPPFLOW controls validate workflow.yaml --json
+$RIPPFLOW controls validate workflow.remediation.yaml --json
+$RIPPFLOW doctor --handlers handlers.json
+$RIPPFLOW edge validate --workflow-def workflow.json --handlers handlers.json --json
+$RIPPFLOW wasm validate dist/supply_chain_rust.wasm --json
+$RIPPFLOW wasm validate dist/reporter_ts.wasm --json
+
+# 4. Run the complete 17-scenario certification + failure-injection + rf-cert-harness suite
+python3 tests/run_scenarios.py
+```
+
+### Additional Artifacts
+
+- [`docs/sample-nightly-report.md`](docs/sample-nightly-report.md): Genuine nightly Markdown report rendered directly inside `dist/reporter_ts.wasm`.
+- [`benchmark.json`](benchmark.json): Measured suite timings, artifact sizes/digests, compile latencies, and 17/17 certification results.
+- [`schedule.json`](schedule.json): Nightly `0 2 * * *` (02:00 UTC) schedule, incremental cursor, budget, notification, and safety switches (`realNightlyEnabled: false`, `realEmailDeliveryEnabled: false`, `realRepoMutationsEnabled: false`).
+- [`cloud-deployment.md`](cloud-deployment.md): Production AWS deployment plan (EventBridge Scheduler, customer IAM connections, DynamoDB/SQLite parity, SES/SNS disabled until authorized, KMS-free guest isolation).

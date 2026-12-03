@@ -32,6 +32,7 @@ APPS = [
     ("enterprise-etl", REPO_ROOT / "deterministic" / "enterprise-etl"),
     ("equipment-diagnostics", REPO_ROOT / "ai" / "equipment-diagnostics"),
     ("model-evaluation", REPO_ROOT / "ai" / "model-evaluation"),
+    ("software-supply-chain-security", REPO_ROOT / "ai" / "software-supply-chain-security"),
 ]
 
 
@@ -217,7 +218,7 @@ def main():
         {
             "capability": "WASM guest execution",
             "status": st(all_apps_ok),
-            "evidence": "All 6 apps execute real WASI 0.2 Component Model .wasm artifacts (Rust wasm32-wasip2 + TypeScript componentize-js) via Wasmtime 49.0.7 in release/wasm CLI.",
+            "evidence": "All 7 apps execute real WASI 0.2 Component Model .wasm artifacts (8 Rust wasm32-wasip2 + 3 TypeScript componentize-js) via Wasmtime 49.0.7 in release/wasm CLI.",
         },
         {
             "capability": "Isolation",
@@ -294,12 +295,12 @@ def main():
         {
             "capability": "Local portability",
             "status": st(all_apps_ok),
-            "evidence": "All 6 apps execute 100% locally with zero AWS credentials, zero paid LLM keys, zero containers, and exclusively synthetic Meridian Scientific data.",
+            "evidence": "All 7 apps execute 100% locally with zero AWS credentials, zero paid LLM keys, zero real emails, zero containers, and synthetic Meridian/advisory datasets.",
         },
         {
             "capability": "Version compatibility",
             "status": st(sec["tamperedSha256Rejected"] and sec["fakeElfRejected"] and all_apps_ok),
-            "evidence": "Frozen WIT ABI rippflow:handler@1.0.0 (SHA-256 7b0463d4...) and pinned wasmSha256 digests enforced fail-closed across all 8 compiled WASM components.",
+            "evidence": "Frozen WIT ABI rippflow:handler@1.0.0 (SHA-256 7b0463d4...) and pinned wasmSha256 digests enforced fail-closed across all 11 compiled WASM components.",
         },
     ]
 
@@ -324,10 +325,10 @@ def main():
     out_json.write_text(json.dumps(cert_doc, indent=2) + "\n")
 
     md = [
-        "# RF-EXAMPLES-01 — WASM Runtime Certification Matrix",
+        "# RF-EXAMPLES-01 + RF-EXAMPLES-07 — WASM Runtime Certification Matrix",
         "",
         f"- **Generated (UTC):** `{cert_doc['generatedAtUtc']}`",
-        f"- **All 6 Reference Applications Passed:** `{all_apps_ok}`",
+        f"- **All 7 Reference Applications Passed:** `{all_apps_ok}`",
         f"- **Adversarial Security & Limit Probes Passed:** `{sec['allPassed']}`",
         f"- **Core Replay & C2C Isolation Suite Passed:** `{core_replay['passed']}`",
         "",

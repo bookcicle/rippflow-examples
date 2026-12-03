@@ -1,7 +1,7 @@
-# RF-EXAMPLES-01 — WASM Runtime Certification Matrix
+# RF-EXAMPLES-01 + RF-EXAMPLES-07 — WASM Runtime Certification Matrix
 
-- **Generated (UTC):** `2026-12-03T11:35:16Z`
-- **All 6 Reference Applications Passed:** `True`
+- **Generated (UTC):** `2026-12-03T12:16:27Z`
+- **All 7 Reference Applications Passed:** `True`
 - **Adversarial Security & Limit Probes Passed:** `True`
 - **Core Replay & C2C Isolation Suite Passed:** `True`
 
@@ -9,7 +9,7 @@
 
 | Capability | Status | Executable Evidence |
 |---|---|---|
-| **WASM guest execution** | `PASS` | All 6 apps execute real WASI 0.2 Component Model .wasm artifacts (Rust wasm32-wasip2 + TypeScript componentize-js) via Wasmtime 49.0.7 in release/wasm CLI. |
+| **WASM guest execution** | `PASS` | All 7 apps execute real WASI 0.2 Component Model .wasm artifacts (8 Rust wasm32-wasip2 + 3 TypeScript componentize-js) via Wasmtime 49.0.7 in release/wasm CLI. |
 | **Isolation** | `PASS` | Verified via rippflow-core wasm_round3_replay_and_c2c_isolation_suite (fresh Store per invocation, zero mutable state leaks across tenants) + 0 preopens/env vars. |
 | **Capability enforcement** | `PASS` | unauthorized_import.wasm rejected fail-closed; SSRF 169.254.169.254 denied; air-gapped offline_diag.wasm enforces httpOutbound.enabled=false; unauthorized SWE tool ops rejected 403. |
 | **Resource limits** | `PASS` | attack-memory-bomb terminated within 32 MiB linear memory cap; attack-infinite-loop terminated at 50M fuel cap. |
@@ -24,16 +24,17 @@
 | **Artifact handling** | `PASS` | Idempotent atomic writes + independent MSR1/CRC-32 & SQLite watermark verification pass across restarts and pre/post-commit faults. |
 | **Backpressure** | `PASS` | Bounded partition sizes (<64 KiB write / <256 KiB read), provider concurrency caps (HTTP 429), and wasm-micro maxConcurrentPerTenant=8 keep saturation bounded. |
 | **Observability** | `PASS` | Host-attributed structured logs (host::emit-log), correlation IDs, --profile memory/fuel reports, and secret redaction verified. |
-| **Local portability** | `PASS` | All 6 apps execute 100% locally with zero AWS credentials, zero paid LLM keys, zero containers, and exclusively synthetic Meridian Scientific data. |
-| **Version compatibility** | `PASS` | Frozen WIT ABI rippflow:handler@1.0.0 (SHA-256 7b0463d4...) and pinned wasmSha256 digests enforced fail-closed across all 8 compiled WASM components. |
+| **Local portability** | `PASS` | All 7 apps execute 100% locally with zero AWS credentials, zero paid LLM keys, zero real emails, zero containers, and synthetic Meridian/advisory datasets. |
+| **Version compatibility** | `PASS` | Frozen WIT ABI rippflow:handler@1.0.0 (SHA-256 7b0463d4...) and pinned wasmSha256 digests enforced fail-closed across all 11 compiled WASM components. |
 
 ## Per-Application Scenario & Failure-Injection Summary
 
 | Reference Application | Status | Elapsed (ms) |
 |---|---|---:|
-| `software-engineering-agent` | `PASS` | 8438.61 |
-| `million-file-processing` | `PASS` | 7481.8 |
-| `insurance-claims` | `PASS` | 21009.9 |
-| `enterprise-etl` | `PASS` | 5244.6 |
-| `equipment-diagnostics` | `PASS` | 16584.74 |
-| `model-evaluation` | `PASS` | 24447.06 |
+| `software-engineering-agent` | `PASS` | 8495.63 |
+| `million-file-processing` | `PASS` | 9196.5 |
+| `insurance-claims` | `PASS` | 21411.76 |
+| `enterprise-etl` | `PASS` | 3724.54 |
+| `equipment-diagnostics` | `PASS` | 7543.03 |
+| `model-evaluation` | `PASS` | 23390.49 |
+| `software-supply-chain-security` | `PASS` | 25645.73 |

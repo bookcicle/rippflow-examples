@@ -1,0 +1,96 @@
+{
+  "name": "autonomous-software-supply-chain-security",
+  "version": "1.0.0",
+  "default_group": "wasm-micro",
+  "phases": {
+    "collect-and-normalize": {
+      "service": "sc.rust",
+      "scope": "root",
+      "group": "wasm-micro",
+      "requires": [],
+      "sla": {
+        "timeoutSecs": 30,
+        "maxAttempts": 2
+      },
+      "inputs": {
+        "stage": "collect-and-normalize"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["investigate-finding"]
+        }
+      }
+    },
+    "investigate-finding": {
+      "service": "sc.rust",
+      "scope": "per_shard",
+      "group": "wasm-micro",
+      "requires": ["collect-and-normalize"],
+      "sla": {
+        "timeoutSecs": 30,
+        "maxAttempts": 6
+      },
+      "inputs": {
+        "stage": "investigate-finding"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["aggregate-and-notify"]
+        }
+      }
+    },
+    "aggregate-and-notify": {
+      "service": "sc.reporter_ts",
+      "scope": "fan_in_all",
+      "group": "wasm-micro",
+      "requires": ["investigate-finding"],
+      "sla": {
+        "timeoutSecs": 30,
+        "maxAttempts": 4
+      },
+      "inputs": {
+        "stage": "aggregate-and-notify"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["publish-reports"]
+        }
+      }
+    },
+    "publish-reports": {
+      "service": "sc.reporter_ts",
+      "scope": "root",
+      "group": "wasm-micro",
+      "requires": ["aggregate-and-notify"],
+      "sla": {
+        "timeoutSecs": 30,
+        "maxAttempts": 3
+      },
+      "inputs": {
+        "stage": "publish-reports"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["close-schedule"]
+        }
+      }
+    },
+    "close-schedule": {
+      "service": "sc.rust",
+      "scope": "root",
+      "group": "wasm-micro",
+      "requires": ["publish-reports"],
+      "terminal": true,
+      "sla": {
+        "timeoutSecs": 30,
+        "maxAttempts": 2
+      },
+      "inputs": {
+        "stage": "close-schedule"
+      },
+      "outcomes": {
+        "completed": {}
+      }
+    }
+  }
+}

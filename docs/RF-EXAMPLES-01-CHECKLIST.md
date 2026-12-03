@@ -56,6 +56,14 @@
 ## Phase 6 — Local Release Readiness & Hygiene Audit
 - [x] Validate clean `scripts/rf-examples build && scripts/rf-examples validate && scripts/rf-examples clean` cycle
 - [x] Verify dependency pins (`docs/runtime-dependency-manifest.json`) & zero permanent path dependencies in distributable packages
-- [x] Complete all 6 app READMEs, catalog (`README.md`), Cloud IAM docs, and Local Release-Readiness Report (`docs/LOCAL-RELEASE-READINESS-REPORT.md`)
+- [x] Complete all 7 app READMEs, catalog (`README.md`), Cloud IAM docs, and Local Release-Readiness Report (`docs/LOCAL-RELEASE-READINESS-REPORT.md`)
 - [x] Complete P0 CLI, Documentation, and Docs UI audits
 - [x] Commit cleanly locally as `abarraford-ai` with spotless `git status` across all worktrees and untouched primary checkouts (zero remote pushes/merges/deploys)
+
+## RF-EXAMPLES-07 — Autonomous Software Supply Chain Security & Nightly Maintenance
+- [x] Extend shared SQLite registry (`SupplyChainRegistryAdapter`), LLM primary + independent reviewer mock domains, `rf-broker` `/v1/supply-chain/*` routes, and independent `rf-cert-harness verify-supply-chain` verifier (11/11 shared tests PASS)
+- [x] Build live pinned worktree inventory extractor (`collectors/build_inventory.py`, 32 components across all 9 categories explicitly separating `deployedVersion` vs `repoVersion`) & 8-feed collector interface + synthetic fixtures (`advisories-mixed`, `clean`, `patch-update`, `feed-failure`)
+- [x] Implement polyglot WASM guests: Rust `supply_chain_rust.wasm` (`310 KiB`, deterministic SemVer matching, multi-source dedup, 7-class event-driven pre-triage, prompt-injection sanitization, dual-model investigation, 8-point Wasmtime AOT vs Guest plan) + TypeScript `reporter_ts.wasm` (`11.0 MiB`, event-driven notification gating & `NO_NOTIFICATION_REQUIRED` clean-scan suppression, Markdown/JSON/email/trend report generation)
+- [x] Create `workflow.yaml` (`controls validate` PASS), `workflow.json` (`edge validate` PASS), human-gated `workflow.remediation.yaml` (`controls validate` PASS, zero auto-merge/deploy), `schedule.json` (`02:00 UTC`, all live switches disabled), `docs/sample-nightly-report.md`, `cloud-deployment.md`, and `README.md`
+- [x] Certify all **17/17 scenarios** (critical Wasmtime host vuln, guest-only dep, unaffected version, 5-feed dedup, clean scan `NO_NOTIFICATION_REQUIRED`, patch update, conflicting LLM review, prompt-injection defense + read-only repo 403, LLM 503 failover, budget exhaustion + conservative timeout retention, parallel restart recovery, duplicate schedule event, failed feed collection, email failure retry, duplicate notification suppression, unauthorized remediation/risk acceptance 403, live worktree inventory)
+- [x] Integrate App 07 into `scripts/rf-examples`, `certification/run_certification_matrix.py`, `benchmarks/run_benchmarks.py`, `README.md`, and commit cleanly locally as `abarraford-ai`

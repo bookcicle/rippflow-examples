@@ -371,3 +371,78 @@ pub fn verify_model_evaluation(
         }),
     })
 }
+
+/// Independently verifies App 07 (Autonomous Software Supply Chain Security) outputs,
+/// durable SQLite registry state, and event-driven notification invariants.
+pub fn verify_supply_chain_security(
+    output_root: &Path,
+    registry_db: &Path,
+) -> Result<VerificationOutcome> {
+    let report_path = output_root.join("supply-chain-report.json");
+    let report: Value = serde_json::from_str(
+        &fs::read_to_string(&report_path)
+            .with_context(|| format!("missing {}", report_path.display()))?,
+    )?;
+    let md_exists = output_root.join("supply-chain-report.md").is_file();
+    let email_path = output_root.join("notification-email.json");
+    let email_exists = email_path.is_file();
+    let email_doc: Value = if email_exists {
+        serde_json::from_str(&fs::read_to_string(&email_path)?)?
+    } else {
+        json!({})
+    };
+
+    let conn = Connection::open(registry_db)
+        .with_context(|| format!("open supply-chain registry DB {}", registry_db.display()))?;
+    let finding_rows: i64 =
+        conn.query_row("SELECT COUNT(*) FROM sc_findings", [], |r| r.get(0))?;
+    let notif_rows: i64 =
+        conn.query_row("SELECT COUNT(*) FROM sc_notifications", [], |r| r.get(0))?;
+    let scan_rows: i64 =
+        conn.query_row("SELECT COUNT(*) FROM sc_scan_runs", [], |r| r.get(0))?;
+
+    let coverage_complete = report["monitoringCoverage"]["complete"]
+        .as_bool()
+        .unwrap_or(false);
+    let clean_claimed = report["overallStatus"].as_str() == Some("NO_NOTIFICATION_REQUIRED");
+    // Invariant: NEVER claim clean scan / NO_NOTIFICATION_REQUIRED if monitoring coverage failed!
+    let honest_coverage = coverage_complete || !clean_claimed;
+
+    // Verify deterministic findings never had LLM override deterministic version match
+    let mut llm_override_violations = 0usize;
+    if let Some(arr) = report["findings"].as_array() {
+        for f in arr {
+            if f["review"]["overrideDeterministicVersionMatch"]
+                .as_bool()
+                .unwrap_or(false)
+            {
+                llm_override_violations += 1;
+            }
+        }
+    }
+
+    let passed = md_exists
+        && email_exists
+        && honest_coverage
+        && llm_override_violations == 0
+        && scan_rows >= 1;
+
+    Ok(VerificationOutcome {
+        app: "ai/software-supply-chain-security".into(),
+        passed,
+        checks: vec![
+            json!({"check": "json_and_markdown_reports_present", "passed": md_exists && email_exists}),
+            json!({"check": "failed_collection_never_marked_clean", "passed": honest_coverage}),
+            json!({"check": "llm_never_overrides_deterministic_match", "passed": llm_override_violations == 0}),
+            json!({"check": "durable_sqlite_registry_recorded", "passed": scan_rows >= 1}),
+        ],
+        details: json!({
+            "overallStatus": report["overallStatus"],
+            "notificationStatus": email_doc["status"],
+            "monitoringCoverageComplete": coverage_complete,
+            "registryFindingsCount": finding_rows,
+            "registryNotificationsCount": notif_rows,
+            "registryScanRunsCount": scan_rows
+        }),
+    })
+}

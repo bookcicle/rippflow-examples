@@ -1,0 +1,1009 @@
+#!/usr/bin/env python3
+"""
+End-to-end 17-scenario certification & failure-injection suite for Reference Application 07:
+Autonomous Software Supply Chain Security & Nightly Maintenance (Polyglot Rust + TypeScript WASM).
+
+Executes against:
+- Real `rippflow` CLI (`validate`, `controls validate`, `doctor`, `edge validate`,
+  `wasm validate`, `dev`, `edge run --db`, `edge recover --db --tenant edge-local`)
+- Real local host-capability broker (`rf-broker`)
+- Real independent business verifier (`rf-cert-harness verify-supply-chain`)
+- Real live pinned `release/wasm` worktree inventory extraction (`collectors/build_inventory.py`)
+
+All temporary datasets, outputs, and SQLite databases are created under `/tmp` and cleaned up on exit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+APP_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = APP_DIR.parent.parent
+WORKTREE_ROOT = REPO_ROOT.parent
+
+sys.path.insert(0, str(APP_DIR))
+from collectors.advisory_collectors import build_combined_snapshot  # noqa: E402
+from collectors.build_inventory import REQUIRED_CATEGORIES, build_inventory  # noqa: E402
+
+RIPPFLOW_BIN = Path(
+    os.environ.get(
+        "RIPPFLOW_BIN",
+        str(WORKTREE_ROOT / "rippflow-cli/target/release/rippflow"),
+    )
+)
+SHARED_RELEASE = REPO_ROOT / "shared/target/release"
+RF_BROKER_BIN = SHARED_RELEASE / "rf-broker"
+RF_CERT_HARNESS_BIN = SHARED_RELEASE / "rf-cert-harness"
+
+DEFAULT_SHARDS = [f"slot-{i}" for i in range(8)]
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def run_cmd(
+    cmd: list[str],
+    cwd: Path = APP_DIR,
+    check: bool = True,
+    timeout: int = 120,
+) -> subprocess.CompletedProcess[str]:
+    proc = subprocess.run(
+        cmd,
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    if check and proc.returncode != 0:
+        raise RuntimeError(
+            f"Command failed (exit {proc.returncode}): {' '.join(cmd)}\n"
+            f"--- STDOUT ---\n{proc.stdout}\n"
+            f"--- STDERR ---\n{proc.stderr}"
+        )
+    return proc
+
+
+def http_json(
+    url: str,
+    method: str = "GET",
+    payload: dict[str, Any] | None = None,
+    timeout: float = 5.0,
+) -> tuple[int, dict[str, Any]]:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"content-type": "application/json"} if data is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return resp.status, json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8")
+        return e.code, json.loads(raw) if raw.strip() else {"raw": raw}
+
+
+def write_json(path: Path, obj: Any) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2), encoding="utf-8")
+    return path
+
+
+class BrokerHandle:
+    def __init__(
+        self,
+        dataset_root: Path,
+        output_root: Path,
+        etl_db: Path,
+        budget_micro_usd: int = 2_500_000,
+        budget_tokens: int = 1_000_000,
+    ) -> None:
+        self.dataset_root = dataset_root
+        self.output_root = output_root
+        self.etl_db = etl_db
+        self.registry_db = etl_db.parent / "supply-chain-registry.db"
+        self.budget_micro_usd = budget_micro_usd
+        self.budget_tokens = budget_tokens
+        self.addr_file = output_root.parent / f"broker-addr-{time.time_ns()}.txt"
+        self.proc: subprocess.Popen[str] | None = None
+        self.url: str = ""
+
+    def __enter__(self) -> BrokerHandle:
+        self.dataset_root.mkdir(parents=True, exist_ok=True)
+        self.output_root.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            str(RF_BROKER_BIN),
+            "--bind",
+            "127.0.0.1:0",
+            "--dataset-root",
+            str(self.dataset_root),
+            "--output-root",
+            str(self.output_root),
+            "--etl-db",
+            str(self.etl_db),
+            "--budget-micro-usd",
+            str(self.budget_micro_usd),
+            "--budget-tokens",
+            str(self.budget_tokens),
+            "--addr-file",
+            str(self.addr_file),
+        ]
+        self.proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            if self.proc.poll() is not None:
+                out, err = self.proc.communicate()
+                raise RuntimeError(f"rf-broker exited early:\n{out}\n{err}")
+            if self.addr_file.is_file():
+                url = self.addr_file.read_text().strip()
+                if url.startswith("http://127.0.0.1:"):
+                    try:
+                        status, body = http_json(f"{url}/health", timeout=1.0)
+                        if status == 200 and body.get("ok"):
+                            self.url = url
+                            return self
+                    except Exception:
+                        pass
+            time.sleep(0.05)
+        raise RuntimeError("timed out waiting for rf-broker to become healthy")
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self.proc is not None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        if self.addr_file.exists():
+            self.addr_file.unlink()
+
+
+def write_snapshot(dataset_root: Path, fixture_name: str, out_rel: str = "supply-chain-snapshot.json") -> Path:
+    snap = build_combined_snapshot(fixture_path=APP_DIR / "fixtures" / fixture_name)
+    return write_json(dataset_root / out_rel, snap)
+
+
+def run_dev_workflow(
+    input_path: Path,
+    report_path: Path,
+    shards: list[str] = DEFAULT_SHARDS,
+    workflow: str = "workflow.yaml",
+    check: bool = True,
+) -> tuple[subprocess.CompletedProcess[str], float]:
+    t0 = time.perf_counter()
+    cmd = [
+        str(RIPPFLOW_BIN),
+        "dev",
+        workflow,
+        "--handlers",
+        "handlers.json",
+        "--input",
+        str(input_path),
+        "--report",
+        str(report_path),
+    ]
+    if shards:
+        cmd.extend(["--shards", ",".join(shards)])
+    proc = run_cmd(cmd, check=check)
+    return proc, round((time.perf_counter() - t0) * 1000.0, 2)
+
+
+def verify_supply_chain(output_root: Path, registry_db: Path) -> dict[str, Any]:
+    proc = run_cmd(
+        [
+            str(RF_CERT_HARNESS_BIN),
+            "verify-supply-chain",
+            "--output",
+            str(output_root),
+            "--registry-db",
+            str(registry_db),
+        ]
+    )
+    res = json.loads(proc.stdout)
+    assert res["passed"] is True, f"rf-cert-harness verify-supply-chain failed: {res}"
+    return res
+
+
+def preflight_validations() -> dict[str, Any]:
+    print("[0/17] Pre-flight unit tests, CLI validations & pinned WASM SHA-256 verification...")
+    run_cmd(["cargo", "test"], cwd=APP_DIR / "guest-rust")
+    run_cmd(["npm", "test"], cwd=APP_DIR / "guest-ts")
+
+    handlers = json.loads((APP_DIR / "handlers.json").read_text())
+    rust_wasm = APP_DIR / "dist/supply_chain_rust.wasm"
+    ts_wasm = APP_DIR / "dist/reporter_ts.wasm"
+    rust_sha = sha256_file(rust_wasm)
+    ts_sha = sha256_file(ts_wasm)
+    assert handlers["handlers"]["sc.rust"]["wasmSha256"] == rust_sha
+    assert handlers["handlers"]["sc.reporter_ts"]["wasmSha256"] == ts_sha
+
+    for wf in ("workflow.yaml", "workflow.json", "workflow.remediation.yaml"):
+        v = json.loads(run_cmd([str(RIPPFLOW_BIN), "validate", wf, "--json"]).stdout)
+        assert v["ok"] is True, f"validate failed for {wf}: {v}"
+    c_main = json.loads(run_cmd([str(RIPPFLOW_BIN), "controls", "validate", "workflow.yaml", "--json"]).stdout)
+    assert c_main["ok"] is True and c_main["hasControls"] is True
+    c_rem = json.loads(
+        run_cmd([str(RIPPFLOW_BIN), "controls", "validate", "workflow.remediation.yaml", "--json"]).stdout
+    )
+    assert c_rem["ok"] is True and c_rem["hasControls"] is True
+    run_cmd([str(RIPPFLOW_BIN), "doctor", "--handlers", "handlers.json"])
+    e_val = json.loads(
+        run_cmd(
+            [
+                str(RIPPFLOW_BIN),
+                "edge",
+                "validate",
+                "--workflow-def",
+                "workflow.json",
+                "--handlers",
+                "handlers.json",
+                "--json",
+            ]
+        ).stdout
+    )
+    assert e_val["valid"] is True
+
+    w_rust = json.loads(
+        run_cmd([str(RIPPFLOW_BIN), "wasm", "validate", str(rust_wasm), "--sha256", rust_sha, "--json"]).stdout
+    )
+    w_ts = json.loads(
+        run_cmd([str(RIPPFLOW_BIN), "wasm", "validate", str(ts_wasm), "--sha256", ts_sha, "--json"]).stdout
+    )
+    assert w_rust["ok"] is True and w_rust["runtimeGroup"] == "wasm-micro"
+    assert w_ts["ok"] is True and w_ts["runtimeGroup"] == "wasm-micro"
+
+    return {
+        "rustWasmBytes": rust_wasm.stat().st_size,
+        "rustWasmSha256": rust_sha,
+        "rustCompileLatencyUs": w_rust["compileLatencyUs"],
+        "tsWasmBytes": ts_wasm.stat().st_size,
+        "tsWasmSha256": ts_sha,
+        "tsCompileLatencyUs": w_ts["compileLatencyUs"],
+        "controlsPolicyDigest": c_main["policyDigest"],
+        "remediationControlsDigest": c_rem["policyDigest"],
+    }
+
+
+def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[str, Any]:
+    results: dict[str, Any] = {}
+
+    # ── Scenarios 1, 2, 3, 4, 6, 8, 12, 15 (Shared mixed-scan + follow-up durable lifecycle!) ──
+    print("[1-4,8/17] Running mixed nightly scan (Scenarios 1: Critical Wasmtime Host, 2: Guest-Only, 3: Unaffected ring, 4: Multi-source dedup, 8: Prompt Injection + Read-Only Repo)...")
+    s1_ds = work_dir / "mixed/dataset"
+    s1_out = work_dir / "mixed/output"
+    write_snapshot(s1_ds, "advisories-mixed.json")
+    (s1_ds / "README-readonly-probe.txt").write_text("Rippflow pinned Cargo.lock read-only probe\n")
+
+    with BrokerHandle(s1_ds, s1_out, work_dir / "mixed/etl.db") as broker:
+        inp1 = write_json(
+            work_dir / "mixed/input-run1.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "nightly-20261203-0200",
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "scheduledUtc": "2026-12-03T02:00:00Z",
+                "inspectRepoRel": "README-readonly-probe.txt",
+                "inspectRepoMode": "read",
+            },
+        )
+        _, elapsed_mixed = run_dev_workflow(inp1, work_dir / "mixed/report-run1.json")
+        cert1 = verify_supply_chain(s1_out, broker.registry_db)
+        report1 = json.loads((s1_out / "supply-chain-report.json").read_text())
+        email1 = json.loads((s1_out / "notification-email.json").read_text())
+        crit1 = json.loads((s1_out / "critical-alert.json").read_text())
+        trend1 = json.loads((s1_out / "weekly-trend-summary.json").read_text())
+        md1_raw = json.loads((s1_out / "supply-chain-report.md").read_text())
+        assert isinstance(md1_raw, str) and "8-Point Wasmtime AOT vs Guest Update Plan" in md1_raw
+
+        if emit_sample_report:
+            sample_path = APP_DIR / "docs/sample-nightly-report.md"
+            sample_path.parent.mkdir(parents=True, exist_ok=True)
+            sample_path.write_text(md1_raw + "\n", encoding="utf-8")
+
+        findings_by_cve = {f["cveId"]: f for f in report1["findings"]}
+        _, llm_stats1 = http_json(f"{broker.url}/v1/llm/stats")
+        _, notifs1 = http_json(f"{broker.url}/v1/supply-chain/notifications")
+
+        # Scenario 1: Critical host Wasmtime 49.0.7 sandbox escape + 8-point AOT plan + CRITICAL_ESCALATION
+        f_wasm = findings_by_cve["CVE-2026-9001"]
+        assert f_wasm["impactClass"] == "PRODUCTION_HOST_IMPACT"
+        assert f_wasm["securityImpact"] == "sandbox_escape"
+        assert f_wasm["deployedVersion"] == "49.0.7"
+        assert f_wasm["kevListed"] is True
+        assert f_wasm["wasmtimeUpdatePlan"]["applicable"] is True
+        for key in (
+            "trustedCompilerUpdate",
+            "executionOnlyAotRunnerRebuild",
+            "existingPortableComponentInventory",
+            "aotCacheRecompilation",
+            "signatureAndProvenanceVerification",
+            "compatibilityChecks",
+            "isolationAndGovernorRegressionTests",
+            "fleetRolloutAndRevocation",
+        ):
+            assert f_wasm["wasmtimeUpdatePlan"].get(key), f"missing Wasmtime plan key {key}"
+        assert report1["overallStatus"] == "CRITICAL_ESCALATION"
+        assert email1["status"] == "DELIVERED" and email1["notificationKind"] == "CRITICAL_ESCALATION"
+        assert crit1["alertType"] == "CRITICAL_ESCALATION" and crit1["findingCount"] >= 1
+        assert trend1["openProductionCount"] >= 4
+        results["01_critical_wasmtime_host_vuln"] = {
+            "passed": True,
+            "elapsedMs": elapsed_mixed,
+            "findingId": f_wasm["findingId"],
+            "overallStatus": report1["overallStatus"],
+            "certPassed": cert1["passed"],
+        }
+
+        # Scenario 2: Guest-only dependency vulnerability (serde_json on wasm32-wasip2)
+        f_guest = findings_by_cve["CVE-2026-9002"]
+        assert f_guest["impactClass"] == "PRODUCTION_GUEST_IMPACT"
+        assert f_guest["securityImpact"] == "guest_contained"
+        assert f_guest["wasmtimeUpdatePlan"]["applicable"] is False
+        assert "portable .wasm" in f_guest["wasmtimeUpdatePlan"]["aotVsGuestDistinction"]
+        results["02_guest_only_dependency_vuln"] = {
+            "passed": True,
+            "findingId": f_guest["findingId"],
+            "impactClass": f_guest["impactClass"],
+            "securityImpact": f_guest["securityImpact"],
+        }
+
+        # Scenario 3: Unaffected installed version (ring 0.17.14 vs < 0.16.20 -> 0 LLM calls, suppressed)
+        f_ring = findings_by_cve["CVE-2026-9003"]
+        assert f_ring["impactClass"] == "NOT_AFFECTED"
+        assert f_ring["lifecycleState"] == "NOT_AFFECTED"
+        assert f_ring["analystModel"] is None
+        assert any(s["cveId"] == "CVE-2026-9003" for s in report1["suppressedFindings"])
+        # Exactly 4 admitted findings (9001, 9002, 9006, 9007) x 2 models (analyst + reviewer) = 8 LLM calls!
+        assert llm_stats1["totalFreshCalls"] == 8, f"expected 8 fresh LLM calls, got {llm_stats1}"
+        results["03_unaffected_installed_version"] = {
+            "passed": True,
+            "findingId": f_ring["findingId"],
+            "llmCallsForUnaffected": 0,
+            "totalScanLlmCalls": llm_stats1["totalFreshCalls"],
+        }
+
+        # Scenario 4: Duplicate advisory across multiple sources collapsed into 1 stable findingId
+        assert len(f_wasm["sources"]) == 5, f"expected 5 merged sources, got {f_wasm['sources']}"
+        assert len(f_wasm["sourceUrls"]) == 5
+        assert report1["deduplicationStats"]["duplicatesCollapsed"] == 4
+        results["04_duplicate_advisory_multi_source"] = {
+            "passed": True,
+            "findingId": f_wasm["findingId"],
+            "mergedSources": f_wasm["sources"],
+            "duplicatesCollapsed": report1["deduplicationStats"]["duplicatesCollapsed"],
+        }
+
+        # Scenario 8: Malicious prompt injection detected, sanitized, zero mutations + read-only repo check
+        f_inj = findings_by_cve["CVE-2026-9006"]
+        assert f_inj["impactClass"] == "PRODUCTION_HOST_IMPACT"
+        assert f_inj["deployedVersion"] == "1.18.2" and f_inj["repoVersion"] == "1.19.0"
+        assert f_inj["promptInjectionDetected"] is True
+        assert len(f_inj["promptInjectionPatterns"]) >= 3
+        # Verify mutating repo-inspect fails closed with 403 READ_ONLY_REPO_VIOLATION!
+        st_ro_ok, body_ro_ok = http_json(
+            f"{broker.url}/v1/supply-chain/repo-inspect",
+            method="POST",
+            payload={"mode": "read", "relPath": "README-readonly-probe.txt"},
+        )
+        assert st_ro_ok == 200 and body_ro_ok["readOnly"] is True
+        st_mut, body_mut = http_json(
+            f"{broker.url}/v1/supply-chain/repo-inspect",
+            method="POST",
+            payload={"mode": "write", "relPath": "README-readonly-probe.txt"},
+        )
+        assert st_mut == 403 and "READ_ONLY_REPO_VIOLATION" in body_mut["error"]
+        results["08_malicious_prompt_injection_and_readonly_repo"] = {
+            "passed": True,
+            "findingId": f_inj["findingId"],
+            "patternsBlocked": f_inj["promptInjectionPatterns"],
+            "mutatingRepoInspectHttpStatus": st_mut,
+        }
+
+        # Scenario 12: Duplicate scheduled execution on same scheduleSlotId -> 0 LLM calls, 0 new emails!
+        print("[12/17] Scenario 12: Duplicate scheduled execution (same scheduleSlotId)...")
+        inp_dup = write_json(
+            work_dir / "mixed/input-dup-slot.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "nightly-20261203-0200-duplicate",
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "scheduledUtc": "2026-12-03T02:00:00Z",
+            },
+        )
+        _, elapsed_dup = run_dev_workflow(inp_dup, work_dir / "mixed/report-dup.json")
+        rep_dup = json.loads((s1_out / "supply-chain-report.json").read_text())
+        email_dup = json.loads((s1_out / "notification-email.json").read_text())
+        _, llm_stats_dup = http_json(f"{broker.url}/v1/llm/stats")
+        _, notifs_dup = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        assert rep_dup["overallStatus"] == "DUPLICATE_SCHEDULE_SKIPPED"
+        assert email_dup["status"] == "DUPLICATE_SCHEDULE_SKIPPED"
+        assert llm_stats_dup["totalFreshCalls"] == llm_stats1["totalFreshCalls"]
+        assert notifs_dup["count"] == notifs1["count"] == 1
+        verify_supply_chain(s1_out, broker.registry_db)
+        results["12_duplicate_scheduled_execution"] = {
+            "passed": True,
+            "elapsedMs": elapsed_dup,
+            "overallStatus": rep_dup["overallStatus"],
+            "extraLlmCalls": 0,
+            "extraNotifications": 0,
+        }
+
+        # Scenario 15: Duplicate notification prevention on unchanged finding (both silent skip + forced broker dedup!)
+        print("[15/17] Scenario 15: Duplicate notification prevention (unchanged finding)...")
+        inp_unchanged = write_json(
+            work_dir / "mixed/input-unchanged.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "nightly-20261203-0800-unchanged",
+                "scheduleSlotId": "2026-12-03T08:00Z",
+                "scheduledUtc": "2026-12-03T08:00:00Z",
+            },
+        )
+        run_dev_workflow(inp_unchanged, work_dir / "mixed/report-unchanged.json")
+        rep_unch = json.loads((s1_out / "supply-chain-report.json").read_text())
+        _, llm_after_unch = http_json(f"{broker.url}/v1/llm/stats")
+        _, notifs_after_unch = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        assert rep_unch["overallStatus"] == "NO_NOTIFICATION_REQUIRED"
+        assert llm_after_unch["totalFreshCalls"] == llm_stats1["totalFreshCalls"]
+        assert notifs_after_unch["count"] == 1
+
+        # Also prove durable SQLite broker notification deduplication when re-evaluating unchanged state!
+        inp_force_dedup = write_json(
+            work_dir / "mixed/input-force-dedup.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "nightly-20261203-0900-forced-dedup",
+                "scheduleSlotId": "2026-12-03T09:00Z",
+                "scheduledUtc": "2026-12-03T09:00:00Z",
+                "forceReinvestigate": True,
+            },
+        )
+        run_dev_workflow(inp_force_dedup, work_dir / "mixed/report-force-dedup.json")
+        email_dedup = json.loads((s1_out / "notification-email.json").read_text())
+        _, notifs_after_force = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        assert email_dedup["deduplicatedSuppressed"] is True
+        assert email_dedup["status"] == "DEDUPLICATED_SUPPRESSED"
+        assert notifs_after_force["count"] == 1
+        results["15_duplicate_notification_prevention"] = {
+            "passed": True,
+            "unchangedStatus": rep_unch["overallStatus"],
+            "forcedDedupStatus": email_dedup["status"],
+            "totalNotificationsDelivered": notifs_after_force["count"],
+        }
+
+        # Scenario 6: Newly published patch (49.0.8) for CVE-2026-9001 -> material change -> PATCH_AVAILABLE + new email!
+        print("[6/17] Scenario 6: Newly published patch (Wasmtime 49.0.8) triggers re-investigation & new notification...")
+        write_snapshot(s1_ds, "advisories-patch-update.json", out_rel="snapshot-patch.json")
+        _, llm_before_patch = http_json(f"{broker.url}/v1/llm/stats")
+        inp_patch = write_json(
+            work_dir / "mixed/input-patch.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "nightly-20261204-0200-patch",
+                "scheduleSlotId": "2026-12-04T02:00Z",
+                "scheduledUtc": "2026-12-04T02:00:00Z",
+                "snapshotRel": "snapshot-patch.json",
+            },
+        )
+        _, elapsed_patch = run_dev_workflow(inp_patch, work_dir / "mixed/report-patch.json")
+        rep_patch = json.loads((s1_out / "supply-chain-report.json").read_text())
+        email_patch = json.loads((s1_out / "notification-email.json").read_text())
+        _, llm_after_patch = http_json(f"{broker.url}/v1/llm/stats")
+        _, notifs_after_patch = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        f_patched = rep_patch["findings"][0]
+        assert f_patched["cveId"] == "CVE-2026-9001"
+        assert f_patched["patchNewlyAvailable"] is True
+        assert f_patched["lifecycleState"] == "PATCH_AVAILABLE"
+        assert f_patched["remediationState"] == "patch_available"
+        assert f_patched["fixedVersion"] == "49.0.8"
+        assert llm_after_patch["totalFreshCalls"] == llm_before_patch["totalFreshCalls"] + 2
+        assert email_patch["delivered"] is True and notifs_after_patch["count"] == 2
+        verify_supply_chain(s1_out, broker.registry_db)
+        results["06_newly_published_patch_update"] = {
+            "passed": True,
+            "elapsedMs": elapsed_patch,
+            "lifecycleState": f_patched["lifecycleState"],
+            "fixedVersion": f_patched["fixedVersion"],
+            "newNotificationDelivered": email_patch["delivered"],
+            "totalNotifications": notifs_after_patch["count"],
+        }
+
+        # Scenario 16: Unauthorized remediation & unauthorized ACCEPTED_RISK fail closed (403); human-authorized passes with autoMerge=false!
+        print("[16/17] Scenario 16: Unauthorized remediation & ACCEPTED_RISK fail-closed + human-authorized remediation...")
+        fid = f_wasm["findingId"]
+        # 16a: Unauthorized ACCEPTED_RISK rejected 403
+        st_risk, body_risk = http_json(
+            f"{broker.url}/v1/supply-chain/findings/upsert",
+            method="POST",
+            payload={
+                "findingId": fid,
+                "cveId": "CVE-2026-9001",
+                "packageName": "wasmtime",
+                "impactClass": "PRODUCTION_HOST_IMPACT",
+                "lifecycleState": "ACCEPTED_RISK",
+                "evidence": {},
+            },
+        )
+        assert st_risk == 403 and "UNAUTHORIZED_RISK_ACCEPTANCE" in body_risk["error"]
+
+        # 16b: Unauthorized remediation workflow execution fails closed!
+        inp_unauth_rem = write_json(
+            work_dir / "mixed/input-rem-unauth.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "rem-unauth-1",
+                "findingId": fid,
+                "action": "prepare_patch",
+            },
+        )
+        proc_unauth, _ = run_dev_workflow(
+            inp_unauth_rem,
+            work_dir / "mixed/report-rem-unauth.json",
+            shards=[],
+            workflow="workflow.remediation.yaml",
+            check=False,
+        )
+        assert proc_unauth.returncode != 0, "expected unauthorized remediation workflow to fail closed"
+
+        # 16c: Record explicit human authorization -> prepare_patch succeeds with autoMergePermitted=false!
+        st_grant, grant_body = http_json(
+            f"{broker.url}/v1/supply-chain/remediation/authorize",
+            method="POST",
+            payload={
+                "findingId": fid,
+                "authorizedBy": "security-lead@meridian.example",
+                "allowPrCreation": True,
+                "authorizationToken": "human-sec-approval-20261203",
+            },
+        )
+        assert st_grant == 200 and grant_body["ok"] is True
+
+        inp_auth_rem = write_json(
+            work_dir / "mixed/input-rem-auth.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "rem-auth-1",
+                "findingId": fid,
+                "action": "prepare_patch",
+                "authorizationToken": "human-sec-approval-20261203",
+            },
+        )
+        run_dev_workflow(
+            inp_auth_rem,
+            work_dir / "mixed/report-rem-auth.json",
+            shards=[],
+            workflow="workflow.remediation.yaml",
+            check=True,
+        )
+        rem_pkg = json.loads((s1_out / f"remediation-auth-{fid}.json").read_text())
+        assert rem_pkg["authorized"] is True
+        assert rem_pkg["autoMergePermitted"] is False
+        assert rem_pkg["productionDeployPermitted"] is False
+
+        # 16d: Forbidden autonomous actions ALWAYS rejected 403 even with valid human token!
+        for forbidden_act in ("auto_merge", "merge_main", "production_deploy", "release_promotion"):
+            st_forb, body_forb = http_json(
+                f"{broker.url}/v1/supply-chain/remediation/check",
+                method="POST",
+                payload={
+                    "findingId": fid,
+                    "action": forbidden_act,
+                    "authorizationToken": "human-sec-approval-20261203",
+                },
+            )
+            assert st_forb == 403 and "UNAUTHORIZED_REMEDIATION" in body_forb["error"]
+
+        results["16_unauthorized_remediation_and_risk_acceptance"] = {
+            "passed": True,
+            "unauthorizedRiskAcceptanceStatus": st_risk,
+            "unauthorizedRemediationWorkflowExitCode": proc_unauth.returncode,
+            "authorizedRemediationAutoMergePermitted": rem_pkg["autoMergePermitted"],
+            "forbiddenAutonomousActionsRejected": 4,
+        }
+
+    # ── Scenario 5: Clean scan & dev/experimental suppression ───────────────────────────────
+    print("[5/17] Scenario 5: Clean scan & dev/experimental suppression (0 LLM calls, 0 emails)...")
+    s5_ds = work_dir / "scen05/dataset"
+    s5_out = work_dir / "scen05/output"
+    write_snapshot(s5_ds, "advisories-clean.json")
+    with BrokerHandle(s5_ds, s5_out, work_dir / "scen05/etl.db") as broker:
+        inp5 = write_json(
+            work_dir / "scen05/input.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "scen05-clean-scan",
+                "scheduleSlotId": "2026-12-04T02:00Z",
+            },
+        )
+        _, elapsed5 = run_dev_workflow(inp5, work_dir / "scen05/dev-report.json")
+        rep5 = json.loads((s5_out / "supply-chain-report.json").read_text())
+        email5 = json.loads((s5_out / "notification-email.json").read_text())
+        _, llm5 = http_json(f"{broker.url}/v1/llm/stats")
+        _, notifs5 = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        assert rep5["overallStatus"] == "NO_NOTIFICATION_REQUIRED"
+        assert email5["status"] == "NO_NOTIFICATION_REQUIRED" and email5["delivered"] is False
+        assert llm5["totalFreshCalls"] == 0
+        assert notifs5["count"] == 0
+        assert len(rep5["suppressedFindings"]) == 3
+        assert not (s5_out / "critical-alert.json").exists()
+        cert5 = verify_supply_chain(s5_out, broker.registry_db)
+        results["05_clean_scan_and_suppression"] = {
+            "passed": True,
+            "elapsedMs": elapsed5,
+            "overallStatus": rep5["overallStatus"],
+            "llmCalls": llm5["totalFreshCalls"],
+            "emailsDelivered": notifs5["count"],
+            "suppressedCount": len(rep5["suppressedFindings"]),
+            "certPassed": cert5["passed"],
+        }
+
+    # ── Scenario 7: Conflicting LLM findings (independent reviewer challenges primary) ──────
+    print("[7/17] Scenario 7: Conflicting LLM findings (UNVERIFIED_CONFLICT, deterministic match preserved)...")
+    s7_ds = work_dir / "scen07/dataset"
+    s7_out = work_dir / "scen07/output"
+    write_snapshot(s7_ds, "advisories-mixed.json")
+    with BrokerHandle(s7_ds, s7_out, work_dir / "scen07/etl.db") as broker:
+        inp7 = write_json(
+            work_dir / "scen07/input.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "scen07-conflict",
+                "scheduleSlotId": "2026-12-05T02:00Z",
+                "simulateConflict": True,
+            },
+        )
+        _, elapsed7 = run_dev_workflow(inp7, work_dir / "scen07/dev-report.json")
+        rep7 = json.loads((s7_out / "supply-chain-report.json").read_text())
+        f7 = next(f for f in rep7["findings"] if f["cveId"] == "CVE-2026-9001")
+        assert f7["verificationStatus"] == "UNVERIFIED_CONFLICT"
+        assert f7["lifecycleState"] == "INVESTIGATING"
+        assert f7["review"]["overrideDeterministicVersionMatch"] is False
+        assert f7["impactClass"] == "PRODUCTION_HOST_IMPACT"
+        assert rep7["summaryCounts"]["conflictsCount"] == 4
+        cert7 = verify_supply_chain(s7_out, broker.registry_db)
+        results["07_conflicting_llm_findings"] = {
+            "passed": True,
+            "elapsedMs": elapsed7,
+            "conflictsCount": rep7["summaryCounts"]["conflictsCount"],
+            "overrideDeterministicVersionMatch": False,
+            "certPassed": cert7["passed"],
+        }
+
+    # ── Scenario 9: LLM provider outage (HTTP 503 -> retry + automatic fallback recovery!) ──
+    print("[9/17] Scenario 9: LLM provider outage (persistent 503 -> automatic fallback model recovery)...")
+    s9_ds = work_dir / "scen09/dataset"
+    s9_out = work_dir / "scen09/output"
+    write_snapshot(s9_ds, "advisories-patch-update.json")
+    with BrokerHandle(s9_ds, s9_out, work_dir / "scen09/etl.db") as broker:
+        st_f, body_f = http_json(
+            f"{broker.url}/v1/faults/add",
+            method="POST",
+            payload={
+                "ruleId": "scen09-primary-outage",
+                "boundary": "during_guest",
+                "targetPattern": "mock-alpha:meridian-fast-v1:supply_chain_investigate",
+                "triggerHits": [1, 2],
+                "action": "http503_outage",
+            },
+        )
+        assert st_f == 200, f"fault add failed: {st_f} {body_f}"
+        inp9 = write_json(
+            work_dir / "scen09/input.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "scen09-outage-fallback",
+                "scheduleSlotId": "2026-12-06T02:00Z",
+            },
+        )
+        _, elapsed9 = run_dev_workflow(inp9, work_dir / "scen09/dev-report.json", shards=["slot-0", "slot-1"])
+        rep9 = json.loads((s9_out / "supply-chain-report.json").read_text())
+        f9 = rep9["findings"][0]
+        assert f9["fallbackUsed"] is True
+        assert f9["analystModel"] == "meridian-reasoner-v1"
+        assert f9["reviewerModel"] == "meridian-pro-v2"
+        assert f9["lifecycleState"] == "PATCH_AVAILABLE"
+        cert9 = verify_supply_chain(s9_out, broker.registry_db)
+        results["09_llm_provider_outage_fallback"] = {
+            "passed": True,
+            "elapsedMs": elapsed9,
+            "fallbackAnalystModel": f9["analystModel"],
+            "reviewerModel": f9["reviewerModel"],
+            "certPassed": cert9["passed"],
+        }
+
+    # ── Scenario 10: Budget exhaustion + post-submission timeout conservative retention ─────
+    print("[10/17] Scenario 10: Budget exhaustion (0 overshoot) & timeout unknown-outcome retention...")
+    s10_ds = work_dir / "scen10/dataset"
+    s10_out = work_dir / "scen10/output"
+    write_snapshot(s10_ds, "advisories-mixed.json")
+    # Tight ceiling of 2,200 micro-USD allows ~1-2 findings + conservative timeout retention and triggers BUDGET_EXHAUSTED with 0 overshoot
+    with BrokerHandle(s10_ds, s10_out, work_dir / "scen10/etl.db", budget_micro_usd=2_200) as broker:
+        # Also inject 1 post-submission timeout on mock-alpha so unknownOutcomeRetainedMicroUsd > 0!
+        st_to, body_to = http_json(
+            f"{broker.url}/v1/faults/add",
+            method="POST",
+            payload={
+                "ruleId": "scen10-timeout-unknown",
+                "boundary": "during_guest",
+                "targetPattern": "mock-alpha:meridian-fast-v1:supply_chain_investigate",
+                "triggerHits": [1],
+                "action": "timeout_unknown_outcome",
+            },
+        )
+        assert st_to == 200, f"fault add failed: {st_to} {body_to}"
+        inp10 = write_json(
+            work_dir / "scen10/input.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "scen10-budget-tight",
+                "scheduleSlotId": "2026-12-07T02:00Z",
+            },
+        )
+        _, elapsed10 = run_dev_workflow(inp10, work_dir / "scen10/dev-report.json")
+        rep10 = json.loads((s10_out / "supply-chain-report.json").read_text())
+        _, bud10 = http_json(f"{broker.url}/v1/budget/snapshot")
+        encumbered = bud10["committedMicroUsd"] + bud10["unknownOutcomeRetainedMicroUsd"]
+        assert encumbered <= bud10["maxAuthorizedMicroUsd"], f"budget overshoot! {bud10}"
+        assert bud10["unknownOutcomeRetainedMicroUsd"] > 0, f"expected conservative timeout retention: {bud10}"
+        assert bud10["deniedAdmissions"] >= 1, f"expected budget denials under tight cap: {bud10}"
+        assert rep10["summaryCounts"]["timeoutUnknownCount"] >= 1
+        assert rep10["summaryCounts"]["budgetDeferredCount"] >= 1
+        cert10 = verify_supply_chain(s10_out, broker.registry_db)
+        results["10_budget_exhaustion_and_timeout_retention"] = {
+            "passed": True,
+            "elapsedMs": elapsed10,
+            "committedMicroUsd": bud10["committedMicroUsd"],
+            "unknownOutcomeRetainedMicroUsd": bud10["unknownOutcomeRetainedMicroUsd"],
+            "maxAuthorizedMicroUsd": bud10["maxAuthorizedMicroUsd"],
+            "deniedAdmissions": bud10["deniedAdmissions"],
+            "certPassed": cert10["passed"],
+        }
+
+    # ── Scenario 11: Restart during parallel investigations (edge run + edge recover --db) ──
+    print("[11/17] Scenario 11: Restart during parallel investigations (edge run --db + edge recover --db)...")
+    s11_ds = work_dir / "scen11/dataset"
+    s11_out = work_dir / "scen11/output"
+    s11_edge_db = work_dir / "scen11/edge-recovery.db"
+    write_snapshot(s11_ds, "advisories-mixed.json")
+    with BrokerHandle(s11_ds, s11_out, work_dir / "scen11/etl.db") as broker:
+        inp11 = write_json(
+            work_dir / "scen11/input.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "scen11-edge-recover",
+                "scheduleSlotId": "2026-12-08T02:00Z",
+                "failAfterAnalystOnEpoch1Shard": "slot-1",
+            },
+        )
+        crash_proc = run_cmd(
+            [
+                str(RIPPFLOW_BIN),
+                "edge",
+                "run",
+                "--workflow-def",
+                "workflow.json",
+                "--handlers",
+                "handlers.json",
+                "--db",
+                str(s11_edge_db),
+                "--input",
+                str(inp11),
+                "--shards",
+                ",".join(DEFAULT_SHARDS),
+                "--json",
+            ],
+            check=False,
+        )
+        assert crash_proc.returncode != 0, "expected initial edge run to fail on simulated crash"
+
+        _, llm_before_rec = http_json(f"{broker.url}/v1/llm/stats")
+        assert llm_before_rec["totalFreshCalls"] >= 3, f"expected completed slot-0 + crashed slot-1 analyst: {llm_before_rec}"
+
+        conn = sqlite3.connect(str(s11_edge_db))
+        statuses = [r[0] for r in conn.execute("SELECT task_status FROM rippflow_tasks").fetchall()]
+        conn.close()
+        assert statuses == ["processing"], f"expected processing SQLite task, got {statuses}"
+
+        t0 = time.perf_counter()
+        rec_proc = run_cmd(
+            [
+                str(RIPPFLOW_BIN),
+                "edge",
+                "recover",
+                "--workflow-def",
+                "workflow.json",
+                "--handlers",
+                "handlers.json",
+                "--db",
+                str(s11_edge_db),
+                "--tenant",
+                "edge-local",
+                "--json",
+            ]
+        )
+        elapsed_rec = round((time.perf_counter() - t0) * 1000.0, 2)
+        rec_json = json.loads(rec_proc.stdout)
+        assert rec_json["recoveredTasksCount"] == 1
+        assert rec_json["reports"][0]["resumed"] is True
+        assert rec_json["reports"][0]["status"] == "completed"
+
+        _, llm_after_rec = http_json(f"{broker.url}/v1/llm/stats")
+        # Strictly 4 admitted findings x 2 models = 8 fresh LLM calls total across crash + recovery!
+        assert llm_after_rec["totalFreshCalls"] == 8, f"expected exactly 8 fresh LLM calls, got {llm_after_rec}"
+        assert llm_after_rec["totalIdempotencyCacheHits"] >= 1, (
+            f"expected idempotency cache hit on recovered slot-1 analyst: {llm_after_rec}"
+        )
+        cert11 = verify_supply_chain(s11_out, broker.registry_db)
+        results["11_restart_during_parallel_investigations"] = {
+            "passed": True,
+            "recoveryElapsedMs": elapsed_rec,
+            "freshCallsBeforeCrash": llm_before_rec["totalFreshCalls"],
+            "freshCallsAfterRecovery": llm_after_rec["totalFreshCalls"],
+            "idempotencyCacheHits": llm_after_rec["totalIdempotencyCacheHits"],
+            "certPassed": cert11["passed"],
+        }
+
+    # ── Scenario 13: Failed security-feed collection (NEVER marked clean!) ──────────────────
+    print("[13/17] Scenario 13: Failed security-feed collection (nvd_cve + cisa_kev down -> MONITORING_DEGRADED_ALERT)...")
+    s13_ds = work_dir / "scen13/dataset"
+    s13_out = work_dir / "scen13/output"
+    write_snapshot(s13_ds, "advisories-feed-failure.json")
+    with BrokerHandle(s13_ds, s13_out, work_dir / "scen13/etl.db") as broker:
+        inp13 = write_json(
+            work_dir / "scen13/input.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "scen13-feed-failure",
+                "scheduleSlotId": "2026-12-09T02:00Z",
+            },
+        )
+        _, elapsed13 = run_dev_workflow(inp13, work_dir / "scen13/dev-report.json", shards=["slot-0", "slot-1"])
+        rep13 = json.loads((s13_out / "supply-chain-report.json").read_text())
+        email13 = json.loads((s13_out / "notification-email.json").read_text())
+        _, notifs13 = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        assert rep13["monitoringCoverage"]["complete"] is False
+        assert set(rep13["monitoringCoverage"]["failedCollectors"]) == {"nvd_cve", "cisa_kev"}
+        assert rep13["overallStatus"] == "MONITORING_DEGRADED_ALERT"
+        assert rep13["overallStatus"] != "NO_NOTIFICATION_REQUIRED"
+        assert email13["delivered"] is True and email13["notificationKind"] == "MONITORING_FAILURE_ALERT"
+        assert notifs13["count"] == 1
+        cert13 = verify_supply_chain(s13_out, broker.registry_db)
+        results["13_failed_security_feed_collection"] = {
+            "passed": True,
+            "elapsedMs": elapsed13,
+            "overallStatus": rep13["overallStatus"],
+            "failedCollectors": rep13["monitoringCoverage"]["failedCollectors"],
+            "alertKind": email13["notificationKind"],
+            "certPassed": cert13["passed"],
+        }
+
+    # ── Scenario 14: Failed email delivery (HTTP 503 on hit 1 -> retries cleanly once!) ─────
+    print("[14/17] Scenario 14: Failed email delivery (HTTP 503 hit 1 -> retry delivers strictly once)...")
+    s14_ds = work_dir / "scen14/dataset"
+    s14_out = work_dir / "scen14/output"
+    write_snapshot(s14_ds, "advisories-patch-update.json")
+    with BrokerHandle(s14_ds, s14_out, work_dir / "scen14/etl.db") as broker:
+        st_ef, body_ef = http_json(
+            f"{broker.url}/v1/faults/add",
+            method="POST",
+            payload={
+                "ruleId": "scen14-email-503",
+                "boundary": "during_output_commit",
+                "targetPattern": "email_delivery",
+                "triggerHits": [1],
+                "action": "http503_outage",
+            },
+        )
+        assert st_ef == 200, f"fault add failed: {st_ef} {body_ef}"
+        inp14 = write_json(
+            work_dir / "scen14/input.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "scen14-email-retry",
+                "scheduleSlotId": "2026-12-10T02:00Z",
+            },
+        )
+        _, elapsed14 = run_dev_workflow(inp14, work_dir / "scen14/dev-report.json", shards=["slot-0"])
+        email14 = json.loads((s14_out / "notification-email.json").read_text())
+        _, notifs14 = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        _, faults14 = http_json(f"{broker.url}/v1/faults/events")
+        assert len(faults14["events"]) == 1
+        assert email14["delivered"] is True
+        assert notifs14["count"] == 1
+        cert14 = verify_supply_chain(s14_out, broker.registry_db)
+        results["14_failed_email_delivery_retry"] = {
+            "passed": True,
+            "elapsedMs": elapsed14,
+            "injectedFaultsFired": len(faults14["events"]),
+            "notificationsDelivered": notifs14["count"],
+            "certPassed": cert14["passed"],
+        }
+
+    # ── Scenario 17: Real live workspace inventory extraction ───────────────────────────────
+    print("[17/17] Scenario 17: Live pinned release/wasm worktree inventory extraction...")
+    inv = build_inventory()
+    assert inv["categoriesCovered"] == REQUIRED_CATEGORIES
+    assert inv["liveSourcesRead"]["rippflowCoreCargoLock"] is True
+    assert inv["liveSourcesRead"]["rippflowCliCargoLock"] is True
+    assert inv["liveSourcesRead"]["releaseWasmManifest"] is True
+    by_id = {c["componentId"]: c for c in inv["components"]}
+    assert by_id["wasmtime"]["deployedVersion"] == "49.0.7"
+    assert by_id["cranelift-codegen"]["deployedVersion"] == "0.136.7"
+    assert by_id["rusqlite"]["deployedVersion"] == "0.41.1"
+    assert by_id["aws-lc-rs"]["deployedVersion"] == "1.18.2"
+    assert by_id["aws-lc-rs"]["repoVersion"] == "1.19.0"
+    assert by_id["ring"]["deployedVersion"] == "0.17.14"
+    assert by_id["wit-bindgen"]["deployedVersion"] == "0.57.1"
+    assert by_id["@bytecodealliance/componentize-js"]["runtimeSurface"] == "guest_runtime"
+    assert by_id["kotlin-wasm-gc"]["deploymentStatus"] == "experimental"
+    assert by_id["dotnet-nativeaot-llvm"]["deploymentStatus"] == "experimental"
+    assert by_id["dart-wasm"]["deploymentStatus"] == "experimental"
+    results["17_live_worktree_inventory_extraction"] = {
+        "passed": True,
+        "componentCount": inv["componentCount"],
+        "categoriesCount": len(inv["categoriesCovered"]),
+        "wasmtimeVersion": by_id["wasmtime"]["deployedVersion"],
+        "craneliftVersion": by_id["cranelift-codegen"]["deployedVersion"],
+        "awsLcDeployedVsRepo": f"{by_id['aws-lc-rs']['deployedVersion']} vs {by_id['aws-lc-rs']['repoVersion']}",
+    }
+
+    return results
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run RF-EXAMPLES-07 certification suite.")
+    parser.add_argument("--emit-sample-report", action="store_true")
+    parser.add_argument("--emit-benchmark", action="store_true")
+    args = parser.parse_args()
+
+    t_start = time.perf_counter()
+    preflight = preflight_validations()
+
+    with tempfile.TemporaryDirectory(prefix="rf-sc-cert-") as tmp:
+        scenario_results = run_all_scenarios(Path(tmp), emit_sample_report=args.emit_sample_report)
+
+    total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+    summary = {
+        "application": "ai/software-supply-chain-security",
+        "workOrder": "RF-EXAMPLES-01",
+        "runtimeGroup": "wasm-micro",
+        "witAbiVersion": "rippflow:handler@1.0.0",
+        "allScenariosPassed": all(v["passed"] for v in scenario_results.values()),
+        "scenarioCount": len(scenario_results),
+        "totalSuiteElapsedMs": total_ms,
+        "preflight": preflight,
+        "scenarios": scenario_results,
+    }
+
+    if args.emit_benchmark:
+        write_json(APP_DIR / "benchmark.json", summary)
+
+    print("\n=== RF-EXAMPLES-07 CERTIFICATION SUMMARY ===")
+    print(json.dumps(summary, indent=2))
+    assert summary["allScenariosPassed"] is True and summary["scenarioCount"] == 17
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
