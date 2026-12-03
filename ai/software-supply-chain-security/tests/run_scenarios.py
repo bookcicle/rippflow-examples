@@ -420,10 +420,11 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             "mutatingRepoInspectHttpStatus": st_mut,
         }
 
-        # Scenario 12: Duplicate scheduled execution on same scheduleSlotId -> 0 LLM calls, 0 new emails,
-        # AND MUST leave Scan 1's published top-level reports 100% byte-for-byte intact while staging its own
-        # skip audit record strictly under sc-runs/<runId>/!
-        print("[12/18] Scenario 12: Duplicate scheduled execution (published reports untouched; run-scoped skip audit)...")
+        # Scenario 12: Duplicate scheduled execution on same scheduleSlotId (BOTH distinct runId AND
+        # reusing the exact original runId!) -> 0 LLM calls, 0 new emails, AND MUST leave BOTH
+        # Scan 1's published top-level reports AND archived sc-runs/<runId>/ copies 100% byte-for-byte
+        # intact while staging skip audit records strictly under sc-skips/<runId>/<executionId>/!
+        print("[12/18] Scenario 12: Duplicate scheduled execution (distinct & reused runId preserve published + archived reports)...")
         published_report_files = (
             "supply-chain-report.json",
             "supply-chain-report.md",
@@ -431,13 +432,28 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             "weekly-trend-summary.json",
             "critical-alert.json",
         )
-        # Verify Scan 1 also persisted its own run-scoped copies matching the published files
+        scan1_run_id = "nightly-20261203-0200"
+        scan1_archive_dir = s1_out / "sc-runs" / scan1_run_id
+        # Verify Scan 1 also persisted its own archived copies matching the published files
         for fname in published_report_files:
-            assert (s1_out / "sc-runs" / "nightly-20261203-0200" / fname).read_bytes() == (
+            assert (scan1_archive_dir / fname).read_bytes() == (
                 s1_out / fname
-            ).read_bytes(), f"Scan 1 run-scoped copy mismatch for {fname}"
+            ).read_bytes(), f"Scan 1 archived copy mismatch for {fname}"
         published_before_dup = {fname: (s1_out / fname).read_bytes() for fname in published_report_files}
+        archived_before_dup = {fname: (scan1_archive_dir / fname).read_bytes() for fname in published_report_files}
 
+        # Direct un-fenced write to archived sc-runs/ MUST fail closed with HTTP 409 LEASE_FENCED_OUT!
+        st_arc_bypass, body_arc_bypass = http_json(
+            f"{broker.url}/v1/artifacts/write-json",
+            method="POST",
+            payload={
+                "relPath": f"sc-runs/{scan1_run_id}/supply-chain-report.json",
+                "data": {"overallStatus": "UNFENCED_ARCHIVE_OVERWRITE"},
+            },
+        )
+        assert st_arc_bypass == 409 and "LEASE_FENCED_OUT" in body_arc_bypass.get("error", "")
+
+        # 12a: Duplicate schedule event with distinct runId
         dup_run_id = "nightly-20261203-0200-duplicate"
         inp_dup = write_json(
             work_dir / "mixed/input-dup-slot.json",
@@ -449,28 +465,56 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             },
         )
         _, elapsed_dup = run_dev_workflow(inp_dup, work_dir / "mixed/report-dup.json")
-        # Duplicate scan's own run-scoped audit artifacts record DUPLICATE_SCHEDULE_SKIPPED
-        dup_run_dir = s1_out / "sc-runs" / dup_run_id
-        rep_dup = json.loads((dup_run_dir / "supply-chain-report.json").read_text())
-        email_dup = json.loads((dup_run_dir / "notification-email.json").read_text())
-        _, llm_stats_dup = http_json(f"{broker.url}/v1/llm/stats")
-        _, notifs_dup = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        dup_skip_dirs = sorted((s1_out / "sc-skips" / dup_run_id).iterdir())
+        assert len(dup_skip_dirs) == 1 and dup_skip_dirs[0].is_dir()
+        dup_skip_dir = dup_skip_dirs[0]
+        rep_dup = json.loads((dup_skip_dir / "supply-chain-report.json").read_text())
+        email_dup = json.loads((dup_skip_dir / "notification-email.json").read_text())
         assert rep_dup["overallStatus"] == "DUPLICATE_SCHEDULE_SKIPPED"
         assert email_dup["status"] == "DUPLICATE_SCHEDULE_SKIPPED"
+        assert not (s1_out / "sc-runs" / dup_run_id).exists(), "skipped run must not write into sc-runs/"
+
+        # 12b: Duplicate schedule event REUSING the exact original runId ("nightly-20261203-0200")!
+        inp_dup_same = write_json(
+            work_dir / "mixed/input-dup-same-runid.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": scan1_run_id,
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "scheduledUtc": "2026-12-03T02:00:00Z",
+            },
+        )
+        run_dev_workflow(inp_dup_same, work_dir / "mixed/report-dup-same-runid.json")
+        same_skip_dirs = sorted((s1_out / "sc-skips" / scan1_run_id).iterdir())
+        assert len(same_skip_dirs) == 1 and same_skip_dirs[0].is_dir()
+        same_skip_dir = same_skip_dirs[0]
+        rep_dup_same = json.loads((same_skip_dir / "supply-chain-report.json").read_text())
+        email_dup_same = json.loads((same_skip_dir / "notification-email.json").read_text())
+        assert rep_dup_same["overallStatus"] == "DUPLICATE_SCHEDULE_SKIPPED"
+        assert email_dup_same["status"] == "DUPLICATE_SCHEDULE_SKIPPED"
+
+        _, llm_stats_dup = http_json(f"{broker.url}/v1/llm/stats")
+        _, notifs_dup = http_json(f"{broker.url}/v1/supply-chain/notifications")
         assert llm_stats_dup["totalFreshCalls"] == llm_stats1["totalFreshCalls"]
         assert notifs_dup["count"] == notifs1["count"] == 1
-        # Published top-level reports from Scan 1 MUST remain 100% byte-for-byte unchanged!
+        # BOTH published top-level reports AND archived sc-runs/<scan1_run_id>/ copies MUST stay byte-for-byte intact!
         for fname in published_report_files:
             assert (s1_out / fname).read_bytes() == published_before_dup[fname], (
                 f"duplicate skipped run overwrote published {fname}!"
+            )
+            assert (scan1_archive_dir / fname).read_bytes() == archived_before_dup[fname], (
+                f"same-runId duplicate skipped run overwrote archived sc-runs/{scan1_run_id}/{fname}!"
             )
         verify_supply_chain(s1_out, broker.registry_db)
         results["12_duplicate_scheduled_execution"] = {
             "passed": True,
             "elapsedMs": elapsed_dup,
             "overallStatus": rep_dup["overallStatus"],
-            "runScopedAuditPath": f"sc-runs/{dup_run_id}/supply-chain-report.json",
+            "distinctRunSkipAuditPath": str(dup_skip_dir.relative_to(s1_out) / "supply-chain-report.json"),
+            "sameRunIdSkipAuditPath": str(same_skip_dir.relative_to(s1_out) / "supply-chain-report.json"),
+            "directArchiveWriteBypassHttpStatus": st_arc_bypass,
             "publishedReportsPreservedByteForByte": True,
+            "archivedReportsPreservedByteForByteOnSameRunIdReplay": True,
             "extraLlmCalls": 0,
             "extraNotifications": 0,
         }
@@ -1523,6 +1567,141 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         )
         assert st_own_c == 200
 
+        # Step 7: Same-runId unexpired heartbeat preserves epoch, whereas reacquiring an EXPIRED lease
+        # with the EXACT SAME runId MUST issue a new epoch so the old worker holding the old epoch stays fenced!
+        st_s5a, body_s5a = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/acquire",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-15T02:00Z",
+                "runId": "nightly-same-runid-reacquire",
+                "scheduledUtc": "2026-12-15T02:00:00Z",
+                "leaseTtlMs": 800,
+            },
+        )
+        assert st_s5a == 200 and body_s5a["admitted"] is True
+        slot5_epoch_old = body_s5a["leaseEpoch"]
+
+        # Unexpired heartbeat with same runId preserves epoch and extends expiry
+        st_s5_hb, body_s5_hb = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/acquire",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-15T02:00Z",
+                "runId": "nightly-same-runid-reacquire",
+                "scheduledUtc": "2026-12-15T02:00:00Z",
+                "leaseTtlMs": 500,
+            },
+        )
+        assert st_s5_hb == 200 and body_s5_hb["admitted"] is True
+        assert body_s5_hb["heartbeatRenewed"] is True
+        assert body_s5_hb["leaseEpoch"] == slot5_epoch_old
+        assert body_s5_hb["reclaimedAbandonedSlot"] is False
+
+        # Wait past renewed TTL expiry, then reacquire with the EXACT SAME slot & runId -> MUST issue a new epoch!
+        wait_s5 = max(0.05, (body_s5_hb["leaseExpiresAtMs"] - int(time.time() * 1000)) / 1000.0 + 0.15)
+        time.sleep(wait_s5)
+        st_s5b, body_s5b = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/acquire",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-15T02:00Z",
+                "runId": "nightly-same-runid-reacquire",
+                "scheduledUtc": "2026-12-15T02:00:00Z",
+                "leaseTtlMs": 60_000,
+            },
+        )
+        assert st_s5b == 200 and body_s5b["admitted"] is True
+        assert body_s5b["reclaimedAbandonedSlot"] is True
+        assert body_s5b["reclaimedFromRunId"] == "nightly-same-runid-reacquire"
+        slot5_epoch_new = body_s5b["leaseEpoch"]
+        assert slot5_epoch_new > slot5_epoch_old, "expired same-runId reacquisition must not revive old epoch!"
+
+        _, findings_s5_before = http_json(f"{broker.url}/v1/supply-chain/findings")
+        _, notifs_s5_before = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        pub_s5_before = {fname: (s18_out / fname).read_bytes() for fname in s18_pub_files}
+
+        # Stale worker holding the old epoch on the SAME runId stays permanently fenced across all 4 mutations!
+        st_s5_old_u, body_s5_old_u = http_json(
+            f"{broker.url}/v1/supply-chain/findings/upsert",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-15T02:00Z",
+                "runId": "nightly-same-runid-reacquire",
+                "leaseEpoch": slot5_epoch_old,
+                "findingId": "FND-SCEN18-BASE",
+                "cveId": "CVE-2026-9818",
+                "packageName": "wasmtime",
+                "impactClass": "PRODUCTION_HOST_IMPACT",
+                "lifecycleState": "CONFIRMED",
+                "evidence": {"writer": "stale-same-runid-old-epoch"},
+            },
+        )
+        assert st_s5_old_u == 409 and "LEASE_FENCED_OUT" in body_s5_old_u.get("error", "")
+
+        st_s5_old_n, body_s5_old_n = http_json(
+            f"{broker.url}/v1/supply-chain/notify",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-15T02:00Z",
+                "runId": "nightly-same-runid-reacquire",
+                "leaseEpoch": slot5_epoch_old,
+                "findingId": "FND-SCEN18-BASE",
+                "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
+                "severity": "CRITICAL",
+                "remediationState": "stale_old_epoch_alert",
+                "notificationKind": "CRITICAL_ESCALATION",
+            },
+        )
+        assert st_s5_old_n == 409 and "LEASE_FENCED_OUT" in body_s5_old_n.get("error", "")
+
+        st_s5_old_p, body_s5_old_p = http_json(
+            f"{broker.url}/v1/supply-chain/reports/publish",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-15T02:00Z",
+                "runId": "nightly-same-runid-reacquire",
+                "leaseEpoch": slot5_epoch_old,
+                "relPath": "supply-chain-report.json",
+                "data": {"overallStatus": "STALE_SAME_RUNID_OLD_EPOCH"},
+            },
+        )
+        assert st_s5_old_p == 409 and "LEASE_FENCED_OUT" in body_s5_old_p.get("error", "")
+
+        st_s5_old_c, body_s5_old_c = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/complete",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-15T02:00Z",
+                "runId": "nightly-same-runid-reacquire",
+                "leaseEpoch": slot5_epoch_old,
+                "status": "COMPLETED",
+                "summary": {},
+            },
+        )
+        assert st_s5_old_c == 409 and "LEASE_FENCED_OUT" in body_s5_old_c.get("error", "")
+
+        _, findings_s5_after = http_json(f"{broker.url}/v1/supply-chain/findings")
+        _, notifs_s5_after = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        assert findings_s5_after == findings_s5_before
+        assert notifs_s5_after == notifs_s5_before
+        for fname in s18_pub_files:
+            assert (s18_out / fname).read_bytes() == pub_s5_before[fname]
+
+        # Complete slot 5 cleanly with the newly issued epoch
+        st_s5_new_c, _ = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/complete",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-15T02:00Z",
+                "runId": "nightly-same-runid-reacquire",
+                "leaseEpoch": slot5_epoch_new,
+                "status": "NO_NOTIFICATION_REQUIRED",
+                "summary": {"sameRunIdReacquiredNewEpoch": True},
+            },
+        )
+        assert st_s5_new_c == 200
+
         cert18 = verify_supply_chain(s18_out, broker.registry_db)
         results["18_abandoned_slot_fenced_reclaim"] = {
             "passed": True,
@@ -1546,6 +1725,14 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             "midRunStaleUpsertFencedHttpStatus": st_mid_u,
             "midRunStaleNotifyFencedHttpStatus": st_mid_n,
             "midRunStalePublishFencedHttpStatus": st_mid_p,
+            "sameRunIdHeartbeatPreservedEpoch": slot5_epoch_old,
+            "sameRunIdExpiredReacquireIssuedEpoch": slot5_epoch_new,
+            "sameRunIdOldEpochFencedStatuses": {
+                "upsert": st_s5_old_u,
+                "notify": st_s5_old_n,
+                "publishReport": st_s5_old_p,
+                "complete": st_s5_old_c,
+            },
             "registryAndPublishedReportsUnchangedOnStaleAttempts": True,
             "certPassed": cert18["passed"],
         }

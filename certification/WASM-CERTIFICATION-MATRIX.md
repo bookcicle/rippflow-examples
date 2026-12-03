@@ -1,6 +1,6 @@
 # RF-EXAMPLES-01 + RF-EXAMPLES-07 — WASM Runtime Certification Matrix
 
-- **Generated (UTC):** `2026-12-03T15:45:16Z`
+- **Generated (UTC):** `2026-12-03T16:19:08Z`
 - **All 7 Reference Applications Passed:** `True`
 - **Adversarial Security & Limit Probes Passed:** `True`
 - **Core Replay & C2C Isolation Suite Passed:** `True`
@@ -31,10 +31,10 @@
 
 | Reference Application | Status | Elapsed (ms) |
 |---|---|---:|
-| `software-engineering-agent` | `PASS` | 19126.21 |
-| `million-file-processing` | `PASS` | 12080.55 |
-| `insurance-claims` | `PASS` | 35587.2 |
-| `enterprise-etl` | `PASS` | 5287.07 |
-| `equipment-diagnostics` | `PASS` | 17353.38 |
-| `model-evaluation` | `PASS` | 32411.83 |
-| `software-supply-chain-security` | `PASS` | 49997.55 |
+| `software-engineering-agent` | `PASS` | 6164.19 |
+| `million-file-processing` | `PASS` | 10960.85 |
+| `insurance-claims` | `PASS` | 20896.48 |
+| `enterprise-etl` | `PASS` | 3070.18 |
+| `equipment-diagnostics` | `PASS` | 5997.8 |
+| `model-evaluation` | `PASS` | 21897.78 |
+| `software-supply-chain-security` | `PASS` | 27412.5 |

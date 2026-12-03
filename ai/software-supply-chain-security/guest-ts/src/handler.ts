@@ -195,6 +195,14 @@ function brokerGetJson(
   return invokeBroker('GET', url, [], new Uint8Array(0), idempotencyKey);
 }
 
+function safePathSegment(raw: string | undefined, fallback: string): string {
+  const cleaned = (raw ?? '').trim().replace(/[^A-Za-z0-9._-]/g, '_');
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    return fallback;
+  }
+  return cleaned;
+}
+
 function handleAggregateAndNotify(
   ctx: InvocationContext,
   payload: Record<string, unknown>,
@@ -210,13 +218,15 @@ function handleAggregateAndNotify(
     extractConfigString(payload, options, 'runId') ||
     readContextString('runId') ||
     ctx.metadata.executionId;
+  const runSeg = safePathSegment(runId, 'run');
+  const execSeg = safePathSegment(ctx.metadata.executionId, 'exec');
 
-  // HTTP Call 1: Read normalized plan artifact
-  const planRel = `sc-work/${runId}/normalized-plan.json`;
+  // HTTP Call 1: Read execution-scoped normalized plan artifact
+  const planRel = `sc-work/${runSeg}/${execSeg}/normalized-plan.json`;
   const planResp = brokerPostJson(
     `${brokerUrl}/v1/artifacts/read-text`,
     { scope: 'output', relPath: planRel },
-    `${runId}:agg:read-plan`,
+    `${runId}:${execSeg}:agg:read-plan`,
   );
   if (planResp.status !== 200) {
     makeHandlerError(
@@ -372,26 +382,26 @@ function handleAggregateAndNotify(
   );
 
   // HTTP Call 4 (or 3 if clean/skipped):
-  // - Skipped duplicate/overlapping runs ONLY write run-scoped audit artifacts under sc-runs/<runId>/
-  //   and NEVER touch published top-level reports.
+  // - Skipped duplicate/overlapping runs ONLY write delivery/attempt-scoped audit artifacts under
+  //   sc-skips/<runId>/<executionId>/ and NEVER touch archived sc-runs/<runId>/ or published reports.
   // - Active lease owners publish through the lease-fenced /v1/supply-chain/reports/publish endpoint,
   //   which atomically validates (scheduleSlotId, runId, leaseEpoch) + TTL expiry before updating
   //   both sc-runs/<runId>/supply-chain-report.json and published supply-chain-report.json.
-  const runScopedReportPath = `sc-runs/${runId}/supply-chain-report.json`;
+  const skipScopedReportPath = `sc-skips/${runSeg}/${execSeg}/supply-chain-report.json`;
   if (skippedDup) {
     const writeResp = brokerPostJson(
       `${brokerUrl}/v1/artifacts/write-json`,
       {
-        relPath: runScopedReportPath,
+        relPath: skipScopedReportPath,
         data: bundle.report,
       },
-      `${runId}:agg:write-report-skipped`,
+      `${runId}:${execSeg}:agg:write-report-skipped`,
     );
     if (writeResp.status !== 200) {
       makeHandlerError(
         'retryable',
         'REPORT_WRITE_FAILED',
-        `broker returned HTTP ${writeResp.status} writing ${runScopedReportPath}`,
+        `broker returned HTTP ${writeResp.status} writing ${skipScopedReportPath}`,
         50n,
       );
     }
@@ -433,7 +443,7 @@ function handleAggregateAndNotify(
 
   return {
     outcome: 'completed',
-    outputPointer: skippedDup ? runScopedReportPath : 'supply-chain-report.json',
+    outputPointer: skippedDup ? skipScopedReportPath : 'supply-chain-report.json',
     payloadJson: JSON.stringify({
       brokerUrl,
       runId,
@@ -441,6 +451,7 @@ function handleAggregateAndNotify(
       leaseEpoch,
       overallStatus: bundle.overallStatus,
       skippedDuplicateSchedule: skippedDup,
+      skipArtifactDir: skippedDup ? `sc-skips/${runSeg}/${execSeg}` : null,
       inspectRepoRel: execCfg.inspectRepoRel ?? null,
       inspectRepoMode: execCfg.inspectRepoMode ?? null,
       markdownReport: bundle.markdownReport,
@@ -468,6 +479,8 @@ function handlePublishReports(
     extractConfigString(payload, options, 'runId') ||
     readContextString('runId') ||
     ctx.metadata.executionId;
+  const runSeg = safePathSegment(runId, 'run');
+  const execSeg = safePathSegment(ctx.metadata.executionId, 'exec');
   const scheduleSlotId =
     extractConfigString(payload, options, 'scheduleSlotId') || '2026-12-03T02:00Z';
   const overallStatus =
@@ -500,11 +513,11 @@ function handlePublishReports(
     errCode: string,
   ): void => {
     if (skippedDup) {
-      const scopedPath = `sc-runs/${runId}/${relPath}`;
+      const scopedPath = `sc-skips/${runSeg}/${execSeg}/${relPath}`;
       const resp = brokerPostJson(
         `${brokerUrl}/v1/artifacts/write-json`,
         { relPath: scopedPath, data },
-        `${runId}:pub:skip:${idemSuffix}`,
+        `${runId}:${execSeg}:pub:skip:${idemSuffix}`,
       );
       if (resp.status !== 200) {
         makeHandlerError('retryable', errCode, `HTTP ${resp.status} writing ${scopedPath}`, 50n);
@@ -541,7 +554,7 @@ function handlePublishReports(
     }
   };
 
-  // HTTP Call 1: Write supply-chain-report.md (run-scoped only if skipped; lease-fenced publish if active)
+  // HTTP Call 1: Write supply-chain-report.md (delivery-scoped sc-skips/ if skipped; lease-fenced publish if active)
   persistArtifact('supply-chain-report.md', markdownReport, 'write-md', 'MD_WRITE_FAILED');
 
   // HTTP Call 2: Write notification-email.json
@@ -574,7 +587,9 @@ function handlePublishReports(
 
   return {
     outcome: 'completed',
-    outputPointer: skippedDup ? `sc-runs/${runId}/supply-chain-report.md` : 'supply-chain-report.md',
+    outputPointer: skippedDup
+      ? `sc-skips/${runSeg}/${execSeg}/supply-chain-report.md`
+      : 'supply-chain-report.md',
     payloadJson: JSON.stringify({
       brokerUrl,
       runId,
@@ -582,6 +597,7 @@ function handlePublishReports(
       leaseEpoch,
       overallStatus,
       skippedDuplicateSchedule: skippedDup,
+      skipArtifactDir: skippedDup ? `sc-skips/${runSeg}/${execSeg}` : null,
       inspectRepoRel: payload.inspectRepoRel ?? null,
       inspectRepoMode: payload.inspectRepoMode ?? null,
       notificationStatus: notificationEmailDoc.status ?? overallStatus,

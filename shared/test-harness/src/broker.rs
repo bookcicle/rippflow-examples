@@ -284,12 +284,12 @@ fn route_request(ctx: &BrokerContext, method: &str, path: &str, query: &str, bod
         }
         ("POST", "/v1/artifacts/write-json") => {
             let rel = json_body["relPath"].as_str().unwrap_or("output.json");
-            if SupplyChainRegistryAdapter::is_published_supply_chain_report_path(rel) {
+            if SupplyChainRegistryAdapter::is_protected_supply_chain_report_path(rel) {
                 return (
                     409,
                     json!({
                         "error": format!(
-                            "LEASE_FENCED_OUT: direct write to published supply-chain report '{rel}' is forbidden; use lease-fenced POST /v1/supply-chain/reports/publish or a run-scoped path under sc-runs/<runId>/"
+                            "LEASE_FENCED_OUT: direct write to published or archived supply-chain report '{rel}' is forbidden; use lease-fenced POST /v1/supply-chain/reports/publish or write skip records under sc-skips/<runId>/<executionId>/"
                         )
                     }),
                 );

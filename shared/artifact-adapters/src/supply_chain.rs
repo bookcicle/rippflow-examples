@@ -158,6 +158,27 @@ impl SupplyChainRegistryAdapter {
             .unwrap_or(false)
     }
 
+    /// Returns `true` for any supply-chain report path that must ONLY be mutated by an active,
+    /// unexpired lease holder via `/v1/supply-chain/reports/publish`: both top-level published
+    /// reports AND per-run archived copies under `sc-runs/`.
+    pub fn is_protected_supply_chain_report_path(rel_path: &str) -> bool {
+        if Self::is_published_supply_chain_report_path(rel_path) {
+            return true;
+        }
+        let mut first_normal: Option<&str> = None;
+        for comp in Path::new(rel_path).components() {
+            match comp {
+                Component::CurDir => {}
+                Component::Normal(seg) => {
+                    first_normal = seg.to_str();
+                    break;
+                }
+                _ => return false,
+            }
+        }
+        first_normal == Some("sc-runs")
+    }
+
     /// Non-overlapping nightly schedule lease with TTL expiry, fenced reclaim for abandoned
     /// `RUNNING` runs, duplicate schedule event deduplication, and missed-run detection.
     /// Uses the authoritative host clock (`SystemTime::now()`); HTTP callers cannot forge time.
@@ -277,18 +298,28 @@ impl SupplyChainRegistryAdapter {
                     "activeLeaseExpiresAtMs": prev_expires
                 }));
             }
-            if prev_status == "RUNNING" && prev_run == run_id {
-                // Same-run idempotent resume/heartbeat preserves its active lease_epoch
-                tx.execute(
+            if prev_status == "RUNNING" && prev_run == run_id && prev_expires > now_ms {
+                // Unexpired same-run idempotent resume/heartbeat preserves its active lease_epoch.
+                // Expired leases MUST NOT reuse prev_epoch — they fall through to fenced takeover below.
+                let updated = tx.execute(
                     "UPDATE sc_scan_runs
                      SET lease_expires_at_ms = ?1, updated_at = ?2
-                     WHERE schedule_slot_id = ?3 AND run_id = ?4 AND COALESCE(lease_epoch, 1) = ?5",
-                    params![expires_at_ms, scheduled_utc, slot_id, run_id, prev_epoch],
+                     WHERE schedule_slot_id = ?3
+                       AND status = 'RUNNING'
+                       AND run_id = ?4
+                       AND COALESCE(lease_epoch, 1) = ?5
+                       AND COALESCE(lease_expires_at_ms, 0) > ?6",
+                    params![expires_at_ms, scheduled_utc, slot_id, run_id, prev_epoch, now_ms],
                 )?;
+                ensure!(
+                    updated == 1,
+                    "LEASE_FENCED_OUT: heartbeat renewal fenced for schedule slot '{slot_id}'"
+                );
                 tx.commit()?;
                 return Ok(json!({
                     "admitted": true,
                     "resumedSlot": true,
+                    "heartbeatRenewed": true,
                     "reclaimedAbandonedSlot": !reclaimed_slots.is_empty(),
                     "reclaimedSlots": reclaimed_slots,
                     "scheduleSlotId": slot_id,
@@ -1081,6 +1112,10 @@ mod tests {
         assert!(SupplyChainRegistryAdapter::is_published_supply_chain_report_path("supply-chain-report.json"));
         assert!(SupplyChainRegistryAdapter::is_published_supply_chain_report_path("./notification-email.json"));
         assert!(!SupplyChainRegistryAdapter::is_published_supply_chain_report_path("sc-runs/r1/supply-chain-report.json"));
+        assert!(SupplyChainRegistryAdapter::is_protected_supply_chain_report_path("supply-chain-report.json"));
+        assert!(SupplyChainRegistryAdapter::is_protected_supply_chain_report_path("sc-runs/r1/supply-chain-report.json"));
+        assert!(SupplyChainRegistryAdapter::is_protected_supply_chain_report_path("./sc-runs/r1/notification-email.json"));
+        assert!(!SupplyChainRegistryAdapter::is_protected_supply_chain_report_path("sc-skips/r1/exec-1/supply-chain-report.json"));
 
         // 1. Nightly slot 1 starts at t = 1_000_000 with TTL = 60_000 ms (expires at 1_060_000)
         let s1 = reg
@@ -1587,12 +1622,161 @@ mod tests {
         assert_eq!(s3b["reclaimedAbandonedSlot"], true);
         assert_eq!(s3b["reclaimedFromRunId"], "run-slot3-crashed");
         assert!(s3b["leaseEpoch"].as_i64().unwrap() > s3a["leaseEpoch"].as_i64().unwrap());
+        let epoch3b = s3b["leaseEpoch"].as_i64().unwrap();
+        reg.complete_schedule_slot_at(
+            &json!({
+                "scheduleSlotId": "2026-12-05T02:00Z",
+                "runId": "run-slot3-replacement",
+                "leaseEpoch": epoch3b,
+                "status": "COMPLETED",
+                "summary": {}
+            }),
+            2_021_000,
+        )
+        .unwrap();
+
+        // 8. Same-runId unexpired heartbeat preserves epoch; expired same-runId reacquisition MUST issue
+        //    a brand-new epoch so an old stalled worker holding the prior epoch stays permanently fenced!
+        let s4a = reg
+            .acquire_schedule_slot_at(
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "scheduledUtc": "2026-12-06T02:00:00Z",
+                    "leaseTtlMs": 10_000
+                }),
+                3_000_000,
+            )
+            .unwrap();
+        assert_eq!(s4a["admitted"], true);
+        let epoch4a = s4a["leaseEpoch"].as_i64().unwrap();
+
+        // Unexpired heartbeat (t = 3_005_000 < 3_010_000) preserves epoch4a and extends expiry to 3_015_000
+        let s4_hb = reg
+            .acquire_schedule_slot_at(
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "scheduledUtc": "2026-12-06T02:00:00Z",
+                    "leaseTtlMs": 10_000
+                }),
+                3_005_000,
+            )
+            .unwrap();
+        assert_eq!(s4_hb["admitted"], true);
+        assert_eq!(s4_hb["heartbeatRenewed"], true);
+        assert_eq!(s4_hb["reclaimedAbandonedSlot"], false);
+        assert_eq!(s4_hb["leaseEpoch"].as_i64().unwrap(), epoch4a);
+        assert_eq!(s4_hb["leaseExpiresAtMs"].as_i64().unwrap(), 3_015_000);
+
+        // After expiry (t = 3_020_000 >= 3_015_000), reacquiring with the EXACT SAME runId MUST issue a new epoch!
+        let s4_reacq = reg
+            .acquire_schedule_slot_at(
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "scheduledUtc": "2026-12-06T02:00:00Z",
+                    "leaseTtlMs": 10_000
+                }),
+                3_020_000,
+            )
+            .unwrap();
+        assert_eq!(s4_reacq["admitted"], true);
+        assert_eq!(s4_reacq["reclaimedAbandonedSlot"], true);
+        assert_eq!(s4_reacq["reclaimedFromRunId"], "run-same-id");
+        let epoch4b = s4_reacq["leaseEpoch"].as_i64().unwrap();
+        assert!(epoch4b > epoch4a, "expired same-runId reacquire must advance epoch");
+
+        let findings_before_old_ep = reg.list_findings().unwrap();
+        let notifs_before_old_ep = reg.list_notifications().unwrap();
+        let report_before_old_ep =
+            fs::read(artifacts.output_root().join("supply-chain-report.json")).unwrap();
+
+        // Stale worker holding (slot4, run-same-id, epoch4a) stays fenced out across all 4 mutations!
+        for err in [
+            reg.upsert_finding_at(
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "leaseEpoch": epoch4a,
+                    "findingId": "FND-BASE-1",
+                    "cveId": "CVE-2026-9001",
+                    "packageName": "wasmtime",
+                    "impactClass": "NOT_AFFECTED",
+                    "lifecycleState": "NOT_AFFECTED",
+                    "evidence": {"writer": "stale-old-epoch"}
+                }),
+                3_021_000,
+            )
+            .unwrap_err(),
+            reg.deliver_notification_at(
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "leaseEpoch": epoch4a,
+                    "findingId": "FND-BASE-1",
+                    "affectedRelease": "release/wasm",
+                    "severity": "CRITICAL",
+                    "remediationState": "stale_old_epoch",
+                    "notificationKind": "CRITICAL_ESCALATION"
+                }),
+                3_021_000,
+            )
+            .unwrap_err(),
+            reg.publish_report_artifact_at(
+                &artifacts,
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "leaseEpoch": epoch4a,
+                    "relPath": "supply-chain-report.json",
+                    "data": {"writer": "stale-old-epoch"}
+                }),
+                3_021_000,
+            )
+            .unwrap_err(),
+            reg.complete_schedule_slot_at(
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "leaseEpoch": epoch4a,
+                    "status": "COMPLETED",
+                    "summary": {}
+                }),
+                3_021_000,
+            )
+            .unwrap_err(),
+        ] {
+            assert!(err.to_string().contains("LEASE_FENCED_OUT"), "{err}");
+        }
+        assert_eq!(reg.list_findings().unwrap(), findings_before_old_ep);
+        assert_eq!(reg.list_notifications().unwrap(), notifs_before_old_ep);
+        assert_eq!(
+            fs::read(artifacts.output_root().join("supply-chain-report.json")).unwrap(),
+            report_before_old_ep
+        );
+
+        // New epoch4b owner completes cleanly
+        reg.complete_schedule_slot_at(
+            &json!({
+                "scheduleSlotId": "2026-12-06T02:00Z",
+                "runId": "run-same-id",
+                "leaseEpoch": epoch4b,
+                "status": "COMPLETED",
+                "summary": {"reacquiredSameRunId": true}
+            }),
+            3_022_000,
+        )
+        .unwrap();
 
         // Verify persisted statuses
         let runs = reg.list_schedule_runs().unwrap();
         let slot1 = runs.iter().find(|r| r["scheduleSlotId"] == "2026-12-03T02:00Z").unwrap();
         let slot2 = runs.iter().find(|r| r["scheduleSlotId"] == "2026-12-04T02:00Z").unwrap();
+        let slot4 = runs.iter().find(|r| r["scheduleSlotId"] == "2026-12-06T02:00Z").unwrap();
         assert_eq!(slot1["status"], "ABANDONED_RECLAIMED");
         assert_eq!(slot2["status"], "COMPLETED");
+        assert_eq!(slot4["status"], "COMPLETED");
+        assert_eq!(slot4["leaseEpoch"], epoch4b);
     }
 }

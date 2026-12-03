@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "workOrder": "RF-EXAMPLES-01",
-  "generatedAtUtc": "2026-12-03T15:45:16Z",
+  "generatedAtUtc": "2026-12-03T16:19:08Z",
   "allApplicationsPassed": true,
   "adversarialSecurityProbes": {
     "unauthorizedImportRejected": true,
@@ -179,48 +179,48 @@
     "suite": "rippflow-core::wasm_round3_replay_and_c2c_isolation_suite",
     "passed": true,
     "exitCode": 0,
-    "summaryTail": "test cross_language_4x4_c2c_isolation_matrix ... ok\ntest resource_containment_and_noisy_neighbor_matrix ... ok\ntest p1_r3_a_replay_http_receipt_enforcement_zero_network_side_effects ... ok\ntest c2c_01_through_c2c_30_concurrent_isolation_and_host_boundary ... ok\ntest guest_lifecycle_and_memory_reuse_endurance ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.85s\n"
+    "summaryTail": "test cross_language_4x4_c2c_isolation_matrix ... ok\ntest resource_containment_and_noisy_neighbor_matrix ... ok\ntest p1_r3_a_replay_http_receipt_enforcement_zero_network_side_effects ... ok\ntest c2c_01_through_c2c_30_concurrent_isolation_and_host_boundary ... ok\ntest guest_lifecycle_and_memory_reuse_endurance ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.80s\n"
   },
   "applicationSuites": {
     "software-engineering-agent": {
       "passed": true,
-      "elapsedMs": 19126.21,
+      "elapsedMs": 6164.19,
       "parsed": null,
       "stderrTail": ""
     },
     "million-file-processing": {
       "passed": true,
-      "elapsedMs": 12080.55,
+      "elapsedMs": 10960.85,
       "parsed": null,
       "stderrTail": ""
     },
     "insurance-claims": {
       "passed": true,
-      "elapsedMs": 35587.2,
+      "elapsedMs": 20896.48,
       "parsed": null,
       "stderrTail": ""
     },
     "enterprise-etl": {
       "passed": true,
-      "elapsedMs": 5287.07,
+      "elapsedMs": 3070.18,
       "parsed": null,
       "stderrTail": ""
     },
     "equipment-diagnostics": {
       "passed": true,
-      "elapsedMs": 17353.38,
+      "elapsedMs": 5997.8,
       "parsed": null,
       "stderrTail": ""
     },
     "model-evaluation": {
       "passed": true,
-      "elapsedMs": 32411.83,
+      "elapsedMs": 21897.78,
       "parsed": null,
       "stderrTail": ""
     },
     "software-supply-chain-security": {
       "passed": true,
-      "elapsedMs": 49997.55,
+      "elapsedMs": 27412.5,
       "parsed": null,
       "stderrTail": ""
     }

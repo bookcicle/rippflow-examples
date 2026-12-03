@@ -67,6 +67,25 @@ impl Guest for SupplyChainRustHandler {
     }
 }
 
+fn safe_path_segment(raw: &str, fallback: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        fallback.to_string()
+    } else {
+        cleaned
+    }
+}
+
 /// Phase 1 (root): Non-overlapping schedule lock + read inventory/advisories snapshot +
 /// load historical findings + 100% deterministic normalization/deduplication/classification/sanitization.
 /// Strictly <= 4 external HTTP calls. ZERO LLM calls.
@@ -80,6 +99,8 @@ fn handle_collect_and_normalize(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(ctx.metadata.execution_id.as_str())
         .to_string();
+    let run_seg = safe_path_segment(&run_id, "run");
+    let exec_seg = safe_path_segment(&ctx.metadata.execution_id, "exec");
     let schedule_slot_id = extract_config_str(payload, options, "scheduleSlotId")
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("2026-12-03T02:00Z")
@@ -137,7 +158,7 @@ fn handle_collect_and_normalize(
             .map(ToString::to_string),
     };
 
-    let plan_rel_path = format!("sc-work/{run_id}/normalized-plan.json");
+    let plan_rel_path = format!("sc-work/{run_seg}/{exec_seg}/normalized-plan.json");
 
     // HTTP Call 1: Acquire non-overlapping nightly schedule slot (with authoritative broker TTL lease & fenced reclaim)
     let mut acq_body = json!({
@@ -420,6 +441,8 @@ fn handle_investigate_finding(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(ctx.metadata.execution_id.as_str())
         .to_string();
+    let run_seg = safe_path_segment(&run_id, "run");
+    let exec_seg = safe_path_segment(&ctx.metadata.execution_id, "exec");
     let shard = ctx
         .metadata
         .shard
@@ -429,7 +452,7 @@ fn handle_investigate_finding(
         .to_string();
 
     // HTTP Call 1: Read normalized plan artifact
-    let plan_rel_path = format!("sc-work/{run_id}/normalized-plan.json");
+    let plan_rel_path = format!("sc-work/{run_seg}/{exec_seg}/normalized-plan.json");
     let plan_resp = post_json(
         &format!("{broker_url}/v1/artifacts/read-text"),
         &json!({"scope": "output", "relPath": plan_rel_path}),
@@ -1276,10 +1299,14 @@ fn handle_close_schedule(
         slot_completed = true;
     }
 
+    let run_seg = safe_path_segment(&run_id, "run");
+    let exec_seg = safe_path_segment(&ctx.metadata.execution_id, "exec");
+    let skip_artifact_dir = skipped_dup.then(|| format!("sc-skips/{run_seg}/{exec_seg}"));
+
     Ok(HandlerOutcome {
         outcome: "completed".to_string(),
         output_pointer: Some(if skipped_dup {
-            format!("sc-runs/{run_id}/supply-chain-report.json")
+            format!("sc-skips/{run_seg}/{exec_seg}/supply-chain-report.json")
         } else {
             "supply-chain-report.json".to_string()
         }),
@@ -1289,6 +1316,7 @@ fn handle_close_schedule(
                 "scheduleSlotId": schedule_slot_id,
                 "overallStatus": overall_status,
                 "skippedDuplicateSchedule": skipped_dup,
+                "skipArtifactDir": skip_artifact_dir,
                 "scheduleSlotCompleted": slot_completed,
                 "repoInspectResult": repo_inspect_result,
                 "budgetSnapshot": budget_snap,
