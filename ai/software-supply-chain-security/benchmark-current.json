@@ -5,21 +5,21 @@
   "witAbiVersion": "rippflow:handler@1.0.0",
   "allScenariosPassed": true,
   "scenarioCount": 18,
-  "totalSuiteElapsedMs": 43059.28,
+  "totalSuiteElapsedMs": 50739.48,
   "preflight": {
-    "rustWasmBytes": 326287,
-    "rustWasmSha256": "1c06bbef21038e4ce6373906b93e4e6ed5c65742f03db829bd1c3a4555b9bd1d",
-    "rustCompileLatencyUs": 45599,
-    "tsWasmBytes": 11543350,
-    "tsWasmSha256": "86a1e190501b2d23ac11b1cd04a1735e972ea8d4f21643c61802a51fa5c7be0c",
-    "tsCompileLatencyUs": 757732,
+    "rustWasmBytes": 328311,
+    "rustWasmSha256": "0056d7c56fd0e51c364c64348fe5c4a64806c8a65954e239b8d9d14dd5d9081a",
+    "rustCompileLatencyUs": 41225,
+    "tsWasmBytes": 11543190,
+    "tsWasmSha256": "37e52efd3e67e5c7815965396089832fdb9724a706a3f4020a004e9560560276",
+    "tsCompileLatencyUs": 765227,
     "controlsPolicyDigest": "rfpol_v1_b4ccb13d14ff3a3066e483a7e9950322ef646363b3c64a4b0c169635ee32a7ac",
     "remediationControlsDigest": "rfpol_v1_b8efb8df7feed4c175c33380b843bec1da16c68b3e4d020b9cf8541498dc0812"
   },
   "scenarios": {
     "01_critical_wasmtime_host_vuln": {
       "passed": true,
-      "elapsedMs": 1573.1,
+      "elapsedMs": 3579.81,
       "findingId": "FND-64A69839B2CA",
       "overallStatus": "CRITICAL_ESCALATION",
       "certPassed": true
@@ -62,10 +62,10 @@
     },
     "12_duplicate_scheduled_execution": {
       "passed": true,
-      "elapsedMs": 1723.66,
+      "elapsedMs": 8416.42,
       "overallStatus": "DUPLICATE_SCHEDULE_SKIPPED",
-      "distinctRunSkipAuditPath": "sc-skips/nightly-20261203-0200-duplicate/6bbeac6b-f6df-4bdd-bcae-07428fddfe57/supply-chain-report.json",
-      "sameRunIdSkipAuditPath": "sc-skips/nightly-20261203-0200/54a00e4b-30e1-444d-ab7d-5e1f627f62cf/supply-chain-report.json",
+      "distinctRunSkipAuditPath": "sc-skips/nightly-20261203-0200-duplicate/bfc94b3f-c223-4de7-b51c-b8b8bc341e04/supply-chain-report.json",
+      "sameRunIdSkipAuditPath": "sc-skips/nightly-20261203-0200/9173bbca-aaee-466f-9d37-faa4cb18f559/supply-chain-report.json",
       "directArchiveWriteBypassHttpStatus": 409,
       "publishedReportsPreservedByteForByte": true,
       "archivedReportsPreservedByteForByteOnSameRunIdReplay": true,
@@ -80,7 +80,7 @@
     },
     "06_newly_published_patch_update": {
       "passed": true,
-      "elapsedMs": 3932.1,
+      "elapsedMs": 2344.5,
       "lifecycleState": "PATCH_AVAILABLE",
       "fixedVersion": "49.0.8",
       "newNotificationDelivered": true,
@@ -95,7 +95,7 @@
     },
     "05_clean_scan_and_suppression": {
       "passed": true,
-      "elapsedMs": 5630.67,
+      "elapsedMs": 1729.05,
       "overallStatus": "NO_NOTIFICATION_REQUIRED",
       "llmCalls": 0,
       "emailsDelivered": 0,
@@ -104,22 +104,22 @@
     },
     "07_conflicting_llm_findings": {
       "passed": true,
-      "elapsedMs": 2661.28,
+      "elapsedMs": 1573.98,
       "conflictsCount": 4,
       "overrideDeterministicVersionMatch": false,
       "certPassed": true
     },
     "09_llm_provider_outage_fallback": {
       "passed": true,
-      "elapsedMs": 1306.26,
+      "elapsedMs": 2012.04,
       "fallbackAnalystModel": "meridian-reasoner-v1",
       "reviewerModel": "meridian-pro-v2",
       "certPassed": true
     },
     "10_budget_exhaustion_and_timeout_retention": {
       "passed": true,
-      "elapsedMs": 1310.98,
-      "committedMicroUsd": 748,
+      "elapsedMs": 1856.43,
+      "committedMicroUsd": 792,
       "unknownOutcomeRetainedMicroUsd": 799,
       "maxAuthorizedMicroUsd": 2200,
       "deniedAdmissions": 3,
@@ -127,7 +127,7 @@
     },
     "11_restart_during_parallel_investigations": {
       "passed": true,
-      "recoveryElapsedMs": 914.76,
+      "recoveryElapsedMs": 898.89,
       "freshCallsBeforeCrash": 3,
       "freshCallsAfterRecovery": 8,
       "idempotencyCacheHits": 1,
@@ -135,7 +135,7 @@
     },
     "13_failed_security_feed_collection": {
       "passed": true,
-      "elapsedMs": 1933.47,
+      "elapsedMs": 2408.14,
       "overallStatus": "MONITORING_DEGRADED_ALERT",
       "failedCollectors": [
         "nvd_cve",
@@ -146,7 +146,7 @@
     },
     "14_failed_email_delivery_retry": {
       "passed": true,
-      "elapsedMs": 1428.07,
+      "elapsedMs": 1344.22,
       "injectedFaultsFired": 1,
       "notificationsDelivered": 1,
       "certPassed": true
@@ -161,7 +161,8 @@
     },
     "18_abandoned_slot_fenced_reclaim": {
       "passed": true,
-      "elapsedMs": 1308.66,
+      "elapsedMs": 1303.63,
+      "missingAcquireExecutionIdHttpStatus": 400,
       "activeOverlapRejected": "OVERLAPPING_SCAN_IN_PROGRESS",
       "expiredBeforeReclaimFencedStatuses": {
         "upsert": 409,
@@ -172,7 +173,7 @@
       "abandonedSlotStatus": "ABANDONED_RECLAIMED",
       "reclaimedNextSlotStatus": "NO_NOTIFICATION_REQUIRED",
       "reclaimedLeaseEpoch": 2,
-      "missingLeaseFieldsRejectedCount": 8,
+      "missingLeaseFieldsRejectedCount": 12,
       "staleUpsertFencedHttpStatus": 409,
       "staleNotifyFencedHttpStatus": 409,
       "stalePublishFencedHttpStatus": 409,
@@ -184,6 +185,14 @@
       "sameRunIdHeartbeatPreservedEpoch": 5,
       "sameRunIdExpiredReacquireIssuedEpoch": 6,
       "sameRunIdOldEpochFencedStatuses": {
+        "upsert": 409,
+        "notify": 409,
+        "publishReport": 409,
+        "complete": 409
+      },
+      "activeDuplicateSameRunIdSkippedStatus": "DUPLICATE_SCHEDULE_SKIPPED",
+      "activeDuplicateSameRunIdLlmCalls": 0,
+      "activeDuplicateSpoofFencedStatuses": {
         "upsert": 409,
         "notify": 409,
         "publishReport": 409,

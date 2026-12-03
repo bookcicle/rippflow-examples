@@ -1045,7 +1045,8 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
     write_snapshot(s18_ds, "advisories-clean.json")
     with BrokerHandle(s18_ds, s18_out, work_dir / "scen18/etl.db") as broker:
         # Step 1: Acquire slot 2026-12-11T02:00Z with a real 1.5s wall-clock TTL and simulate permanent crash
-        st_c1, body_c1 = http_json(
+        # Missing executionId on schedule/acquire MUST fail closed (HTTP 400)!
+        st_no_exec, body_no_exec = http_json(
             f"{broker.url}/v1/supply-chain/schedule/acquire",
             method="POST",
             payload={
@@ -1055,16 +1056,31 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "leaseTtlMs": 1_500,
             },
         )
+        assert st_no_exec == 400 and "executionId" in body_no_exec.get("error", "")
+
+        st_c1, body_c1 = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/acquire",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
+                "scheduledUtc": "2026-12-11T02:00:00Z",
+                "leaseTtlMs": 1_500,
+            },
+        )
         assert st_c1 == 200 and body_c1["admitted"] is True
+        assert body_c1["ownerExecutionId"] == "exec-scen18-abandoned-1"
         abandoned_epoch = body_c1["leaseEpoch"]
         abandoned_expires_ms = body_c1["leaseExpiresAtMs"]
 
-        # Step 1b: Missing runId or leaseEpoch MUST fail closed (HTTP 409 LEASE_FENCED_OUT) on all 4 lease-owned endpoints!
+        # Step 1b: Missing runId, executionId, or leaseEpoch MUST fail closed (HTTP 409 LEASE_FENCED_OUT) on all 4 lease-owned endpoints!
         missing_lease_checks = [
             (
                 "/v1/supply-chain/findings/upsert",
                 {
                     "scheduleSlotId": "2026-12-11T02:00Z",
+                    "executionId": "exec-scen18-abandoned-1",
                     "leaseEpoch": abandoned_epoch,
                     "findingId": "FND-MISSING-RUN",
                     "cveId": "CVE-2026-9901",
@@ -1079,6 +1095,21 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 {
                     "scheduleSlotId": "2026-12-11T02:00Z",
                     "runId": "nightly-crashed-abandoned",
+                    "leaseEpoch": abandoned_epoch,
+                    "findingId": "FND-MISSING-EXEC",
+                    "cveId": "CVE-2026-9901",
+                    "packageName": "wasmtime",
+                    "impactClass": "NOT_AFFECTED",
+                    "lifecycleState": "NOT_AFFECTED",
+                    "evidence": {},
+                },
+            ),
+            (
+                "/v1/supply-chain/findings/upsert",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "runId": "nightly-crashed-abandoned",
+                    "executionId": "exec-scen18-abandoned-1",
                     "findingId": "FND-MISSING-EPOCH",
                     "cveId": "CVE-2026-9901",
                     "packageName": "wasmtime",
@@ -1091,6 +1122,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "/v1/supply-chain/notify",
                 {
                     "scheduleSlotId": "2026-12-11T02:00Z",
+                    "executionId": "exec-scen18-abandoned-1",
                     "leaseEpoch": abandoned_epoch,
                     "findingId": "FND-MISSING-RUN",
                     "affectedRelease": "release/wasm",
@@ -1104,6 +1136,20 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 {
                     "scheduleSlotId": "2026-12-11T02:00Z",
                     "runId": "nightly-crashed-abandoned",
+                    "leaseEpoch": abandoned_epoch,
+                    "findingId": "FND-MISSING-EXEC",
+                    "affectedRelease": "release/wasm",
+                    "severity": "HIGH",
+                    "remediationState": "none",
+                    "notificationKind": "PRODUCTION_ALERT",
+                },
+            ),
+            (
+                "/v1/supply-chain/notify",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "runId": "nightly-crashed-abandoned",
+                    "executionId": "exec-scen18-abandoned-1",
                     "findingId": "FND-MISSING-EPOCH",
                     "affectedRelease": "release/wasm",
                     "severity": "HIGH",
@@ -1115,6 +1161,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "/v1/supply-chain/reports/publish",
                 {
                     "scheduleSlotId": "2026-12-11T02:00Z",
+                    "executionId": "exec-scen18-abandoned-1",
                     "leaseEpoch": abandoned_epoch,
                     "relPath": "supply-chain-report.json",
                     "data": {"missing": "runId"},
@@ -1125,6 +1172,17 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 {
                     "scheduleSlotId": "2026-12-11T02:00Z",
                     "runId": "nightly-crashed-abandoned",
+                    "leaseEpoch": abandoned_epoch,
+                    "relPath": "supply-chain-report.json",
+                    "data": {"missing": "executionId"},
+                },
+            ),
+            (
+                "/v1/supply-chain/reports/publish",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "runId": "nightly-crashed-abandoned",
+                    "executionId": "exec-scen18-abandoned-1",
                     "relPath": "supply-chain-report.json",
                     "data": {"missing": "leaseEpoch"},
                 },
@@ -1133,6 +1191,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "/v1/supply-chain/schedule/complete",
                 {
                     "scheduleSlotId": "2026-12-11T02:00Z",
+                    "executionId": "exec-scen18-abandoned-1",
                     "leaseEpoch": abandoned_epoch,
                     "status": "COMPLETED",
                     "summary": {},
@@ -1143,6 +1202,17 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 {
                     "scheduleSlotId": "2026-12-11T02:00Z",
                     "runId": "nightly-crashed-abandoned",
+                    "leaseEpoch": abandoned_epoch,
+                    "status": "COMPLETED",
+                    "summary": {},
+                },
+            ),
+            (
+                "/v1/supply-chain/schedule/complete",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "runId": "nightly-crashed-abandoned",
+                    "executionId": "exec-scen18-abandoned-1",
                     "status": "COMPLETED",
                     "summary": {},
                 },
@@ -1161,6 +1231,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
                 "leaseEpoch": abandoned_epoch,
                 "findingId": "FND-SCEN18-BASE",
                 "cveId": "CVE-2026-9818",
@@ -1182,6 +1253,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T03:00Z",
                 "runId": "nightly-early-overlap",
+                "executionId": "exec-scen18-early-overlap",
                 "scheduledUtc": "2026-12-11T03:00:00Z",
                 "leaseTtlMs": 30_000,
             },
@@ -1205,6 +1277,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
                 "leaseEpoch": abandoned_epoch,
                 "findingId": "FND-SCEN18-BASE",
                 "cveId": "CVE-2026-9818",
@@ -1222,6 +1295,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
                 "leaseEpoch": abandoned_epoch,
                 "findingId": "FND-SCEN18-BASE",
                 "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
@@ -1238,6 +1312,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
                 "leaseEpoch": abandoned_epoch,
                 "relPath": "supply-chain-report.json",
                 "data": {"overallStatus": "EXPIRED_PRE_RECLAIM"},
@@ -1252,6 +1327,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
                 "leaseEpoch": abandoned_epoch,
                 "status": "COMPLETED",
                 "summary": {},
@@ -1282,6 +1358,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         assert rep18["overallStatus"] == "NO_NOTIFICATION_REQUIRED"
         assert rep18["scheduleLease"]["reclaimedAbandonedSlot"] is True
         assert rep18["scheduleLease"]["leaseEpoch"] > abandoned_epoch
+        assert rep18["scheduleLease"]["ownerExecutionId"]
 
         # Verify Slot 2 wrote both run-scoped copies under sc-runs/<runId>/ and published top-level reports
         s18_pub_files = (
@@ -1318,6 +1395,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
                 "leaseEpoch": abandoned_epoch,
                 "findingId": "FND-SCEN18-BASE",
                 "cveId": "CVE-2026-9818",
@@ -1338,6 +1416,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
                 "leaseEpoch": abandoned_epoch,
                 "findingId": "FND-STALE-POISON",
                 "cveId": "CVE-2026-9999",
@@ -1355,6 +1434,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
                 "leaseEpoch": abandoned_epoch,
                 "findingId": "FND-SCEN18-BASE",
                 "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
@@ -1373,6 +1453,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
                 "leaseEpoch": abandoned_epoch,
                 "relPath": "supply-chain-report.json",
                 "data": {"runId": "nightly-crashed-abandoned", "overallStatus": "STALE_OVERWRITE"},
@@ -1396,6 +1477,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
+                "executionId": "exec-scen18-abandoned-1",
                 "leaseEpoch": abandoned_epoch,
                 "status": "COMPLETED",
                 "summary": {},
@@ -1422,6 +1504,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-13T02:00Z",
                 "runId": "nightly-slot3-stalled",
+                "executionId": "exec-scen18-slot3",
                 "scheduledUtc": "2026-12-13T02:00:00Z",
                 "leaseTtlMs": 300,
             },
@@ -1437,6 +1520,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-14T02:00Z",
                 "runId": "nightly-slot4-active-owner",
+                "executionId": "exec-scen18-slot4",
                 "scheduledUtc": "2026-12-14T02:00:00Z",
                 "leaseTtlMs": 60_000,
             },
@@ -1455,6 +1539,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-13T02:00Z",
                 "runId": "nightly-slot3-stalled",
+                "executionId": "exec-scen18-slot3",
                 "leaseEpoch": slot3_epoch,
                 "findingId": "FND-SCEN18-BASE",
                 "cveId": "CVE-2026-9818",
@@ -1472,6 +1557,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-13T02:00Z",
                 "runId": "nightly-slot3-stalled",
+                "executionId": "exec-scen18-slot3",
                 "leaseEpoch": slot3_epoch,
                 "findingId": "FND-SCEN18-BASE",
                 "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
@@ -1488,6 +1574,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-13T02:00Z",
                 "runId": "nightly-slot3-stalled",
+                "executionId": "exec-scen18-slot3",
                 "leaseEpoch": slot3_epoch,
                 "relPath": "supply-chain-report.json",
                 "data": {"overallStatus": "STALLED_SLOT3_OVERWRITE"},
@@ -1502,6 +1589,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-14T02:00Z",
                 "runId": "nightly-slot4-active-owner",
+                "executionId": "exec-scen18-slot4",
                 "leaseEpoch": slot3_epoch,
                 "findingId": "FND-SCEN18-BASE",
                 "cveId": "CVE-2026-9818",
@@ -1522,13 +1610,14 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 f"stalled worker mutated published {fname} during active reclaim!"
             )
 
-        # Active slot 4 owner succeeds cleanly with its authoritative (slot, runId, leaseEpoch)
+        # Active slot 4 owner succeeds cleanly with its authoritative (slot, runId, executionId, leaseEpoch)
         st_own_u, _ = http_json(
             f"{broker.url}/v1/supply-chain/findings/upsert",
             method="POST",
             payload={
                 "scheduleSlotId": "2026-12-14T02:00Z",
                 "runId": "nightly-slot4-active-owner",
+                "executionId": "exec-scen18-slot4",
                 "leaseEpoch": slot4_epoch,
                 "findingId": "FND-SCEN18-BASE",
                 "cveId": "CVE-2026-9818",
@@ -1548,6 +1637,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-14T02:00Z",
                 "runId": "nightly-slot4-active-owner",
+                "executionId": "exec-scen18-slot4",
                 "leaseEpoch": slot4_epoch,
                 "relPath": "weekly-trend-summary.json",
                 "data": {"runId": "nightly-slot4-active-owner", "scheduleSlotId": "2026-12-14T02:00Z"},
@@ -1560,6 +1650,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-14T02:00Z",
                 "runId": "nightly-slot4-active-owner",
+                "executionId": "exec-scen18-slot4",
                 "leaseEpoch": slot4_epoch,
                 "status": "NO_NOTIFICATION_REQUIRED",
                 "summary": {"activeOwnerVerified": True},
@@ -1567,7 +1658,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         )
         assert st_own_c == 200
 
-        # Step 7: Same-runId unexpired heartbeat preserves epoch, whereas reacquiring an EXPIRED lease
+        # Step 7: Owning execution unexpired heartbeat preserves epoch, whereas reacquiring an EXPIRED lease
         # with the EXACT SAME runId MUST issue a new epoch so the old worker holding the old epoch stays fenced!
         st_s5a, body_s5a = http_json(
             f"{broker.url}/v1/supply-chain/schedule/acquire",
@@ -1575,6 +1666,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-15T02:00Z",
                 "runId": "nightly-same-runid-reacquire",
+                "executionId": "exec-scen18-slot5-owner",
                 "scheduledUtc": "2026-12-15T02:00:00Z",
                 "leaseTtlMs": 800,
             },
@@ -1582,13 +1674,14 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         assert st_s5a == 200 and body_s5a["admitted"] is True
         slot5_epoch_old = body_s5a["leaseEpoch"]
 
-        # Unexpired heartbeat with same runId preserves epoch and extends expiry
+        # Unexpired heartbeat with same runId AND same owning executionId preserves epoch and extends expiry
         st_s5_hb, body_s5_hb = http_json(
             f"{broker.url}/v1/supply-chain/schedule/acquire",
             method="POST",
             payload={
                 "scheduleSlotId": "2026-12-15T02:00Z",
                 "runId": "nightly-same-runid-reacquire",
+                "executionId": "exec-scen18-slot5-owner",
                 "scheduledUtc": "2026-12-15T02:00:00Z",
                 "leaseTtlMs": 500,
             },
@@ -1598,7 +1691,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         assert body_s5_hb["leaseEpoch"] == slot5_epoch_old
         assert body_s5_hb["reclaimedAbandonedSlot"] is False
 
-        # Wait past renewed TTL expiry, then reacquire with the EXACT SAME slot & runId -> MUST issue a new epoch!
+        # Wait past renewed TTL expiry, then reacquire with the EXACT SAME slot, runId & executionId -> MUST issue a new epoch!
         wait_s5 = max(0.05, (body_s5_hb["leaseExpiresAtMs"] - int(time.time() * 1000)) / 1000.0 + 0.15)
         time.sleep(wait_s5)
         st_s5b, body_s5b = http_json(
@@ -1607,6 +1700,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-15T02:00Z",
                 "runId": "nightly-same-runid-reacquire",
+                "executionId": "exec-scen18-slot5-owner",
                 "scheduledUtc": "2026-12-15T02:00:00Z",
                 "leaseTtlMs": 60_000,
             },
@@ -1628,6 +1722,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-15T02:00Z",
                 "runId": "nightly-same-runid-reacquire",
+                "executionId": "exec-scen18-slot5-owner",
                 "leaseEpoch": slot5_epoch_old,
                 "findingId": "FND-SCEN18-BASE",
                 "cveId": "CVE-2026-9818",
@@ -1645,6 +1740,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-15T02:00Z",
                 "runId": "nightly-same-runid-reacquire",
+                "executionId": "exec-scen18-slot5-owner",
                 "leaseEpoch": slot5_epoch_old,
                 "findingId": "FND-SCEN18-BASE",
                 "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
@@ -1661,6 +1757,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-15T02:00Z",
                 "runId": "nightly-same-runid-reacquire",
+                "executionId": "exec-scen18-slot5-owner",
                 "leaseEpoch": slot5_epoch_old,
                 "relPath": "supply-chain-report.json",
                 "data": {"overallStatus": "STALE_SAME_RUNID_OLD_EPOCH"},
@@ -1674,6 +1771,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-15T02:00Z",
                 "runId": "nightly-same-runid-reacquire",
+                "executionId": "exec-scen18-slot5-owner",
                 "leaseEpoch": slot5_epoch_old,
                 "status": "COMPLETED",
                 "summary": {},
@@ -1695,6 +1793,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             payload={
                 "scheduleSlotId": "2026-12-15T02:00Z",
                 "runId": "nightly-same-runid-reacquire",
+                "executionId": "exec-scen18-slot5-owner",
                 "leaseEpoch": slot5_epoch_new,
                 "status": "NO_NOTIFICATION_REQUIRED",
                 "summary": {"sameRunIdReacquiredNewEpoch": True},
@@ -1702,10 +1801,244 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         )
         assert st_s5_new_c == 200
 
+        # Step 8: Active-scan duplicate execution isolation — start a REAL second full WASM workflow execution
+        # with the EXACT SAME scheduleSlotId & runId while Execution 1 still holds the active unexpired lease!
+        s18_active_ds = work_dir / "scen18_active/dataset"
+        s18_active_out = work_dir / "scen18_active/output"
+        write_snapshot(s18_active_ds, "advisories-mixed.json")
+        active_slot = "2026-12-16T02:00Z"
+        active_run_id = "nightly-active-dup-test"
+        active_owner_exec = "exec-active-owner-1"
+        with BrokerHandle(s18_active_ds, s18_active_out, work_dir / "scen18_active/etl.db") as active_broker:
+            st_a1, body_a1 = http_json(
+                f"{active_broker.url}/v1/supply-chain/schedule/acquire",
+                method="POST",
+                payload={
+                    "scheduleSlotId": active_slot,
+                    "runId": active_run_id,
+                    "executionId": active_owner_exec,
+                    "scheduledUtc": "2026-12-16T02:00:00Z",
+                    "leaseTtlMs": 60_000,
+                },
+            )
+            assert st_a1 == 200 and body_a1["admitted"] is True
+            assert body_a1["ownerExecutionId"] == active_owner_exec
+            active_epoch = body_a1["leaseEpoch"]
+
+            # Execution 1 persists a baseline finding, notification, and published + archived reports while active
+            st_au, _ = http_json(
+                f"{active_broker.url}/v1/supply-chain/findings/upsert",
+                method="POST",
+                payload={
+                    "scheduleSlotId": active_slot,
+                    "runId": active_run_id,
+                    "executionId": active_owner_exec,
+                    "leaseEpoch": active_epoch,
+                    "findingId": "FND-ACTIVE-OWNER",
+                    "cveId": "CVE-2026-9001",
+                    "packageName": "wasmtime",
+                    "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
+                    "severity": "CRITICAL",
+                    "impactClass": "PRODUCTION_HOST_IMPACT",
+                    "lifecycleState": "CONFIRMED",
+                    "remediationState": "none",
+                    "evidence": {"writer": active_owner_exec},
+                },
+            )
+            assert st_au == 200
+            st_an, _ = http_json(
+                f"{active_broker.url}/v1/supply-chain/notify",
+                method="POST",
+                payload={
+                    "scheduleSlotId": active_slot,
+                    "runId": active_run_id,
+                    "executionId": active_owner_exec,
+                    "leaseEpoch": active_epoch,
+                    "findingId": "FND-ACTIVE-OWNER",
+                    "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
+                    "severity": "CRITICAL",
+                    "remediationState": "none",
+                    "notificationKind": "CRITICAL_ESCALATION",
+                    "subject": "Active owner alert",
+                    "body": {"owner": active_owner_exec},
+                },
+            )
+            assert st_an == 200
+            active_pub_payloads = {
+                "supply-chain-report.json": {
+                    "runId": active_run_id,
+                    "scheduleSlotId": active_slot,
+                    "overallStatus": "CRITICAL_ESCALATION",
+                    "ownerExecutionId": active_owner_exec,
+                },
+                "supply-chain-report.md": "# Active Owner Report\n",
+                "notification-email.json": {
+                    "runId": active_run_id,
+                    "status": "DELIVERED",
+                    "ownerExecutionId": active_owner_exec,
+                },
+                "weekly-trend-summary.json": {
+                    "runId": active_run_id,
+                    "scheduleSlotId": active_slot,
+                },
+            }
+            for fname, doc in active_pub_payloads.items():
+                st_ap, _ = http_json(
+                    f"{active_broker.url}/v1/supply-chain/reports/publish",
+                    method="POST",
+                    payload={
+                        "scheduleSlotId": active_slot,
+                        "runId": active_run_id,
+                        "executionId": active_owner_exec,
+                        "leaseEpoch": active_epoch,
+                        "relPath": fname,
+                        "data": doc,
+                    },
+                )
+                assert st_ap == 200
+
+            # Snapshot ALL state while Execution 1 still holds the unexpired lease
+            _, active_findings_before = http_json(f"{active_broker.url}/v1/supply-chain/findings")
+            _, active_notifs_before = http_json(f"{active_broker.url}/v1/supply-chain/notifications")
+            _, active_runs_before = http_json(f"{active_broker.url}/v1/supply-chain/schedule/runs")
+            _, active_llm_before = http_json(f"{active_broker.url}/v1/llm/stats")
+            active_pub_before = {fname: (s18_active_out / fname).read_bytes() for fname in active_pub_payloads}
+            active_arc_before = {
+                fname: (s18_active_out / "sc-runs" / active_run_id / fname).read_bytes()
+                for fname in active_pub_payloads
+            }
+
+            # Start a REAL second WASM execution with the EXACT SAME scheduleSlotId & runId while Execution 1 is RUNNING!
+            inp_active_dup = write_json(
+                work_dir / "scen18_active/input-active-dup.json",
+                {
+                    "brokerUrl": active_broker.url,
+                    "runId": active_run_id,
+                    "scheduleSlotId": active_slot,
+                    "scheduledUtc": "2026-12-16T02:00:00Z",
+                    "leaseTtlMs": 60_000,
+                },
+            )
+            run_dev_workflow(
+                inp_active_dup,
+                work_dir / "scen18_active/dev-report-dup.json",
+                shards=["slot-0", "slot-1"],
+            )
+
+            # Verify the second WASM execution was skipped as DUPLICATE_SCHEDULE_SKIPPED (0 LLM calls, isolated under sc-skips/)
+            active_skip_dirs = sorted((s18_active_out / "sc-skips" / active_run_id).iterdir())
+            assert len(active_skip_dirs) == 1 and active_skip_dirs[0].is_dir()
+            active_dup_exec_dir = active_skip_dirs[0]
+            rep_active_dup = json.loads((active_dup_exec_dir / "supply-chain-report.json").read_text())
+            email_active_dup = json.loads((active_dup_exec_dir / "notification-email.json").read_text())
+            assert rep_active_dup["overallStatus"] == "DUPLICATE_SCHEDULE_SKIPPED"
+            assert email_active_dup["status"] == "DUPLICATE_SCHEDULE_SKIPPED"
+            assert email_active_dup["delivered"] is False
+
+            # Also verify spoofed direct mutations from a non-owning executionId carrying Execution 1's exact active leaseEpoch fail closed!
+            st_spoof_u, body_spoof_u = http_json(
+                f"{active_broker.url}/v1/supply-chain/findings/upsert",
+                method="POST",
+                payload={
+                    "scheduleSlotId": active_slot,
+                    "runId": active_run_id,
+                    "executionId": "exec-active-dup-spoof",
+                    "leaseEpoch": active_epoch,
+                    "findingId": "FND-ACTIVE-OWNER",
+                    "cveId": "CVE-2026-9001",
+                    "packageName": "wasmtime",
+                    "impactClass": "NOT_AFFECTED",
+                    "lifecycleState": "NOT_AFFECTED",
+                    "evidence": {"writer": "spoof"},
+                },
+            )
+            assert st_spoof_u == 409 and "unauthorized execution" in body_spoof_u.get("error", "")
+
+            st_spoof_n, body_spoof_n = http_json(
+                f"{active_broker.url}/v1/supply-chain/notify",
+                method="POST",
+                payload={
+                    "scheduleSlotId": active_slot,
+                    "runId": active_run_id,
+                    "executionId": "exec-active-dup-spoof",
+                    "leaseEpoch": active_epoch,
+                    "findingId": "FND-ACTIVE-OWNER",
+                    "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
+                    "severity": "CRITICAL",
+                    "remediationState": "spoof_alert",
+                    "notificationKind": "CRITICAL_ESCALATION",
+                },
+            )
+            assert st_spoof_n == 409 and "unauthorized execution" in body_spoof_n.get("error", "")
+
+            st_spoof_p, body_spoof_p = http_json(
+                f"{active_broker.url}/v1/supply-chain/reports/publish",
+                method="POST",
+                payload={
+                    "scheduleSlotId": active_slot,
+                    "runId": active_run_id,
+                    "executionId": "exec-active-dup-spoof",
+                    "leaseEpoch": active_epoch,
+                    "relPath": "supply-chain-report.json",
+                    "data": {"overallStatus": "SPOOF_OVERWRITE"},
+                },
+            )
+            assert st_spoof_p == 409 and "unauthorized execution" in body_spoof_p.get("error", "")
+
+            st_spoof_c, body_spoof_c = http_json(
+                f"{active_broker.url}/v1/supply-chain/schedule/complete",
+                method="POST",
+                payload={
+                    "scheduleSlotId": active_slot,
+                    "runId": active_run_id,
+                    "executionId": "exec-active-dup-spoof",
+                    "leaseEpoch": active_epoch,
+                    "status": "COMPLETED",
+                    "summary": {},
+                },
+            )
+            assert st_spoof_c == 409 and "unauthorized execution" in body_spoof_c.get("error", "")
+
+            # Confirm Execution 1's active lease, findings, notifications, LLM stats, archived copies, and published reports are 100% intact!
+            _, active_findings_after = http_json(f"{active_broker.url}/v1/supply-chain/findings")
+            _, active_notifs_after = http_json(f"{active_broker.url}/v1/supply-chain/notifications")
+            _, active_runs_after = http_json(f"{active_broker.url}/v1/supply-chain/schedule/runs")
+            _, active_llm_after = http_json(f"{active_broker.url}/v1/llm/stats")
+            assert active_findings_after == active_findings_before
+            assert active_notifs_after == active_notifs_before
+            assert active_runs_after == active_runs_before
+            assert active_runs_after["runs"][0]["status"] == "RUNNING"
+            assert active_runs_after["runs"][0]["ownerExecutionId"] == active_owner_exec
+            assert active_runs_after["runs"][0]["leaseEpoch"] == active_epoch
+            assert active_llm_after["totalFreshCalls"] == active_llm_before["totalFreshCalls"] == 0
+            for fname in active_pub_payloads:
+                assert (s18_active_out / fname).read_bytes() == active_pub_before[fname], (
+                    f"active-scan duplicate altered published {fname}!"
+                )
+                assert (s18_active_out / "sc-runs" / active_run_id / fname).read_bytes() == active_arc_before[fname], (
+                    f"active-scan duplicate altered archived {fname}!"
+                )
+
+            # Complete Execution 1 cleanly
+            st_a1_done, _ = http_json(
+                f"{active_broker.url}/v1/supply-chain/schedule/complete",
+                method="POST",
+                payload={
+                    "scheduleSlotId": active_slot,
+                    "runId": active_run_id,
+                    "executionId": active_owner_exec,
+                    "leaseEpoch": active_epoch,
+                    "status": "COMPLETED",
+                    "summary": {"activeDuplicateIsolated": True},
+                },
+            )
+            assert st_a1_done == 200
+
         cert18 = verify_supply_chain(s18_out, broker.registry_db)
         results["18_abandoned_slot_fenced_reclaim"] = {
             "passed": True,
             "elapsedMs": elapsed18,
+            "missingAcquireExecutionIdHttpStatus": st_no_exec,
             "activeOverlapRejected": body_ov["reason"],
             "expiredBeforeReclaimFencedStatuses": {
                 "upsert": st_exp_u,
@@ -1732,6 +2065,14 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "notify": st_s5_old_n,
                 "publishReport": st_s5_old_p,
                 "complete": st_s5_old_c,
+            },
+            "activeDuplicateSameRunIdSkippedStatus": rep_active_dup["overallStatus"],
+            "activeDuplicateSameRunIdLlmCalls": active_llm_after["totalFreshCalls"],
+            "activeDuplicateSpoofFencedStatuses": {
+                "upsert": st_spoof_u,
+                "notify": st_spoof_n,
+                "publishReport": st_spoof_p,
+                "complete": st_spoof_c,
             },
             "registryAndPublishedReportsUnchangedOnStaleAttempts": True,
             "certPassed": cert18["passed"],

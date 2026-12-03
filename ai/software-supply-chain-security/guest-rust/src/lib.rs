@@ -160,10 +160,11 @@ fn handle_collect_and_normalize(
 
     let plan_rel_path = format!("sc-work/{run_seg}/{exec_seg}/normalized-plan.json");
 
-    // HTTP Call 1: Acquire non-overlapping nightly schedule slot (with authoritative broker TTL lease & fenced reclaim)
+    // HTTP Call 1: Acquire non-overlapping nightly schedule slot (with authoritative broker TTL lease, executionId ownership & fenced reclaim)
     let mut acq_body = json!({
         "scheduleSlotId": schedule_slot_id,
         "runId": run_id,
+        "executionId": ctx.metadata.execution_id,
         "scheduledUtc": scheduled_utc,
         "missedPreviousSlots": missed_previous_slots,
     });
@@ -173,7 +174,7 @@ fn handle_collect_and_normalize(
     let acq_resp = post_json(
         &format!("{broker_url}/v1/supply-chain/schedule/acquire"),
         &acq_body,
-        Some(&format!("{run_id}:schedule:acquire")),
+        Some(&format!("{run_id}:{exec_seg}:schedule:acquire")),
     )?;
     if acq_resp.status != 200 {
         return Err(retryable_err(
@@ -343,6 +344,7 @@ fn handle_collect_and_normalize(
         &cfg,
     );
     plan["scheduleLease"] = json!({
+        "ownerExecutionId": ctx.metadata.execution_id,
         "leaseEpoch": lease_epoch,
         "leaseExpiresAtMs": lease_expires_at_ms,
         "reclaimedAbandonedSlot": reclaimed_abandoned,
@@ -587,6 +589,7 @@ fn handle_investigate_finding(
                 &json!({
                     "scheduleSlotId": schedule_slot_id,
                     "runId": run_id,
+                    "executionId": ctx.metadata.execution_id,
                     "leaseEpoch": lease_epoch,
                     "findingId": finding_id,
                     "cveId": cve_id,
@@ -618,7 +621,7 @@ fn handle_investigate_finding(
                         }
                     }
                 }),
-                Some(&format!("{run_id}:{finding_id}:det-upsert")),
+                Some(&format!("{run_id}:{exec_seg}:{finding_id}:det-upsert")),
             )?;
             if upsert_resp.status == 409 {
                 return Err(permanent_err(
@@ -782,6 +785,7 @@ fn handle_investigate_finding(
                 &json!({
                     "scheduleSlotId": schedule_slot_id,
                     "runId": run_id,
+                    "executionId": ctx.metadata.execution_id,
                     "leaseEpoch": lease_epoch,
                     "findingId": finding_id,
                     "cveId": cve_id,
@@ -812,7 +816,7 @@ fn handle_investigate_finding(
                         }
                     }
                 }),
-                Some(&format!("{run_id}:{finding_id}:budget-upsert")),
+                Some(&format!("{run_id}:{exec_seg}:{finding_id}:budget-upsert")),
             )?;
             if upsert_resp.status == 409 {
                 return Err(permanent_err(
@@ -863,6 +867,7 @@ fn handle_investigate_finding(
                 &json!({
                     "scheduleSlotId": schedule_slot_id,
                     "runId": run_id,
+                    "executionId": ctx.metadata.execution_id,
                     "leaseEpoch": lease_epoch,
                     "findingId": finding_id,
                     "cveId": cve_id,
@@ -891,7 +896,7 @@ fn handle_investigate_finding(
                         }
                     }
                 }),
-                Some(&format!("{run_id}:{finding_id}:timeout-upsert")),
+                Some(&format!("{run_id}:{exec_seg}:{finding_id}:timeout-upsert")),
             )?;
             if upsert_resp.status == 409 {
                 return Err(permanent_err(
@@ -1080,6 +1085,7 @@ fn handle_investigate_finding(
         &json!({
             "scheduleSlotId": schedule_slot_id,
             "runId": run_id,
+            "executionId": ctx.metadata.execution_id,
             "leaseEpoch": lease_epoch,
             "findingId": finding_id,
             "cveId": cve_id,
@@ -1129,7 +1135,7 @@ fn handle_investigate_finding(
                 "review": safe_review,
             }
         }),
-        Some(&format!("{run_id}:{finding_id}:upsert")),
+        Some(&format!("{run_id}:{exec_seg}:{finding_id}:upsert")),
     )?;
     if upsert_resp.status == 409 {
         return Err(permanent_err(
@@ -1248,6 +1254,9 @@ fn handle_close_schedule(
         }
     }
 
+    let run_seg = safe_path_segment(&run_id, "run");
+    let exec_seg = safe_path_segment(&ctx.metadata.execution_id, "exec");
+
     // HTTP Call 3: Close schedule slot unless this was a duplicate-schedule skip
     let mut slot_completed = false;
     if !skipped_dup {
@@ -1265,10 +1274,12 @@ fn handle_close_schedule(
         let comp_body = json!({
             "scheduleSlotId": schedule_slot_id,
             "runId": run_id,
+            "executionId": ctx.metadata.execution_id,
             "leaseEpoch": ep,
             "status": slot_status,
             "summary": {
                 "runId": run_id,
+                "ownerExecutionId": ctx.metadata.execution_id,
                 "overallStatus": overall_status,
                 "committedMicroUsd": budget_snap["committedMicroUsd"],
                 "unknownOutcomeRetainedMicroUsd": budget_snap["unknownOutcomeRetainedMicroUsd"],
@@ -1278,7 +1289,7 @@ fn handle_close_schedule(
         let comp_resp = post_json(
             &format!("{broker_url}/v1/supply-chain/schedule/complete"),
             &comp_body,
-            Some(&format!("{run_id}:schedule:complete")),
+            Some(&format!("{run_id}:{exec_seg}:schedule:complete")),
         )?;
         if comp_resp.status == 409 {
             return Err(permanent_err(
@@ -1299,8 +1310,6 @@ fn handle_close_schedule(
         slot_completed = true;
     }
 
-    let run_seg = safe_path_segment(&run_id, "run");
-    let exec_seg = safe_path_segment(&ctx.metadata.execution_id, "exec");
     let skip_artifact_dir = skipped_dup.then(|| format!("sc-skips/{run_seg}/{exec_seg}"));
 
     Ok(HandlerOutcome {

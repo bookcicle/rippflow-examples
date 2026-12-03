@@ -78,6 +78,7 @@ impl SupplyChainRegistryAdapter {
              CREATE TABLE IF NOT EXISTS sc_scan_runs (
                 schedule_slot_id TEXT PRIMARY KEY,
                 run_id TEXT NOT NULL,
+                owner_execution_id TEXT NOT NULL DEFAULT '',
                 scheduled_utc TEXT NOT NULL,
                 status TEXT NOT NULL,
                 missed_previous_slots INTEGER NOT NULL DEFAULT 0,
@@ -108,6 +109,10 @@ impl SupplyChainRegistryAdapter {
              );",
         )?;
         // Backward-compatible schema migrations for existing SQLite registries
+        let _ = conn.execute(
+            "ALTER TABLE sc_scan_runs ADD COLUMN owner_execution_id TEXT NOT NULL DEFAULT ''",
+            [],
+        );
         let _ = conn.execute(
             "ALTER TABLE sc_scan_runs ADD COLUMN lease_epoch INTEGER NOT NULL DEFAULT 1",
             [],
@@ -190,9 +195,19 @@ impl SupplyChainRegistryAdapter {
     pub fn acquire_schedule_slot_at(&self, req: &Value, now_ms: i64) -> Result<Value> {
         let slot_id = req["scheduleSlotId"]
             .as_str()
+            .map(str::trim)
             .filter(|s| !s.is_empty())
             .context("scheduleSlotId required")?;
-        let run_id = req["runId"].as_str().unwrap_or("manual-run");
+        let run_id = req["runId"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("manual-run");
+        let execution_id = req["executionId"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .context("executionId required")?;
         let scheduled_utc = req["scheduledUtc"].as_str().unwrap_or("2026-12-03T02:00:00Z");
         let missed_slots = req["missedPreviousSlots"].as_i64().unwrap_or(0);
         let lease_ttl_ms = req["leaseTtlMs"]
@@ -206,22 +221,22 @@ impl SupplyChainRegistryAdapter {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
         // Check all other RUNNING slots: active unexpired leases block overlap; expired leases are fenced-reclaimed.
-        let other_running: Vec<(String, String, i64, i64)> = {
+        let other_running: Vec<(String, String, String, i64, i64)> = {
             let mut stmt = tx.prepare(
-                "SELECT schedule_slot_id, run_id, COALESCE(lease_epoch, 1), COALESCE(lease_expires_at_ms, 0)
+                "SELECT schedule_slot_id, run_id, COALESCE(owner_execution_id, ''), COALESCE(lease_epoch, 1), COALESCE(lease_expires_at_ms, 0)
                  FROM sc_scan_runs
                  WHERE status = 'RUNNING' AND schedule_slot_id != ?1
                  ORDER BY lease_epoch ASC, schedule_slot_id ASC",
             )?;
             let rows = stmt
                 .query_map(params![slot_id], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             rows
         };
 
-        for (other_slot, other_run, other_epoch, other_expires) in &other_running {
+        for (other_slot, other_run, other_owner_exec, other_epoch, other_expires) in &other_running {
             if *other_expires > now_ms {
                 tx.commit()?;
                 return Ok(json!({
@@ -229,6 +244,7 @@ impl SupplyChainRegistryAdapter {
                     "reason": "OVERLAPPING_SCAN_IN_PROGRESS",
                     "activeScheduleSlotId": other_slot,
                     "activeRunId": other_run,
+                    "activeOwnerExecutionId": other_owner_exec,
                     "activeLeaseEpoch": other_epoch,
                     "activeLeaseExpiresAtMs": other_expires
                 }));
@@ -236,13 +252,15 @@ impl SupplyChainRegistryAdapter {
         }
 
         let mut reclaimed_slots: Vec<Value> = Vec::new();
-        for (other_slot, other_run, other_epoch, other_expires) in &other_running {
+        for (other_slot, other_run, other_owner_exec, other_epoch, other_expires) in &other_running {
             let reclaim_summary = json!({
                 "reclaimed": true,
                 "reason": "LEASE_EXPIRED_ABANDONED",
                 "reclaimedByScheduleSlotId": slot_id,
                 "reclaimedByRunId": run_id,
+                "reclaimedByExecutionId": execution_id,
                 "reclaimedAtEpochMs": now_ms,
+                "previousOwnerExecutionId": other_owner_exec,
                 "previousLeaseEpoch": other_epoch,
                 "previousLeaseExpiresAtMs": other_expires
             });
@@ -255,6 +273,7 @@ impl SupplyChainRegistryAdapter {
             reclaimed_slots.push(json!({
                 "scheduleSlotId": other_slot,
                 "runId": other_run,
+                "previousOwnerExecutionId": other_owner_exec,
                 "previousLeaseEpoch": other_epoch,
                 "expiredAtEpochMs": other_expires
             }));
@@ -267,15 +286,15 @@ impl SupplyChainRegistryAdapter {
         )?;
 
         // Check duplicate scheduled execution for the same schedule slot
-        let existing: Option<(String, String, i64, i64)> = tx
+        let existing: Option<(String, String, String, i64, i64)> = tx
             .query_row(
-                "SELECT run_id, status, COALESCE(lease_epoch, 1), COALESCE(lease_expires_at_ms, 0)
+                "SELECT run_id, COALESCE(owner_execution_id, ''), status, COALESCE(lease_epoch, 1), COALESCE(lease_expires_at_ms, 0)
                  FROM sc_scan_runs WHERE schedule_slot_id = ?1",
                 params![slot_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?;
-        if let Some((prev_run, prev_status, prev_epoch, prev_expires)) = existing {
+        if let Some((prev_run, prev_owner_exec, prev_status, prev_epoch, prev_expires)) = existing {
             if prev_status == "COMPLETED" || prev_status == "NO_NOTIFICATION_REQUIRED" {
                 tx.commit()?;
                 return Ok(json!({
@@ -283,23 +302,26 @@ impl SupplyChainRegistryAdapter {
                     "duplicateScheduleEvent": true,
                     "reason": "DUPLICATE_SCHEDULE_SLOT_ALREADY_COMPLETED",
                     "previousRunId": prev_run,
+                    "previousOwnerExecutionId": prev_owner_exec,
                     "previousStatus": prev_status,
                     "previousLeaseEpoch": prev_epoch
                 }));
             }
-            if prev_status == "RUNNING" && prev_run != run_id && prev_expires > now_ms {
-                tx.commit()?;
-                return Ok(json!({
-                    "admitted": false,
-                    "duplicateScheduleEvent": true,
-                    "reason": "DUPLICATE_SCHEDULE_SLOT_RUNNING",
-                    "previousRunId": prev_run,
-                    "activeLeaseEpoch": prev_epoch,
-                    "activeLeaseExpiresAtMs": prev_expires
-                }));
-            }
-            if prev_status == "RUNNING" && prev_run == run_id && prev_expires > now_ms {
-                // Unexpired same-run idempotent resume/heartbeat preserves its active lease_epoch.
+            if prev_status == "RUNNING" && prev_expires > now_ms {
+                if prev_run != run_id || prev_owner_exec != execution_id {
+                    // Reject any second execution arriving during an active unexpired scan, even if it reuses the same runId!
+                    tx.commit()?;
+                    return Ok(json!({
+                        "admitted": false,
+                        "duplicateScheduleEvent": true,
+                        "reason": "DUPLICATE_SCHEDULE_SLOT_RUNNING",
+                        "previousRunId": prev_run,
+                        "activeOwnerExecutionId": prev_owner_exec,
+                        "activeLeaseEpoch": prev_epoch,
+                        "activeLeaseExpiresAtMs": prev_expires
+                    }));
+                }
+                // Unexpired heartbeat/idempotent resume from the EXACT owning execution preserves its active lease_epoch.
                 // Expired leases MUST NOT reuse prev_epoch — they fall through to fenced takeover below.
                 let updated = tx.execute(
                     "UPDATE sc_scan_runs
@@ -307,9 +329,18 @@ impl SupplyChainRegistryAdapter {
                      WHERE schedule_slot_id = ?3
                        AND status = 'RUNNING'
                        AND run_id = ?4
-                       AND COALESCE(lease_epoch, 1) = ?5
-                       AND COALESCE(lease_expires_at_ms, 0) > ?6",
-                    params![expires_at_ms, scheduled_utc, slot_id, run_id, prev_epoch, now_ms],
+                       AND COALESCE(owner_execution_id, '') = ?5
+                       AND COALESCE(lease_epoch, 1) = ?6
+                       AND COALESCE(lease_expires_at_ms, 0) > ?7",
+                    params![
+                        expires_at_ms,
+                        scheduled_utc,
+                        slot_id,
+                        run_id,
+                        execution_id,
+                        prev_epoch,
+                        now_ms
+                    ],
                 )?;
                 ensure!(
                     updated == 1,
@@ -324,6 +355,7 @@ impl SupplyChainRegistryAdapter {
                     "reclaimedSlots": reclaimed_slots,
                     "scheduleSlotId": slot_id,
                     "runId": run_id,
+                    "ownerExecutionId": execution_id,
                     "leaseEpoch": prev_epoch,
                     "leaseExpiresAtMs": expires_at_ms,
                     "missedRunDetected": missed_slots > 0,
@@ -336,6 +368,7 @@ impl SupplyChainRegistryAdapter {
                 reclaimed_slots.push(json!({
                     "scheduleSlotId": slot_id,
                     "runId": prev_run,
+                    "previousOwnerExecutionId": prev_owner_exec,
                     "previousLeaseEpoch": prev_epoch,
                     "expiredAtEpochMs": prev_expires
                 }));
@@ -343,13 +376,22 @@ impl SupplyChainRegistryAdapter {
             tx.execute(
                 "UPDATE sc_scan_runs
                  SET run_id = ?1,
+                     owner_execution_id = ?2,
                      status = 'RUNNING',
-                     lease_epoch = ?2,
-                     lease_expires_at_ms = ?3,
-                     reclaimed_from_run_id = ?4,
-                     updated_at = ?5
-                 WHERE schedule_slot_id = ?6",
-                params![run_id, next_epoch, expires_at_ms, prev_run, scheduled_utc, slot_id],
+                     lease_epoch = ?3,
+                     lease_expires_at_ms = ?4,
+                     reclaimed_from_run_id = ?5,
+                     updated_at = ?6
+                 WHERE schedule_slot_id = ?7",
+                params![
+                    run_id,
+                    execution_id,
+                    next_epoch,
+                    expires_at_ms,
+                    prev_run,
+                    scheduled_utc,
+                    slot_id
+                ],
             )?;
             tx.commit()?;
             return Ok(json!({
@@ -358,8 +400,10 @@ impl SupplyChainRegistryAdapter {
                 "reclaimedAbandonedSlot": !reclaimed_slots.is_empty(),
                 "reclaimedSlots": reclaimed_slots,
                 "reclaimedFromRunId": prev_run,
+                "reclaimedFromExecutionId": prev_owner_exec,
                 "scheduleSlotId": slot_id,
                 "runId": run_id,
+                "ownerExecutionId": execution_id,
                 "leaseEpoch": next_epoch,
                 "leaseExpiresAtMs": expires_at_ms,
                 "missedRunDetected": missed_slots > 0,
@@ -373,12 +417,13 @@ impl SupplyChainRegistryAdapter {
             .map(ToString::to_string);
         tx.execute(
             "INSERT INTO sc_scan_runs (
-                schedule_slot_id, run_id, scheduled_utc, status, missed_previous_slots,
+                schedule_slot_id, run_id, owner_execution_id, scheduled_utc, status, missed_previous_slots,
                 summary_json, updated_at, lease_epoch, lease_expires_at_ms, reclaimed_from_run_id
-             ) VALUES (?1, ?2, ?3, 'RUNNING', ?4, '{}', ?5, ?6, ?7, ?8)",
+             ) VALUES (?1, ?2, ?3, ?4, 'RUNNING', ?5, '{}', ?6, ?7, ?8, ?9)",
             params![
                 slot_id,
                 run_id,
+                execution_id,
                 scheduled_utc,
                 missed_slots,
                 scheduled_utc,
@@ -395,6 +440,7 @@ impl SupplyChainRegistryAdapter {
             "reclaimedSlots": reclaimed_slots,
             "scheduleSlotId": slot_id,
             "runId": run_id,
+            "ownerExecutionId": execution_id,
             "leaseEpoch": next_epoch,
             "leaseExpiresAtMs": expires_at_ms,
             "missedRunDetected": missed_slots > 0,
@@ -402,14 +448,17 @@ impl SupplyChainRegistryAdapter {
         }))
     }
 
-    fn extract_required_lease<'a>(req: &'a Value, op: &str) -> Result<(&'a str, &'a str, i64)> {
+    fn extract_required_lease<'a>(
+        req: &'a Value,
+        op: &str,
+    ) -> Result<(&'a str, &'a str, &'a str, i64)> {
         let slot_id = req["scheduleSlotId"]
             .as_str()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 anyhow::anyhow!(
-                    "LEASE_FENCED_OUT: {op} requires non-empty scheduleSlotId, runId, and positive leaseEpoch"
+                    "LEASE_FENCED_OUT: {op} requires non-empty scheduleSlotId, runId, executionId, and positive leaseEpoch"
                 )
             })?;
         let run_id = req["runId"]
@@ -418,7 +467,16 @@ impl SupplyChainRegistryAdapter {
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 anyhow::anyhow!(
-                    "LEASE_FENCED_OUT: {op} requires non-empty scheduleSlotId, runId, and positive leaseEpoch"
+                    "LEASE_FENCED_OUT: {op} requires non-empty scheduleSlotId, runId, executionId, and positive leaseEpoch"
+                )
+            })?;
+        let execution_id = req["executionId"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "LEASE_FENCED_OUT: {op} requires non-empty scheduleSlotId, runId, executionId, and positive leaseEpoch"
                 )
             })?;
         let lease_epoch = req["leaseEpoch"]
@@ -426,39 +484,46 @@ impl SupplyChainRegistryAdapter {
             .filter(|e| *e > 0)
             .ok_or_else(|| {
                 anyhow::anyhow!(
-                    "LEASE_FENCED_OUT: {op} requires non-empty scheduleSlotId, runId, and positive leaseEpoch"
+                    "LEASE_FENCED_OUT: {op} requires non-empty scheduleSlotId, runId, executionId, and positive leaseEpoch"
                 )
             })?;
-        Ok((slot_id, run_id, lease_epoch))
+        Ok((slot_id, run_id, execution_id, lease_epoch))
     }
 
     fn verify_active_lease_in_tx(
         tx: &rusqlite::Transaction<'_>,
         slot_id: &str,
         run_id: &str,
+        execution_id: &str,
         lease_epoch: i64,
         now_ms: i64,
         op: &str,
     ) -> Result<()> {
-        let existing: Option<(String, String, i64, i64)> = tx
+        let existing: Option<(String, String, String, i64, i64)> = tx
             .query_row(
-                "SELECT run_id, status, COALESCE(lease_epoch, 1), COALESCE(lease_expires_at_ms, 0)
+                "SELECT run_id, COALESCE(owner_execution_id, ''), status, COALESCE(lease_epoch, 1), COALESCE(lease_expires_at_ms, 0)
                  FROM sc_scan_runs WHERE schedule_slot_id = ?1",
                 params![slot_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?;
-        let Some((db_run_id, db_status, db_epoch, db_expires_at_ms)) = existing else {
+        let Some((db_run_id, db_owner_exec, db_status, db_epoch, db_expires_at_ms)) = existing
+        else {
             bail!("LEASE_FENCED_OUT: {op} rejected because schedule slot '{slot_id}' does not exist");
         };
         if db_status != "RUNNING" {
             bail!(
-                "LEASE_FENCED_OUT: {op} rejected because schedule slot '{slot_id}' is in status '{db_status}' (active run '{db_run_id}', epoch {db_epoch})"
+                "LEASE_FENCED_OUT: {op} rejected because schedule slot '{slot_id}' is in status '{db_status}' (active run '{db_run_id}', owner execution '{db_owner_exec}', epoch {db_epoch})"
             );
         }
         if db_run_id != run_id {
             bail!(
                 "LEASE_FENCED_OUT: {op} rejected because schedule slot '{slot_id}' is owned by run '{db_run_id}', rejecting stale writer '{run_id}'"
+            );
+        }
+        if db_owner_exec != execution_id {
+            bail!(
+                "LEASE_FENCED_OUT: {op} rejected because schedule slot '{slot_id}' is owned by execution '{db_owner_exec}', rejecting unauthorized execution '{execution_id}'"
             );
         }
         if db_epoch != lease_epoch {
@@ -479,7 +544,7 @@ impl SupplyChainRegistryAdapter {
     }
 
     pub fn complete_schedule_slot_at(&self, req: &Value, now_ms: i64) -> Result<Value> {
-        let (slot_id, run_id, lease_epoch) =
+        let (slot_id, run_id, execution_id, lease_epoch) =
             Self::extract_required_lease(req, "complete_schedule_slot")?;
         let status = req["status"].as_str().unwrap_or("COMPLETED");
         let summary = &req["summary"];
@@ -492,6 +557,7 @@ impl SupplyChainRegistryAdapter {
             &tx,
             slot_id,
             run_id,
+            execution_id,
             lease_epoch,
             now_ms,
             "complete_schedule_slot",
@@ -500,8 +566,20 @@ impl SupplyChainRegistryAdapter {
         let updated = tx.execute(
             "UPDATE sc_scan_runs
              SET status = ?1, summary_json = ?2, updated_at = ?3
-             WHERE schedule_slot_id = ?4 AND status = 'RUNNING' AND run_id = ?5 AND COALESCE(lease_epoch, 1) = ?6",
-            params![status, summary.to_string(), now, slot_id, run_id, lease_epoch],
+             WHERE schedule_slot_id = ?4
+               AND status = 'RUNNING'
+               AND run_id = ?5
+               AND COALESCE(owner_execution_id, '') = ?6
+               AND COALESCE(lease_epoch, 1) = ?7",
+            params![
+                status,
+                summary.to_string(),
+                now,
+                slot_id,
+                run_id,
+                execution_id,
+                lease_epoch
+            ],
         )?;
         ensure!(
             updated == 1,
@@ -512,6 +590,7 @@ impl SupplyChainRegistryAdapter {
             "ok": true,
             "scheduleSlotId": slot_id,
             "runId": run_id,
+            "ownerExecutionId": execution_id,
             "leaseEpoch": lease_epoch,
             "status": status
         }))
@@ -534,7 +613,7 @@ impl SupplyChainRegistryAdapter {
         req: &Value,
         now_ms: i64,
     ) -> Result<Value> {
-        let (slot_id, run_id, lease_epoch) =
+        let (slot_id, run_id, execution_id, lease_epoch) =
             Self::extract_required_lease(req, "publish_report_artifact")?;
         let raw_rel = req["relPath"]
             .as_str()
@@ -559,6 +638,7 @@ impl SupplyChainRegistryAdapter {
             &tx,
             slot_id,
             run_id,
+            execution_id,
             lease_epoch,
             now_ms,
             "publish_report_artifact",
@@ -571,6 +651,7 @@ impl SupplyChainRegistryAdapter {
             "ok": true,
             "scheduleSlotId": slot_id,
             "runId": run_id,
+            "ownerExecutionId": execution_id,
             "leaseEpoch": lease_epoch,
             "runScopedRelPath": run_scoped_rel,
             "publishedRelPath": rel_path,
@@ -584,25 +665,26 @@ impl SupplyChainRegistryAdapter {
         let _g = self.lock.lock().expect("sc lock");
         let conn = Connection::open(&self.db_path)?;
         let mut stmt = conn.prepare(
-            "SELECT schedule_slot_id, run_id, scheduled_utc, status, missed_previous_slots,
+            "SELECT schedule_slot_id, run_id, COALESCE(owner_execution_id, ''), scheduled_utc, status, missed_previous_slots,
                     summary_json, updated_at, COALESCE(lease_epoch, 1),
                     COALESCE(lease_expires_at_ms, 0), reclaimed_from_run_id
              FROM sc_scan_runs ORDER BY lease_epoch ASC, schedule_slot_id ASC",
         )?;
         let rows = stmt
             .query_map([], |r| {
-                let sum_str: String = r.get(5)?;
+                let sum_str: String = r.get(6)?;
                 Ok(json!({
                     "scheduleSlotId": r.get::<_, String>(0)?,
                     "runId": r.get::<_, String>(1)?,
-                    "scheduledUtc": r.get::<_, String>(2)?,
-                    "status": r.get::<_, String>(3)?,
-                    "missedPreviousSlots": r.get::<_, i64>(4)?,
+                    "ownerExecutionId": r.get::<_, String>(2)?,
+                    "scheduledUtc": r.get::<_, String>(3)?,
+                    "status": r.get::<_, String>(4)?,
+                    "missedPreviousSlots": r.get::<_, i64>(5)?,
                     "summary": serde_json::from_str::<Value>(&sum_str).unwrap_or_else(|_| json!({})),
-                    "updatedAt": r.get::<_, String>(6)?,
-                    "leaseEpoch": r.get::<_, i64>(7)?,
-                    "leaseExpiresAtMs": r.get::<_, i64>(8)?,
-                    "reclaimedFromRunId": r.get::<_, Option<String>>(9)?
+                    "updatedAt": r.get::<_, String>(7)?,
+                    "leaseEpoch": r.get::<_, i64>(8)?,
+                    "leaseExpiresAtMs": r.get::<_, i64>(9)?,
+                    "reclaimedFromRunId": r.get::<_, Option<String>>(10)?
                 }))
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -673,7 +755,8 @@ impl SupplyChainRegistryAdapter {
             );
         }
 
-        let (slot_id, run_id, lease_epoch) = Self::extract_required_lease(req, "upsert_finding")?;
+        let (slot_id, run_id, execution_id, lease_epoch) =
+            Self::extract_required_lease(req, "upsert_finding")?;
 
         let _g = self.lock.lock().expect("sc lock");
         let mut conn = Connection::open(&self.db_path)?;
@@ -682,6 +765,7 @@ impl SupplyChainRegistryAdapter {
             &tx,
             slot_id,
             run_id,
+            execution_id,
             lease_epoch,
             now_ms,
             "upsert_finding",
@@ -777,7 +861,7 @@ impl SupplyChainRegistryAdapter {
     }
 
     pub fn deliver_notification_at(&self, req: &Value, now_ms: i64) -> Result<Value> {
-        let (slot_id, run_id, lease_epoch) =
+        let (slot_id, run_id, execution_id, lease_epoch) =
             Self::extract_required_lease(req, "deliver_notification")?;
         let finding_id = req["findingId"].as_str().unwrap_or("SCAN_MONITORING");
         let affected_release = req["affectedRelease"].as_str().unwrap_or("release/wasm");
@@ -798,6 +882,7 @@ impl SupplyChainRegistryAdapter {
             &tx,
             slot_id,
             run_id,
+            execution_id,
             lease_epoch,
             now_ms,
             "deliver_notification",
@@ -1020,17 +1105,42 @@ mod tests {
         )
         .unwrap();
 
-        // Schedule lock + duplicate rejection
-        let s1 = reg
+        // Schedule lock + duplicate rejection (missing executionId rejected fail-closed)
+        assert!(reg
             .acquire_schedule_slot(&json!({"scheduleSlotId": "2026-12-03T02:00Z", "runId": "r1"}))
+            .is_err());
+        let s1 = reg
+            .acquire_schedule_slot(&json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "r1",
+                "executionId": "exec-r1"
+            }))
             .unwrap();
         assert_eq!(s1["admitted"], true);
+        assert_eq!(s1["ownerExecutionId"], "exec-r1");
         let epoch1 = s1["leaseEpoch"].as_i64().unwrap();
         let s_overlap = reg
-            .acquire_schedule_slot(&json!({"scheduleSlotId": "2026-12-03T03:00Z", "runId": "r2"}))
+            .acquire_schedule_slot(&json!({
+                "scheduleSlotId": "2026-12-03T03:00Z",
+                "runId": "r2",
+                "executionId": "exec-r2"
+            }))
             .unwrap();
         assert_eq!(s_overlap["admitted"], false);
         assert_eq!(s_overlap["reason"], "OVERLAPPING_SCAN_IN_PROGRESS");
+
+        // Active-scan duplicate with SAME scheduleSlotId & SAME runId but DIFFERENT executionId MUST NOT share the lease!
+        let s_same_run_dup = reg
+            .acquire_schedule_slot(&json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "r1",
+                "executionId": "exec-r1-duplicate"
+            }))
+            .unwrap();
+        assert_eq!(s_same_run_dup["admitted"], false);
+        assert_eq!(s_same_run_dup["duplicateScheduleEvent"], true);
+        assert_eq!(s_same_run_dup["reason"], "DUPLICATE_SCHEDULE_SLOT_RUNNING");
+        assert_eq!(s_same_run_dup["activeOwnerExecutionId"], "exec-r1");
 
         // ACCEPTED_RISK rejected without humanApprover (even before lease check)
         let risk_err = reg
@@ -1049,6 +1159,7 @@ mod tests {
             .deliver_notification(&json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "r1",
+                "executionId": "exec-r1",
                 "leaseEpoch": epoch1,
                 "findingId": "FND-1",
                 "affectedRelease": "release/wasm",
@@ -1062,6 +1173,7 @@ mod tests {
             .deliver_notification(&json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "r1",
+                "executionId": "exec-r1",
                 "leaseEpoch": epoch1,
                 "findingId": "FND-1",
                 "affectedRelease": "release/wasm",
@@ -1076,13 +1188,18 @@ mod tests {
         reg.complete_schedule_slot(&json!({
             "scheduleSlotId": "2026-12-03T02:00Z",
             "runId": "r1",
+            "executionId": "exec-r1",
             "leaseEpoch": epoch1,
             "status": "COMPLETED",
             "summary": {}
         }))
         .unwrap();
         let s_dup = reg
-            .acquire_schedule_slot(&json!({"scheduleSlotId": "2026-12-03T02:00Z", "runId": "r3"}))
+            .acquire_schedule_slot(&json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "r3",
+                "executionId": "exec-r3"
+            }))
             .unwrap();
         assert_eq!(s_dup["admitted"], false);
         assert_eq!(s_dup["duplicateScheduleEvent"], true);
@@ -1123,6 +1240,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-03T02:00Z",
                     "runId": "run-crashed-1",
+                    "executionId": "exec-crashed-1",
                     "scheduledUtc": "2026-12-03T02:00:00Z",
                     "leaseTtlMs": 60_000
                 }),
@@ -1133,10 +1251,11 @@ mod tests {
         let epoch1 = s1["leaseEpoch"].as_i64().unwrap();
         assert_eq!(epoch1, 1);
 
-        // 1b. Missing runId or leaseEpoch fails closed across ALL 4 lease-owned mutations
+        // 1b. Missing runId, executionId, or leaseEpoch fails closed across ALL 4 lease-owned mutations
         for missing_req in [
             json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
+                "executionId": "exec-crashed-1",
                 "leaseEpoch": epoch1,
                 "status": "COMPLETED",
                 "summary": {}
@@ -1144,6 +1263,14 @@ mod tests {
             json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "run-crashed-1",
+                "leaseEpoch": epoch1,
+                "status": "COMPLETED",
+                "summary": {}
+            }),
+            json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "run-crashed-1",
+                "executionId": "exec-crashed-1",
                 "status": "COMPLETED",
                 "summary": {}
             }),
@@ -1154,6 +1281,7 @@ mod tests {
         for missing_req in [
             json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
+                "executionId": "exec-crashed-1",
                 "leaseEpoch": epoch1,
                 "findingId": "FND-MISSING-RUN",
                 "cveId": "CVE-2026-9991",
@@ -1165,6 +1293,18 @@ mod tests {
             json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "run-crashed-1",
+                "leaseEpoch": epoch1,
+                "findingId": "FND-MISSING-EXEC",
+                "cveId": "CVE-2026-9991",
+                "packageName": "wasmtime",
+                "impactClass": "PRODUCTION_HOST_IMPACT",
+                "lifecycleState": "CONFIRMED",
+                "evidence": {}
+            }),
+            json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "run-crashed-1",
+                "executionId": "exec-crashed-1",
                 "findingId": "FND-MISSING-EPOCH",
                 "cveId": "CVE-2026-9991",
                 "packageName": "wasmtime",
@@ -1179,6 +1319,7 @@ mod tests {
         for missing_req in [
             json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
+                "executionId": "exec-crashed-1",
                 "leaseEpoch": epoch1,
                 "findingId": "FND-MISSING-RUN",
                 "affectedRelease": "release/wasm",
@@ -1189,6 +1330,17 @@ mod tests {
             json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "run-crashed-1",
+                "leaseEpoch": epoch1,
+                "findingId": "FND-MISSING-EXEC",
+                "affectedRelease": "release/wasm",
+                "severity": "CRITICAL",
+                "remediationState": "patch_available",
+                "notificationKind": "CRITICAL_ESCALATION"
+            }),
+            json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "run-crashed-1",
+                "executionId": "exec-crashed-1",
                 "findingId": "FND-MISSING-EPOCH",
                 "affectedRelease": "release/wasm",
                 "severity": "CRITICAL",
@@ -1202,6 +1354,7 @@ mod tests {
         for missing_req in [
             json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
+                "executionId": "exec-crashed-1",
                 "leaseEpoch": epoch1,
                 "relPath": "supply-chain-report.json",
                 "data": {"runId": "missing"}
@@ -1209,6 +1362,14 @@ mod tests {
             json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "run-crashed-1",
+                "leaseEpoch": epoch1,
+                "relPath": "supply-chain-report.json",
+                "data": {"runId": "missing-exec"}
+            }),
+            json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "run-crashed-1",
+                "executionId": "exec-crashed-1",
                 "relPath": "supply-chain-report.json",
                 "data": {"runId": "missing"}
             }),
@@ -1224,6 +1385,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "run-crashed-1",
+                "executionId": "exec-crashed-1",
                 "leaseEpoch": epoch1,
                 "findingId": "FND-BASE-1",
                 "cveId": "CVE-2026-9001",
@@ -1242,6 +1404,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-03T02:00Z",
                     "runId": "run-crashed-1",
+                    "executionId": "exec-crashed-1",
                     "leaseEpoch": epoch1,
                     "relPath": "supply-chain-report.json",
                     "data": {"runId": "run-crashed-1", "overallStatus": "CRITICAL_ESCALATION"}
@@ -1258,6 +1421,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-04T02:00Z",
                     "runId": "run-early-overlap",
+                    "executionId": "exec-early-overlap",
                     "scheduledUtc": "2026-12-04T02:00:00Z",
                     "leaseTtlMs": 60_000
                 }),
@@ -1280,6 +1444,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-03T02:00Z",
                     "runId": "run-crashed-1",
+                    "executionId": "exec-crashed-1",
                     "leaseEpoch": epoch1,
                     "findingId": "FND-BASE-1",
                     "cveId": "CVE-2026-9001",
@@ -1297,6 +1462,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-03T02:00Z",
                     "runId": "run-crashed-1",
+                    "executionId": "exec-crashed-1",
                     "leaseEpoch": epoch1,
                     "findingId": "FND-BASE-1",
                     "affectedRelease": "release/wasm",
@@ -1314,6 +1480,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-03T02:00Z",
                     "runId": "run-crashed-1",
+                    "executionId": "exec-crashed-1",
                     "leaseEpoch": epoch1,
                     "relPath": "supply-chain-report.json",
                     "data": {"runId": "run-crashed-1", "overallStatus": "EXPIRED_OVERWRITE"}
@@ -1327,6 +1494,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-03T02:00Z",
                     "runId": "run-crashed-1",
+                    "executionId": "exec-crashed-1",
                     "leaseEpoch": epoch1,
                     "status": "COMPLETED",
                     "summary": {}
@@ -1351,6 +1519,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-04T02:00Z",
                     "runId": "run-next-nightly-2",
+                    "executionId": "exec-next-nightly-2",
                     "scheduledUtc": "2026-12-04T02:00:00Z",
                     "leaseTtlMs": 60_000
                 }),
@@ -1374,6 +1543,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "run-crashed-1",
+                "executionId": "exec-crashed-1",
                 "leaseEpoch": epoch1,
                 "findingId": "FND-BASE-1",
                 "cveId": "CVE-2026-9001",
@@ -1394,6 +1564,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "run-crashed-1",
+                "executionId": "exec-crashed-1",
                 "leaseEpoch": epoch1,
                 "findingId": "FND-BASE-1",
                 "affectedRelease": "release/wasm",
@@ -1413,6 +1584,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "run-crashed-1",
+                "executionId": "exec-crashed-1",
                 "leaseEpoch": epoch1,
                 "relPath": "supply-chain-report.json",
                 "data": {"runId": "run-crashed-1", "overallStatus": "STALE_ZOMBIE"}
@@ -1428,6 +1600,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "runId": "run-crashed-1",
+                "executionId": "exec-crashed-1",
                 "leaseEpoch": epoch1,
                 "status": "COMPLETED",
                 "summary": {}
@@ -1453,6 +1626,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-04T02:00Z",
                 "runId": "run-next-nightly-2",
+                "executionId": "exec-next-nightly-2",
                 "leaseEpoch": epoch1,
                 "findingId": "FND-BASE-1",
                 "cveId": "CVE-2026-9001",
@@ -1471,6 +1645,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-04T02:00Z",
                 "runId": "run-next-nightly-2",
+                "executionId": "exec-next-nightly-2",
                 "leaseEpoch": epoch1,
                 "findingId": "FND-BASE-1",
                 "affectedRelease": "release/wasm",
@@ -1489,6 +1664,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-04T02:00Z",
                 "runId": "run-next-nightly-2",
+                "executionId": "exec-next-nightly-2",
                 "leaseEpoch": epoch1,
                 "relPath": "supply-chain-report.json",
                 "data": {"wrongEpoch": true}
@@ -1503,6 +1679,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-04T02:00Z",
                 "runId": "run-next-nightly-2",
+                "executionId": "exec-next-nightly-2",
                 "leaseEpoch": epoch1,
                 "status": "COMPLETED",
                 "summary": {}
@@ -1526,6 +1703,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-04T02:00Z",
                     "runId": "run-next-nightly-2",
+                    "executionId": "exec-next-nightly-2",
                     "leaseEpoch": epoch2,
                     "findingId": "FND-BASE-1",
                     "cveId": "CVE-2026-9001",
@@ -1544,6 +1722,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-04T02:00Z",
                     "runId": "run-next-nightly-2",
+                    "executionId": "exec-next-nightly-2",
                     "leaseEpoch": epoch2,
                     "findingId": "FND-BASE-1",
                     "affectedRelease": "release/wasm",
@@ -1561,6 +1740,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-04T02:00Z",
                     "runId": "run-next-nightly-2",
+                    "executionId": "exec-next-nightly-2",
                     "leaseEpoch": epoch2,
                     "relPath": "supply-chain-report.json",
                     "data": {"runId": "run-next-nightly-2", "overallStatus": "NO_NOTIFICATION_REQUIRED"}
@@ -1584,6 +1764,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-04T02:00Z",
                     "runId": "run-next-nightly-2",
+                    "executionId": "exec-next-nightly-2",
                     "leaseEpoch": epoch2,
                     "status": "COMPLETED",
                     "summary": {"recoveredAfterAbandonment": true}
@@ -1600,6 +1781,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-05T02:00Z",
                     "runId": "run-slot3-crashed",
+                    "executionId": "exec-slot3-crashed",
                     "scheduledUtc": "2026-12-05T02:00:00Z",
                     "leaseTtlMs": 10_000
                 }),
@@ -1612,6 +1794,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-05T02:00Z",
                     "runId": "run-slot3-replacement",
+                    "executionId": "exec-slot3-replacement",
                     "scheduledUtc": "2026-12-05T02:00:00Z",
                     "leaseTtlMs": 10_000
                 }),
@@ -1627,6 +1810,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-05T02:00Z",
                 "runId": "run-slot3-replacement",
+                "executionId": "exec-slot3-replacement",
                 "leaseEpoch": epoch3b,
                 "status": "COMPLETED",
                 "summary": {}
@@ -1635,13 +1819,15 @@ mod tests {
         )
         .unwrap();
 
-        // 8. Same-runId unexpired heartbeat preserves epoch; expired same-runId reacquisition MUST issue
-        //    a brand-new epoch so an old stalled worker holding the prior epoch stays permanently fenced!
+        // 8. Owning execution unexpired heartbeat preserves epoch; a SECOND execution arriving during an
+        //    active scan with the EXACT SAME slot & runId MUST be rejected (cannot share lease or mutate);
+        //    and expired same-runId reacquisition MUST issue a brand-new epoch so prior epoch stays fenced!
         let s4a = reg
             .acquire_schedule_slot_at(
                 &json!({
                     "scheduleSlotId": "2026-12-06T02:00Z",
                     "runId": "run-same-id",
+                    "executionId": "exec-4a",
                     "scheduledUtc": "2026-12-06T02:00:00Z",
                     "leaseTtlMs": 10_000
                 }),
@@ -1649,14 +1835,110 @@ mod tests {
             )
             .unwrap();
         assert_eq!(s4a["admitted"], true);
+        assert_eq!(s4a["ownerExecutionId"], "exec-4a");
         let epoch4a = s4a["leaseEpoch"].as_i64().unwrap();
 
-        // Unexpired heartbeat (t = 3_005_000 < 3_010_000) preserves epoch4a and extends expiry to 3_015_000
+        // Second execution arriving with SAME slot AND SAME runId while exec-4a holds the active lease -> REJECTED!
+        let s4_active_dup = reg
+            .acquire_schedule_slot_at(
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "executionId": "exec-4-duplicate",
+                    "scheduledUtc": "2026-12-06T02:00:00Z",
+                    "leaseTtlMs": 10_000
+                }),
+                3_002_000,
+            )
+            .unwrap();
+        assert_eq!(s4_active_dup["admitted"], false);
+        assert_eq!(s4_active_dup["duplicateScheduleEvent"], true);
+        assert_eq!(s4_active_dup["reason"], "DUPLICATE_SCHEDULE_SLOT_RUNNING");
+        assert_eq!(s4_active_dup["activeOwnerExecutionId"], "exec-4a");
+
+        // Spoofed mutations from exec-4-duplicate even with active epoch4a MUST fail closed across all 4 mutations!
+        let findings_before_dup = reg.list_findings().unwrap();
+        let notifs_before_dup = reg.list_notifications().unwrap();
+        let report_before_dup =
+            fs::read(artifacts.output_root().join("supply-chain-report.json")).unwrap();
+        for err in [
+            reg.upsert_finding_at(
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "executionId": "exec-4-duplicate",
+                    "leaseEpoch": epoch4a,
+                    "findingId": "FND-BASE-1",
+                    "cveId": "CVE-2026-9001",
+                    "packageName": "wasmtime",
+                    "impactClass": "NOT_AFFECTED",
+                    "lifecycleState": "NOT_AFFECTED",
+                    "evidence": {"writer": "active-dup-spoof"}
+                }),
+                3_003_000,
+            )
+            .unwrap_err(),
+            reg.deliver_notification_at(
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "executionId": "exec-4-duplicate",
+                    "leaseEpoch": epoch4a,
+                    "findingId": "FND-BASE-1",
+                    "affectedRelease": "release/wasm",
+                    "severity": "CRITICAL",
+                    "remediationState": "active_dup_spoof",
+                    "notificationKind": "CRITICAL_ESCALATION"
+                }),
+                3_003_000,
+            )
+            .unwrap_err(),
+            reg.publish_report_artifact_at(
+                &artifacts,
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "executionId": "exec-4-duplicate",
+                    "leaseEpoch": epoch4a,
+                    "relPath": "supply-chain-report.json",
+                    "data": {"writer": "active-dup-spoof"}
+                }),
+                3_003_000,
+            )
+            .unwrap_err(),
+            reg.complete_schedule_slot_at(
+                &json!({
+                    "scheduleSlotId": "2026-12-06T02:00Z",
+                    "runId": "run-same-id",
+                    "executionId": "exec-4-duplicate",
+                    "leaseEpoch": epoch4a,
+                    "status": "COMPLETED",
+                    "summary": {}
+                }),
+                3_003_000,
+            )
+            .unwrap_err(),
+        ] {
+            let msg = err.to_string();
+            assert!(
+                msg.contains("LEASE_FENCED_OUT") && msg.contains("unauthorized execution"),
+                "{msg}"
+            );
+        }
+        assert_eq!(reg.list_findings().unwrap(), findings_before_dup);
+        assert_eq!(reg.list_notifications().unwrap(), notifs_before_dup);
+        assert_eq!(
+            fs::read(artifacts.output_root().join("supply-chain-report.json")).unwrap(),
+            report_before_dup
+        );
+
+        // Unexpired heartbeat from the EXACT owning execution (exec-4a) preserves epoch4a and extends expiry to 3_015_000
         let s4_hb = reg
             .acquire_schedule_slot_at(
                 &json!({
                     "scheduleSlotId": "2026-12-06T02:00Z",
                     "runId": "run-same-id",
+                    "executionId": "exec-4a",
                     "scheduledUtc": "2026-12-06T02:00:00Z",
                     "leaseTtlMs": 10_000
                 }),
@@ -1666,15 +1948,17 @@ mod tests {
         assert_eq!(s4_hb["admitted"], true);
         assert_eq!(s4_hb["heartbeatRenewed"], true);
         assert_eq!(s4_hb["reclaimedAbandonedSlot"], false);
+        assert_eq!(s4_hb["ownerExecutionId"], "exec-4a");
         assert_eq!(s4_hb["leaseEpoch"].as_i64().unwrap(), epoch4a);
         assert_eq!(s4_hb["leaseExpiresAtMs"].as_i64().unwrap(), 3_015_000);
 
-        // After expiry (t = 3_020_000 >= 3_015_000), reacquiring with the EXACT SAME runId MUST issue a new epoch!
+        // After expiry (t = 3_020_000 >= 3_015_000), reacquiring with the EXACT SAME runId & executionId MUST issue a new epoch!
         let s4_reacq = reg
             .acquire_schedule_slot_at(
                 &json!({
                     "scheduleSlotId": "2026-12-06T02:00Z",
                     "runId": "run-same-id",
+                    "executionId": "exec-4a",
                     "scheduledUtc": "2026-12-06T02:00:00Z",
                     "leaseTtlMs": 10_000
                 }),
@@ -1692,12 +1976,13 @@ mod tests {
         let report_before_old_ep =
             fs::read(artifacts.output_root().join("supply-chain-report.json")).unwrap();
 
-        // Stale worker holding (slot4, run-same-id, epoch4a) stays fenced out across all 4 mutations!
+        // Stale worker holding (slot4, run-same-id, exec-4a, epoch4a) stays fenced out across all 4 mutations!
         for err in [
             reg.upsert_finding_at(
                 &json!({
                     "scheduleSlotId": "2026-12-06T02:00Z",
                     "runId": "run-same-id",
+                    "executionId": "exec-4a",
                     "leaseEpoch": epoch4a,
                     "findingId": "FND-BASE-1",
                     "cveId": "CVE-2026-9001",
@@ -1713,6 +1998,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-06T02:00Z",
                     "runId": "run-same-id",
+                    "executionId": "exec-4a",
                     "leaseEpoch": epoch4a,
                     "findingId": "FND-BASE-1",
                     "affectedRelease": "release/wasm",
@@ -1728,6 +2014,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-06T02:00Z",
                     "runId": "run-same-id",
+                    "executionId": "exec-4a",
                     "leaseEpoch": epoch4a,
                     "relPath": "supply-chain-report.json",
                     "data": {"writer": "stale-old-epoch"}
@@ -1739,6 +2026,7 @@ mod tests {
                 &json!({
                     "scheduleSlotId": "2026-12-06T02:00Z",
                     "runId": "run-same-id",
+                    "executionId": "exec-4a",
                     "leaseEpoch": epoch4a,
                     "status": "COMPLETED",
                     "summary": {}
@@ -1761,6 +2049,7 @@ mod tests {
             &json!({
                 "scheduleSlotId": "2026-12-06T02:00Z",
                 "runId": "run-same-id",
+                "executionId": "exec-4a",
                 "leaseEpoch": epoch4b,
                 "status": "COMPLETED",
                 "summary": {"reacquiredSameRunId": true}
@@ -1778,5 +2067,6 @@ mod tests {
         assert_eq!(slot2["status"], "COMPLETED");
         assert_eq!(slot4["status"], "COMPLETED");
         assert_eq!(slot4["leaseEpoch"], epoch4b);
+        assert_eq!(slot4["ownerExecutionId"], "exec-4a");
     }
 }

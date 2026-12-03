@@ -62,8 +62,8 @@
     "bookcicle/rippflow-docs": {
       "baseRef": "origin/release/wasm",
       "pinnedSha": "b39982056e183a6f0c040380a16607e8c4f76114",
-      "companionFixLocalSha": "26e5b197542f8012ccea22d2580cd565aa93c78d",
-      "companionFixSummary": "docs(wasm): document 7 WASM-first enterprise reference applications, App 07 expired same-runId epoch advance, sc-runs vs sc-skips archive isolation, mutation-time TTL expiry, and atomic Core recovery",
+      "companionFixLocalSha": "5dad57677cd2f8ca673428b2b4f682ae8cb9c8f5",
+      "companionFixSummary": "docs(wasm): document 7 WASM-first enterprise reference applications, App 07 executionId lease binding, expired same-runId epoch advance, sc-runs vs sc-skips archive isolation, mutation-time TTL expiry, and atomic Core recovery",
       "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot certification & evidence cohort (#124)",
       "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-docs",
       "worktreeBranch": "feat/rf-examples-01-docs-wasm"
@@ -71,8 +71,8 @@
     "bookcicle/ui": {
       "baseRef": "origin/release/wasm",
       "pinnedSha": "e1a9f2339364bd6e10b46be17101925f46ee8950",
-      "companionFixLocalSha": "ad83486d1f317773910a3e0747421a6fbaa1a603",
-      "companionFixSummary": "docs(ui): publish 7 WASM-first enterprise reference applications catalog (/docs/examples/wasm-enterprise/), App 07 expired same-runId epoch fencing & sc-skips isolation + additive acceptance cohort r4",
+      "companionFixLocalSha": "2bea92225b451ed9246dc4fe8ff8dfaac3d5594b",
+      "companionFixSummary": "docs(ui): publish 7 WASM-first enterprise reference applications catalog (/docs/examples/wasm-enterprise/), App 07 executionId lease binding, expired same-runId epoch fencing & sc-skips isolation + additive acceptance cohort r5",
       "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot matrix & chained attestation (#1637)",
       "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/ui",
       "worktreeBranch": "feat/rf-examples-01-ui-wasm"

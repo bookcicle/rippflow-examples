@@ -4,8 +4,8 @@ This register records genuine runtime, CLI, SDK, and product capability gaps sur
 
 - `bookcicle/rippflow-core` @ `68b14ded6fd8ef4537602872c151bea138b10f6a` (companion fixes `7b55028e` + `989aa0f9c4eeef4c41b0224bd7b2aabbff5e1c0b`)
 - `bookcicle/rippflow-cli` @ `ace646e4b7cf89a2319e11c5f7ddebd678145b97` (companion fixes `eefb0a97` + `471d20536303ad6bf72dc6088f8112d7cc2049a1`)
-- `bookcicle/rippflow-docs` @ `b39982056e183a6f0c040380a16607e8c4f76114` (companion docs `d1d69220` + `c70afa44` + `f43b868d` + `26e5b197542f8012ccea22d2580cd565aa93c78d`)
-- `bookcicle/ui` @ `e1a9f2339364bd6e10b46be17101925f46ee8950` (companion Docs UI `95550cb81` + `0851d4bdd` + `b7bdd2aca` + `ad83486d1f317773910a3e0747421a6fbaa1a603`)
+- `bookcicle/rippflow-docs` @ `b39982056e183a6f0c040380a16607e8c4f76114` (companion docs `d1d69220` + `c70afa44` + `f43b868d` + `26e5b1975` + `5dad57677cd2f8ca673428b2b4f682ae8cb9c8f5`)
+- `bookcicle/ui` @ `e1a9f2339364bd6e10b46be17101925f46ee8950` (companion Docs UI `95550cb81` + `0851d4bdd` + `b7bdd2aca` + `ad83486d1` + `2bea92225b451ed9246dc4fe8ff8dfaac3d5594b`)
 
 ---
 

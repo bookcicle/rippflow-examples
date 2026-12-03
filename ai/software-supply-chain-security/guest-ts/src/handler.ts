@@ -293,6 +293,7 @@ function handleAggregateAndNotify(
       {
         scheduleSlotId,
         runId,
+        executionId: ctx.metadata.executionId,
         leaseEpoch,
         findingId: trig.findingId,
         affectedRelease: trig.affectedRelease,
@@ -308,7 +309,7 @@ function handleAggregateAndNotify(
           summaryCounts: bundle.report.summaryCounts,
         },
       },
-      `${runId}:agg:notify`,
+      `${runId}:${execSeg}:agg:notify`,
     );
     if (notifyResp.status === 409) {
       makeHandlerError(
@@ -385,7 +386,7 @@ function handleAggregateAndNotify(
   // - Skipped duplicate/overlapping runs ONLY write delivery/attempt-scoped audit artifacts under
   //   sc-skips/<runId>/<executionId>/ and NEVER touch archived sc-runs/<runId>/ or published reports.
   // - Active lease owners publish through the lease-fenced /v1/supply-chain/reports/publish endpoint,
-  //   which atomically validates (scheduleSlotId, runId, leaseEpoch) + TTL expiry before updating
+  //   which atomically validates (scheduleSlotId, runId, executionId, leaseEpoch) + TTL expiry before updating
   //   both sc-runs/<runId>/supply-chain-report.json and published supply-chain-report.json.
   const skipScopedReportPath = `sc-skips/${runSeg}/${execSeg}/supply-chain-report.json`;
   if (skippedDup) {
@@ -418,11 +419,12 @@ function handleAggregateAndNotify(
       {
         scheduleSlotId,
         runId,
+        executionId: ctx.metadata.executionId,
         leaseEpoch,
         relPath: 'supply-chain-report.json',
         data: bundle.report,
       },
-      `${runId}:agg:publish-report`,
+      `${runId}:${execSeg}:agg:publish-report`,
     );
     if (pubResp.status === 409) {
       makeHandlerError(
@@ -536,11 +538,12 @@ function handlePublishReports(
       {
         scheduleSlotId,
         runId,
+        executionId: ctx.metadata.executionId,
         leaseEpoch,
         relPath,
         data,
       },
-      `${runId}:pub:${idemSuffix}`,
+      `${runId}:${execSeg}:pub:${idemSuffix}`,
     );
     if (resp.status === 409) {
       makeHandlerError(
