@@ -255,13 +255,35 @@ function handleAggregateAndNotify(
     registryFindings,
   });
 
+  const scheduleLease =
+    plan.scheduleLease && typeof plan.scheduleLease === 'object'
+      ? (plan.scheduleLease as Record<string, unknown>)
+      : null;
+  const leaseEpoch =
+    scheduleLease && typeof scheduleLease.leaseEpoch === 'number'
+      ? scheduleLease.leaseEpoch
+      : null;
+  if (scheduleLease) {
+    (bundle.report as Record<string, unknown>).scheduleLease = scheduleLease;
+  }
+
   // HTTP Call 3 (CONDITIONAL): Event-driven notification ONLY when actionable / critical / coverage failure!
   let notificationEmailDoc: Record<string, unknown>;
   if (bundle.notificationTrigger.required) {
+    if (leaseEpoch === null || leaseEpoch <= 0) {
+      makeHandlerError(
+        'permanent',
+        'LEASE_FENCED_OUT',
+        'aggregate-and-notify cannot deliver notification without a positive schedule leaseEpoch',
+      );
+    }
     const trig = bundle.notificationTrigger;
     const notifyResp = brokerPostJson(
       `${brokerUrl}/v1/supply-chain/notify`,
       {
+        scheduleSlotId,
+        runId,
+        leaseEpoch,
         findingId: trig.findingId,
         affectedRelease: trig.affectedRelease,
         severity: trig.severity,
@@ -278,6 +300,13 @@ function handleAggregateAndNotify(
       },
       `${runId}:agg:notify`,
     );
+    if (notifyResp.status === 409) {
+      makeHandlerError(
+        'permanent',
+        'LEASE_FENCED_OUT',
+        `notification broker fenced out stale schedule lease (HTTP 409): ${JSON.stringify(notifyResp.json)}`,
+      );
+    }
     if (notifyResp.status === 503 || notifyResp.status === 429) {
       makeHandlerError(
         'retryable',
@@ -341,18 +370,6 @@ function handleAggregateAndNotify(
       delivered: notificationEmailDoc.delivered,
     }),
   );
-
-  const scheduleLease =
-    plan.scheduleLease && typeof plan.scheduleLease === 'object'
-      ? (plan.scheduleLease as Record<string, unknown>)
-      : null;
-  const leaseEpoch =
-    scheduleLease && typeof scheduleLease.leaseEpoch === 'number'
-      ? scheduleLease.leaseEpoch
-      : null;
-  if (scheduleLease) {
-    (bundle.report as Record<string, unknown>).scheduleLease = scheduleLease;
-  }
 
   // HTTP Call 4 (or 3 if clean): Persist primary machine-readable supply-chain-report.json
   const writeResp = brokerPostJson(

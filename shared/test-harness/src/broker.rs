@@ -529,15 +529,30 @@ fn route_request(ctx: &BrokerContext, method: &str, path: &str, query: &str, bod
             match ctx.supply_chain.upsert_finding(&json_body) {
                 Ok(v) => (200, v),
                 Err(e) => {
-                    let code = if e.to_string().contains("UNAUTHORIZED_") { 403 } else { 400 };
-                    (code, json!({"error": e.to_string()}))
+                    let msg = e.to_string();
+                    let code = if msg.contains("UNAUTHORIZED_") {
+                        403
+                    } else if msg.contains("LEASE_FENCED_OUT") {
+                        409
+                    } else {
+                        400
+                    };
+                    (code, json!({"error": msg}))
                 }
             }
         }
         ("POST", "/v1/supply-chain/notify") => {
             match ctx.supply_chain.deliver_notification(&json_body) {
                 Ok(v) => (200, v),
-                Err(e) => (503, json!({"error": e.to_string()})),
+                Err(e) => {
+                    let msg = e.to_string();
+                    let code = if msg.contains("LEASE_FENCED_OUT") {
+                        409
+                    } else {
+                        503
+                    };
+                    (code, json!({"error": msg}))
+                }
             }
         }
         ("GET", "/v1/supply-chain/notifications") => match ctx.supply_chain.list_notifications() {

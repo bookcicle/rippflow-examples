@@ -336,17 +336,43 @@ impl SupplyChainRegistryAdapter {
         }))
     }
 
-    pub fn complete_schedule_slot(&self, req: &Value) -> Result<Value> {
-        let slot_id = req["scheduleSlotId"].as_str().unwrap_or("default-slot");
-        let status = req["status"].as_str().unwrap_or("COMPLETED");
-        let summary = &req["summary"];
-        let now = req["updatedAt"].as_str().unwrap_or("2026-12-03T02:05:00Z");
-        let supplied_run_id = req["runId"].as_str().filter(|s| !s.is_empty());
-        let supplied_epoch = req["leaseEpoch"].as_i64();
+    fn extract_required_lease<'a>(req: &'a Value, op: &str) -> Result<(&'a str, &'a str, i64)> {
+        let slot_id = req["scheduleSlotId"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "LEASE_FENCED_OUT: {op} requires non-empty scheduleSlotId, runId, and positive leaseEpoch"
+                )
+            })?;
+        let run_id = req["runId"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "LEASE_FENCED_OUT: {op} requires non-empty scheduleSlotId, runId, and positive leaseEpoch"
+                )
+            })?;
+        let lease_epoch = req["leaseEpoch"]
+            .as_i64()
+            .filter(|e| *e > 0)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "LEASE_FENCED_OUT: {op} requires non-empty scheduleSlotId, runId, and positive leaseEpoch"
+                )
+            })?;
+        Ok((slot_id, run_id, lease_epoch))
+    }
 
-        let _g = self.lock.lock().expect("sc lock");
-        let mut conn = Connection::open(&self.db_path)?;
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    fn verify_active_lease_in_tx(
+        tx: &rusqlite::Transaction<'_>,
+        slot_id: &str,
+        run_id: &str,
+        lease_epoch: i64,
+        op: &str,
+    ) -> Result<()> {
         let existing: Option<(String, String, i64)> = tx
             .query_row(
                 "SELECT run_id, status, COALESCE(lease_epoch, 1) FROM sc_scan_runs WHERE schedule_slot_id = ?1",
@@ -355,33 +381,49 @@ impl SupplyChainRegistryAdapter {
             )
             .optional()?;
         let Some((db_run_id, db_status, db_epoch)) = existing else {
-            bail!("LEASE_FENCED_OUT: schedule slot '{slot_id}' does not exist");
+            bail!("LEASE_FENCED_OUT: {op} rejected because schedule slot '{slot_id}' does not exist");
         };
         if db_status != "RUNNING" {
             bail!(
-                "LEASE_FENCED_OUT: schedule slot '{slot_id}' is in status '{db_status}' (active run '{db_run_id}', epoch {db_epoch}), cannot complete"
+                "LEASE_FENCED_OUT: {op} rejected because schedule slot '{slot_id}' is in status '{db_status}' (active run '{db_run_id}', epoch {db_epoch})"
             );
         }
-        if let Some(req_run) = supplied_run_id {
-            if req_run != db_run_id {
-                bail!(
-                    "LEASE_FENCED_OUT: schedule slot '{slot_id}' is owned by run '{db_run_id}', rejecting stale writer '{req_run}'"
-                );
-            }
+        if db_run_id != run_id {
+            bail!(
+                "LEASE_FENCED_OUT: {op} rejected because schedule slot '{slot_id}' is owned by run '{db_run_id}', rejecting stale writer '{run_id}'"
+            );
         }
-        if let Some(req_epoch) = supplied_epoch {
-            if req_epoch != db_epoch {
-                bail!(
-                    "LEASE_FENCED_OUT: schedule slot '{slot_id}' active leaseEpoch is {db_epoch}, rejecting stale epoch {req_epoch}"
-                );
-            }
+        if db_epoch != lease_epoch {
+            bail!(
+                "LEASE_FENCED_OUT: {op} rejected because schedule slot '{slot_id}' active leaseEpoch is {db_epoch}, rejecting stale epoch {lease_epoch}"
+            );
         }
+        Ok(())
+    }
+
+    pub fn complete_schedule_slot(&self, req: &Value) -> Result<Value> {
+        let (slot_id, run_id, lease_epoch) =
+            Self::extract_required_lease(req, "complete_schedule_slot")?;
+        let status = req["status"].as_str().unwrap_or("COMPLETED");
+        let summary = &req["summary"];
+        let now = req["updatedAt"].as_str().unwrap_or("2026-12-03T02:05:00Z");
+
+        let _g = self.lock.lock().expect("sc lock");
+        let mut conn = Connection::open(&self.db_path)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::verify_active_lease_in_tx(
+            &tx,
+            slot_id,
+            run_id,
+            lease_epoch,
+            "complete_schedule_slot",
+        )?;
 
         let updated = tx.execute(
             "UPDATE sc_scan_runs
              SET status = ?1, summary_json = ?2, updated_at = ?3
-             WHERE schedule_slot_id = ?4 AND status = 'RUNNING' AND COALESCE(lease_epoch, 1) = ?5",
-            params![status, summary.to_string(), now, slot_id, db_epoch],
+             WHERE schedule_slot_id = ?4 AND status = 'RUNNING' AND run_id = ?5 AND COALESCE(lease_epoch, 1) = ?6",
+            params![status, summary.to_string(), now, slot_id, run_id, lease_epoch],
         )?;
         ensure!(
             updated == 1,
@@ -391,8 +433,8 @@ impl SupplyChainRegistryAdapter {
         Ok(json!({
             "ok": true,
             "scheduleSlotId": slot_id,
-            "runId": db_run_id,
-            "leaseEpoch": db_epoch,
+            "runId": run_id,
+            "leaseEpoch": lease_epoch,
             "status": status
         }))
     }
@@ -486,9 +528,12 @@ impl SupplyChainRegistryAdapter {
             );
         }
 
+        let (slot_id, run_id, lease_epoch) = Self::extract_required_lease(req, "upsert_finding")?;
+
         let _g = self.lock.lock().expect("sc lock");
         let mut conn = Connection::open(&self.db_path)?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::verify_active_lease_in_tx(&tx, slot_id, run_id, lease_epoch, "upsert_finding")?;
 
         let prior: Option<(String, String, i64)> = tx
             .query_row(
@@ -573,8 +618,11 @@ impl SupplyChainRegistryAdapter {
 
     /// Event-driven local notification delivery with durable deduplication keyed by
     /// `(findingId, affectedRelease, severity, remediationState)` and injectable delivery failure.
-    /// NEVER sends real external emails.
+    /// Validates active schedule lease ownership atomically inside the same transaction so
+    /// reclaimed/stale workers cannot record notifications. NEVER sends real external emails.
     pub fn deliver_notification(&self, req: &Value) -> Result<Value> {
+        let (slot_id, run_id, lease_epoch) =
+            Self::extract_required_lease(req, "deliver_notification")?;
         let finding_id = req["findingId"].as_str().unwrap_or("SCAN_MONITORING");
         let affected_release = req["affectedRelease"].as_str().unwrap_or("release/wasm");
         let severity = req["severity"].as_str().unwrap_or("HIGH");
@@ -587,27 +635,35 @@ impl SupplyChainRegistryAdapter {
             format!("{finding_id}|{affected_release}|{severity}|{remediation_state}")
         };
 
-        // Check durable deduplication BEFORE attempting delivery so retries/duplicates never spam
-        {
-            let _g = self.lock.lock().expect("sc lock");
-            let conn = Connection::open(&self.db_path)?;
-            let exists: Option<i64> = conn
-                .query_row(
-                    "SELECT delivery_count FROM sc_notifications WHERE dedup_key = ?1",
-                    params![dedup_key],
-                    |r| r.get(0),
-                )
-                .ok();
-            if let Some(cnt) = exists {
-                return Ok(json!({
-                    "ok": true,
-                    "delivered": false,
-                    "deduplicatedSuppressed": true,
-                    "dedupKey": dedup_key,
-                    "priorDeliveryCount": cnt,
-                    "mode": "local_mock_delivery"
-                }));
-            }
+        let _g = self.lock.lock().expect("sc lock");
+        let mut conn = Connection::open(&self.db_path)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::verify_active_lease_in_tx(
+            &tx,
+            slot_id,
+            run_id,
+            lease_epoch,
+            "deliver_notification",
+        )?;
+
+        // Check durable deduplication inside the same fenced transaction so retries/duplicates never spam
+        let exists: Option<i64> = tx
+            .query_row(
+                "SELECT delivery_count FROM sc_notifications WHERE dedup_key = ?1",
+                params![dedup_key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(cnt) = exists {
+            tx.commit()?;
+            return Ok(json!({
+                "ok": true,
+                "delivered": false,
+                "deduplicatedSuppressed": true,
+                "dedupKey": dedup_key,
+                "priorDeliveryCount": cnt,
+                "mode": "local_mock_delivery"
+            }));
         }
 
         // Fault injection for email delivery failure (e.g. SMTP/SES outage on hit 1 -> retry succeeds)
@@ -623,9 +679,7 @@ impl SupplyChainRegistryAdapter {
             }
         }
 
-        let _g = self.lock.lock().expect("sc lock");
-        let conn = Connection::open(&self.db_path)?;
-        conn.execute(
+        tx.execute(
             "INSERT INTO sc_notifications (
                 dedup_key, finding_id, affected_release, severity, remediation_state,
                 notification_kind, subject, body_json, delivery_count, created_at
@@ -642,6 +696,7 @@ impl SupplyChainRegistryAdapter {
                 req["createdAt"].as_str().unwrap_or("2026-12-03T02:04:00Z")
             ],
         )?;
+        tx.commit()?;
         Ok(json!({
             "ok": true,
             "delivered": true,
@@ -813,22 +868,15 @@ mod tests {
             .acquire_schedule_slot(&json!({"scheduleSlotId": "2026-12-03T02:00Z", "runId": "r1"}))
             .unwrap();
         assert_eq!(s1["admitted"], true);
+        let epoch1 = s1["leaseEpoch"].as_i64().unwrap();
         let s_overlap = reg
             .acquire_schedule_slot(&json!({"scheduleSlotId": "2026-12-03T03:00Z", "runId": "r2"}))
             .unwrap();
         assert_eq!(s_overlap["admitted"], false);
         assert_eq!(s_overlap["reason"], "OVERLAPPING_SCAN_IN_PROGRESS");
 
-        reg.complete_schedule_slot(&json!({"scheduleSlotId": "2026-12-03T02:00Z", "status": "COMPLETED", "summary": {}}))
-            .unwrap();
-        let s_dup = reg
-            .acquire_schedule_slot(&json!({"scheduleSlotId": "2026-12-03T02:00Z", "runId": "r3"}))
-            .unwrap();
-        assert_eq!(s_dup["admitted"], false);
-        assert_eq!(s_dup["duplicateScheduleEvent"], true);
-
-        // ACCEPTED_RISK rejected without humanApprover
-        assert!(reg
+        // ACCEPTED_RISK rejected without humanApprover (even before lease check)
+        let risk_err = reg
             .upsert_finding(&json!({
                 "findingId": "FND-1",
                 "cveId": "CVE-2026-1",
@@ -836,11 +884,15 @@ mod tests {
                 "impactClass": "PRODUCTION_HOST_IMPACT",
                 "lifecycleState": "ACCEPTED_RISK"
             }))
-            .is_err());
+            .unwrap_err();
+        assert!(risk_err.to_string().contains("UNAUTHORIZED_RISK_ACCEPTANCE"));
 
-        // Notification deduplication
+        // Notification deduplication while lease is active
         let n1 = reg
             .deliver_notification(&json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "r1",
+                "leaseEpoch": epoch1,
                 "findingId": "FND-1",
                 "affectedRelease": "release/wasm",
                 "severity": "CRITICAL",
@@ -851,6 +903,9 @@ mod tests {
         assert_eq!(n1["delivered"], true);
         let n2 = reg
             .deliver_notification(&json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "r1",
+                "leaseEpoch": epoch1,
                 "findingId": "FND-1",
                 "affectedRelease": "release/wasm",
                 "severity": "CRITICAL",
@@ -860,6 +915,20 @@ mod tests {
             .unwrap();
         assert_eq!(n2["delivered"], false);
         assert_eq!(n2["deduplicatedSuppressed"], true);
+
+        reg.complete_schedule_slot(&json!({
+            "scheduleSlotId": "2026-12-03T02:00Z",
+            "runId": "r1",
+            "leaseEpoch": epoch1,
+            "status": "COMPLETED",
+            "summary": {}
+        }))
+        .unwrap();
+        let s_dup = reg
+            .acquire_schedule_slot(&json!({"scheduleSlotId": "2026-12-03T02:00Z", "runId": "r3"}))
+            .unwrap();
+        assert_eq!(s_dup["admitted"], false);
+        assert_eq!(s_dup["duplicateScheduleEvent"], true);
 
         // Unauthorized remediation rejected fail-closed
         assert!(reg
@@ -891,6 +960,88 @@ mod tests {
         let epoch1 = s1["leaseEpoch"].as_i64().unwrap();
         assert_eq!(epoch1, 1);
 
+        // 1b. Missing runId or leaseEpoch fails closed across ALL lease-owned mutations
+        for missing_req in [
+            json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "leaseEpoch": epoch1,
+                "status": "COMPLETED",
+                "summary": {}
+            }),
+            json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "run-crashed-1",
+                "status": "COMPLETED",
+                "summary": {}
+            }),
+        ] {
+            let err = reg.complete_schedule_slot(&missing_req).unwrap_err();
+            assert!(err.to_string().contains("LEASE_FENCED_OUT"), "{err}");
+        }
+        for missing_req in [
+            json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "leaseEpoch": epoch1,
+                "findingId": "FND-MISSING-RUN",
+                "cveId": "CVE-2026-9991",
+                "packageName": "wasmtime",
+                "impactClass": "PRODUCTION_HOST_IMPACT",
+                "lifecycleState": "CONFIRMED",
+                "evidence": {}
+            }),
+            json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "run-crashed-1",
+                "findingId": "FND-MISSING-EPOCH",
+                "cveId": "CVE-2026-9991",
+                "packageName": "wasmtime",
+                "impactClass": "PRODUCTION_HOST_IMPACT",
+                "lifecycleState": "CONFIRMED",
+                "evidence": {}
+            }),
+        ] {
+            let err = reg.upsert_finding(&missing_req).unwrap_err();
+            assert!(err.to_string().contains("LEASE_FENCED_OUT"), "{err}");
+        }
+        for missing_req in [
+            json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "leaseEpoch": epoch1,
+                "findingId": "FND-MISSING-RUN",
+                "affectedRelease": "release/wasm",
+                "severity": "CRITICAL",
+                "remediationState": "patch_available",
+                "notificationKind": "CRITICAL_ESCALATION"
+            }),
+            json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "run-crashed-1",
+                "findingId": "FND-MISSING-EPOCH",
+                "affectedRelease": "release/wasm",
+                "severity": "CRITICAL",
+                "remediationState": "patch_available",
+                "notificationKind": "CRITICAL_ESCALATION"
+            }),
+        ] {
+            let err = reg.deliver_notification(&missing_req).unwrap_err();
+            assert!(err.to_string().contains("LEASE_FENCED_OUT"), "{err}");
+        }
+
+        // Active owner slot 1 writes one legitimate finding before crashing
+        reg.upsert_finding(&json!({
+            "scheduleSlotId": "2026-12-03T02:00Z",
+            "runId": "run-crashed-1",
+            "leaseEpoch": epoch1,
+            "findingId": "FND-BASE-1",
+            "cveId": "CVE-2026-9001",
+            "packageName": "wasmtime",
+            "impactClass": "PRODUCTION_HOST_IMPACT",
+            "lifecycleState": "CONFIRMED",
+            "remediationState": "none",
+            "evidence": {"writer": "run-crashed-1-before-crash"}
+        }))
+        .unwrap();
+
         // 2. While lease is still active (t = 1_030_000 < 1_060_000), another slot is rejected
         let s_active_overlap = reg
             .acquire_schedule_slot(&json!({
@@ -920,7 +1071,44 @@ mod tests {
         let epoch2 = s2["leaseEpoch"].as_i64().unwrap();
         assert_eq!(epoch2, 2);
 
-        // 4. Stale zombie writer from run-crashed-1 is fenced out when attempting to complete slot 1
+        // Snapshot findings, notifications, and runs right after reclaim
+        let findings_before_stale = reg.list_findings().unwrap();
+        let notifs_before_stale = reg.list_notifications().unwrap();
+        let runs_before_stale = reg.list_schedule_runs().unwrap();
+
+        // 4. Stale zombie writer from run-crashed-1 is fenced out on finding upsert, notification, AND completion
+        let stale_upsert = reg.upsert_finding(&json!({
+            "scheduleSlotId": "2026-12-03T02:00Z",
+            "runId": "run-crashed-1",
+            "leaseEpoch": epoch1,
+            "findingId": "FND-BASE-1",
+            "cveId": "CVE-2026-9001",
+            "packageName": "wasmtime",
+            "impactClass": "NOT_AFFECTED",
+            "lifecycleState": "NOT_AFFECTED",
+            "remediationState": "stale_overwrite",
+            "evidence": {"writer": "stale-zombie"}
+        }));
+        assert!(
+            stale_upsert.is_err()
+                && stale_upsert.unwrap_err().to_string().contains("LEASE_FENCED_OUT")
+        );
+
+        let stale_notify = reg.deliver_notification(&json!({
+            "scheduleSlotId": "2026-12-03T02:00Z",
+            "runId": "run-crashed-1",
+            "leaseEpoch": epoch1,
+            "findingId": "FND-BASE-1",
+            "affectedRelease": "release/wasm",
+            "severity": "CRITICAL",
+            "remediationState": "stale_alert",
+            "notificationKind": "CRITICAL_ESCALATION"
+        }));
+        assert!(
+            stale_notify.is_err()
+                && stale_notify.unwrap_err().to_string().contains("LEASE_FENCED_OUT")
+        );
+
         let stale_complete = reg.complete_schedule_slot(&json!({
             "scheduleSlotId": "2026-12-03T02:00Z",
             "runId": "run-crashed-1",
@@ -933,7 +1121,41 @@ mod tests {
                 && stale_complete.unwrap_err().to_string().contains("LEASE_FENCED_OUT")
         );
 
-        // 5. Wrong leaseEpoch on active slot 2 is also fenced out
+        // Verify stale writer left findings, notifications, and schedule runs 100% unchanged
+        assert_eq!(reg.list_findings().unwrap(), findings_before_stale);
+        assert_eq!(reg.list_notifications().unwrap(), notifs_before_stale);
+        assert_eq!(reg.list_schedule_runs().unwrap(), runs_before_stale);
+
+        // 5. Wrong leaseEpoch on active slot 2 is also fenced out across all three mutations
+        let wrong_epoch_upsert = reg.upsert_finding(&json!({
+            "scheduleSlotId": "2026-12-04T02:00Z",
+            "runId": "run-next-nightly-2",
+            "leaseEpoch": epoch1,
+            "findingId": "FND-BASE-1",
+            "cveId": "CVE-2026-9001",
+            "packageName": "wasmtime",
+            "impactClass": "PRODUCTION_HOST_IMPACT",
+            "lifecycleState": "PATCH_AVAILABLE",
+            "evidence": {}
+        }));
+        assert!(
+            wrong_epoch_upsert.is_err()
+                && wrong_epoch_upsert.unwrap_err().to_string().contains("LEASE_FENCED_OUT")
+        );
+        let wrong_epoch_notify = reg.deliver_notification(&json!({
+            "scheduleSlotId": "2026-12-04T02:00Z",
+            "runId": "run-next-nightly-2",
+            "leaseEpoch": epoch1,
+            "findingId": "FND-BASE-1",
+            "affectedRelease": "release/wasm",
+            "severity": "CRITICAL",
+            "remediationState": "patch_available",
+            "notificationKind": "CRITICAL_ESCALATION"
+        }));
+        assert!(
+            wrong_epoch_notify.is_err()
+                && wrong_epoch_notify.unwrap_err().to_string().contains("LEASE_FENCED_OUT")
+        );
         let wrong_epoch = reg.complete_schedule_slot(&json!({
             "scheduleSlotId": "2026-12-04T02:00Z",
             "runId": "run-next-nightly-2",
@@ -945,8 +1167,39 @@ mod tests {
             wrong_epoch.is_err()
                 && wrong_epoch.unwrap_err().to_string().contains("LEASE_FENCED_OUT")
         );
+        assert_eq!(reg.list_findings().unwrap(), findings_before_stale);
+        assert_eq!(reg.list_notifications().unwrap(), notifs_before_stale);
 
-        // 6. Active owner completes slot 2 cleanly with matching runId + leaseEpoch
+        // 6. Active owner updates finding, delivers notification, and completes slot 2 cleanly with epoch 2
+        let ok_upsert = reg
+            .upsert_finding(&json!({
+                "scheduleSlotId": "2026-12-04T02:00Z",
+                "runId": "run-next-nightly-2",
+                "leaseEpoch": epoch2,
+                "findingId": "FND-BASE-1",
+                "cveId": "CVE-2026-9001",
+                "packageName": "wasmtime",
+                "impactClass": "PRODUCTION_HOST_IMPACT",
+                "lifecycleState": "PATCH_AVAILABLE",
+                "remediationState": "patch_available",
+                "evidence": {"writer": "run-next-nightly-2"}
+            }))
+            .unwrap();
+        assert_eq!(ok_upsert["ok"], true);
+        let ok_notify = reg
+            .deliver_notification(&json!({
+                "scheduleSlotId": "2026-12-04T02:00Z",
+                "runId": "run-next-nightly-2",
+                "leaseEpoch": epoch2,
+                "findingId": "FND-BASE-1",
+                "affectedRelease": "release/wasm",
+                "severity": "CRITICAL",
+                "remediationState": "patch_available",
+                "notificationKind": "CRITICAL_ESCALATION"
+            }))
+            .unwrap();
+        assert_eq!(ok_notify["delivered"], true);
+
         let ok2 = reg
             .complete_schedule_slot(&json!({
                 "scheduleSlotId": "2026-12-04T02:00Z",

@@ -3,7 +3,7 @@
   "handlers": {
     "sc.rust": {
       "wasm": "dist/supply_chain_rust.wasm",
-      "wasmSha256": "78f740ef0b4cce896367738ae58ed2a0975836b62f06cdaebb0bdce79a7576ca",
+      "wasmSha256": "f6c0b9df3bafb082aae1cad2975054cc273c815efa2bf464920282cf53f140f4",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
@@ -30,7 +30,7 @@
     },
     "sc.reporter_ts": {
       "wasm": "dist/reporter_ts.wasm",
-      "wasmSha256": "00a0f03dd61ef699b370d8ecd339ef948eb2c0443d493884e35e2209b6f7ade6",
+      "wasmSha256": "b8e9b68baadb1a71a71f91a56c59f5ad8f2d72c89c86d1cc60012330715395da",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {

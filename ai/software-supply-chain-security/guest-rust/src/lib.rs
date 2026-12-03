@@ -483,6 +483,16 @@ fn handle_investigate_finding(
         });
     }
 
+    let lease_epoch = plan["scheduleLease"]["leaseEpoch"]
+        .as_i64()
+        .filter(|e| *e > 0)
+        .ok_or_else(|| {
+            permanent_err(
+                "LEASE_FENCED_OUT",
+                "investigate-finding requires positive plan.scheduleLease.leaseEpoch",
+            )
+        })?;
+
     let items = plan["items"].as_array().cloned().unwrap_or_default();
     let Some(idx) = resolve_shard_index(&shard, &items) else {
         return Ok(HandlerOutcome {
@@ -556,6 +566,9 @@ fn handle_investigate_finding(
             let upsert_resp = post_json(
                 &format!("{broker_url}/v1/supply-chain/findings/upsert"),
                 &json!({
+                    "scheduleSlotId": schedule_slot_id,
+                    "runId": run_id,
+                    "leaseEpoch": lease_epoch,
                     "findingId": finding_id,
                     "cveId": cve_id,
                     "packageName": package_name,
@@ -588,6 +601,15 @@ fn handle_investigate_finding(
                 }),
                 Some(&format!("{run_id}:{finding_id}:det-upsert")),
             )?;
+            if upsert_resp.status == 409 {
+                return Err(permanent_err(
+                    "LEASE_FENCED_OUT",
+                    &format!(
+                        "deterministic finding upsert fenced out (HTTP 409): {}",
+                        body_text(&upsert_resp)
+                    ),
+                ));
+            }
             if upsert_resp.status != 200 {
                 return Err(retryable_err(
                     "FINDING_UPSERT_FAILED",
@@ -736,9 +758,12 @@ fn handle_investigate_finding(
             };
             // Genuine budget exhaustion or prior post-submission timeout -> persist accurate state cleanly!
             // HTTP Call 3: Record partial finding cleanly
-            let _ = post_json(
+            let upsert_resp = post_json(
                 &format!("{broker_url}/v1/supply-chain/findings/upsert"),
                 &json!({
+                    "scheduleSlotId": schedule_slot_id,
+                    "runId": run_id,
+                    "leaseEpoch": lease_epoch,
                     "findingId": finding_id,
                     "cveId": cve_id,
                     "packageName": package_name,
@@ -770,6 +795,22 @@ fn handle_investigate_finding(
                 }),
                 Some(&format!("{run_id}:{finding_id}:budget-upsert")),
             )?;
+            if upsert_resp.status == 409 {
+                return Err(permanent_err(
+                    "LEASE_FENCED_OUT",
+                    &format!(
+                        "budget-deferred finding upsert fenced out (HTTP 409): {}",
+                        body_text(&upsert_resp)
+                    ),
+                ));
+            }
+            if upsert_resp.status != 200 {
+                return Err(retryable_err(
+                    "FINDING_UPSERT_FAILED",
+                    &format!("budget-deferred upsert returned HTTP {}", upsert_resp.status),
+                    Some(50),
+                ));
+            }
             return Ok(HandlerOutcome {
                 outcome: "completed".to_string(),
                 output_pointer: None,
@@ -798,9 +839,12 @@ fn handle_investigate_finding(
         }
         504 => {
             // Post-submission timeout -> broker conservatively retained budget reservation!
-            let _ = post_json(
+            let upsert_resp = post_json(
                 &format!("{broker_url}/v1/supply-chain/findings/upsert"),
                 &json!({
+                    "scheduleSlotId": schedule_slot_id,
+                    "runId": run_id,
+                    "leaseEpoch": lease_epoch,
                     "findingId": finding_id,
                     "cveId": cve_id,
                     "packageName": package_name,
@@ -830,6 +874,22 @@ fn handle_investigate_finding(
                 }),
                 Some(&format!("{run_id}:{finding_id}:timeout-upsert")),
             )?;
+            if upsert_resp.status == 409 {
+                return Err(permanent_err(
+                    "LEASE_FENCED_OUT",
+                    &format!(
+                        "timeout finding upsert fenced out (HTTP 409): {}",
+                        body_text(&upsert_resp)
+                    ),
+                ));
+            }
+            if upsert_resp.status != 200 {
+                return Err(retryable_err(
+                    "FINDING_UPSERT_FAILED",
+                    &format!("timeout upsert returned HTTP {}", upsert_resp.status),
+                    Some(50),
+                ));
+            }
             return Ok(HandlerOutcome {
                 outcome: "completed".to_string(),
                 output_pointer: None,
@@ -999,6 +1059,9 @@ fn handle_investigate_finding(
     let upsert_resp = post_json(
         &format!("{broker_url}/v1/supply-chain/findings/upsert"),
         &json!({
+            "scheduleSlotId": schedule_slot_id,
+            "runId": run_id,
+            "leaseEpoch": lease_epoch,
             "findingId": finding_id,
             "cveId": cve_id,
             "packageName": package_name,
@@ -1049,6 +1112,16 @@ fn handle_investigate_finding(
         }),
         Some(&format!("{run_id}:{finding_id}:upsert")),
     )?;
+    if upsert_resp.status == 409 {
+        return Err(permanent_err(
+            "LEASE_FENCED_OUT",
+            &format!(
+                "broker fenced out stale schedule lease upserting finding '{}' (HTTP 409): {}",
+                finding_id,
+                body_text(&upsert_resp)
+            ),
+        ));
+    }
     if upsert_resp.status != 200 {
         return Err(retryable_err(
             "FINDING_UPSERT_FAILED",
@@ -1159,14 +1232,21 @@ fn handle_close_schedule(
     // HTTP Call 3: Close schedule slot unless this was a duplicate-schedule skip
     let mut slot_completed = false;
     if !skipped_dup {
+        let ep = lease_epoch.filter(|v| *v > 0).ok_or_else(|| {
+            permanent_err(
+                "LEASE_FENCED_OUT",
+                "close-schedule requires positive leaseEpoch to complete active schedule slot",
+            )
+        })?;
         let slot_status = if overall_status == "NO_NOTIFICATION_REQUIRED" {
             "NO_NOTIFICATION_REQUIRED"
         } else {
             "COMPLETED"
         };
-        let mut comp_body = json!({
+        let comp_body = json!({
             "scheduleSlotId": schedule_slot_id,
             "runId": run_id,
+            "leaseEpoch": ep,
             "status": slot_status,
             "summary": {
                 "runId": run_id,
@@ -1176,9 +1256,6 @@ fn handle_close_schedule(
                 "remainingMicroUsd": budget_snap["remainingMicroUsd"],
             }
         });
-        if let Some(ep) = lease_epoch {
-            comp_body["leaseEpoch"] = json!(ep);
-        }
         let comp_resp = post_json(
             &format!("{broker_url}/v1/supply-chain/schedule/complete"),
             &comp_body,

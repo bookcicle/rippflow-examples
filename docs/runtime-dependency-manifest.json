@@ -41,12 +41,12 @@
     "bookcicle/rippflow-core": {
       "baseRef": "origin/release/wasm",
       "pinnedSha": "68b14ded6fd8ef4537602872c151bea138b10f6a",
-      "companionFixLocalSha": "7b55028edced6689dc854ca9726574eb5761e23d",
-      "companionFixSummary": "fix(edge): persist max_invocations in SQLite checkpoints and preserve cap across recovery",
+      "companionFixLocalSha": "989aa0f9c4eeef4c41b0224bd7b2aabbff5e1c0b",
+      "companionFixSummary": "fix(edge): persist max_invocations in SQLite checkpoints (7b55028e) and atomically resolve cap + claim recovery ownership_epoch in one BEGIN IMMEDIATE transaction (989aa0f9)",
       "commitSummary": "feat(wasm): RF-WASM-02 expanded 10-language polyglot certification, WasmGC DRC & 1g-4g packing (#68)",
       "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-core",
       "worktreeBranch": "feat/rf-examples-01-core-wasm",
-      "addendumRefStatus": "PINNED_RELEASE_WASM_PLUS_PERSISTED_CAP_FIX"
+      "addendumRefStatus": "PINNED_RELEASE_WASM_PLUS_ATOMIC_PERSISTED_CAP_RECOVERY"
     },
     "bookcicle/rippflow-cli": {
       "baseRef": "origin/release/wasm",
@@ -62,8 +62,8 @@
     "bookcicle/rippflow-docs": {
       "baseRef": "origin/release/wasm",
       "pinnedSha": "b39982056e183a6f0c040380a16607e8c4f76114",
-      "companionFixLocalSha": "d1d69220c857531030ec19ec98403697facc5aa9",
-      "companionFixSummary": "docs(wasm): document 7 WASM-first enterprise reference applications and App 07 local/synthetic boundaries",
+      "companionFixLocalSha": "c70afa44ec85c7270cb8acf04b4b5efc87487d13",
+      "companionFixSummary": "docs(wasm): document 7 WASM-first enterprise reference applications, App 07 synthetic/simulated boundaries, per-mutation lease fencing, and atomic Core recovery",
       "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot certification & evidence cohort (#124)",
       "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-docs",
       "worktreeBranch": "feat/rf-examples-01-docs-wasm"
@@ -71,8 +71,8 @@
     "bookcicle/ui": {
       "baseRef": "origin/release/wasm",
       "pinnedSha": "e1a9f2339364bd6e10b46be17101925f46ee8950",
-      "companionFixLocalSha": "95550cb818c1eb90f11eb8749187da8326477432",
-      "companionFixSummary": "docs(ui): publish 7 WASM-first enterprise reference applications catalog (/docs/examples/wasm-enterprise/) and App 07 disclosures + additive acceptance cohort",
+      "companionFixLocalSha": "0851d4bdde08d48942780b7bfe8a831f4619c54a",
+      "companionFixSummary": "docs(ui): publish 7 WASM-first enterprise reference applications catalog (/docs/examples/wasm-enterprise/), App 07 per-mutation lease fencing & atomic Core recovery + additive acceptance cohort r2",
       "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot matrix & chained attestation (#1637)",
       "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/ui",
       "worktreeBranch": "feat/rf-examples-01-ui-wasm"

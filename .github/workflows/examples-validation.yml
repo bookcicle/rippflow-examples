@@ -102,9 +102,9 @@ jobs:
     env:
       PINNED_RUST_TOOLCHAIN: "1.100.1"
       PINNED_NODE_VERSION: "24.14.1"
-      PINNED_CORE_SHA: "7b55028edced6689dc854ca9726574eb5761e23d"
+      PINNED_CORE_SHA: "989aa0f9c4eeef4c41b0224bd7b2aabbff5e1c0b"
       PINNED_CLI_SHA: "471d20536303ad6bf72dc6088f8112d7cc2049a1"
-      PINNED_DOCS_SHA: "d1d69220c857531030ec19ec98403697facc5aa9"
+      PINNED_DOCS_SHA: "c70afa44ec85c7270cb8acf04b4b5efc87487d13"
     steps:
       - name: Checkout rippflow-examples (clean checkout, zero prebuilt .wasm or node_modules)
         uses: actions/checkout@v4

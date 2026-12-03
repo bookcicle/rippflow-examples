@@ -969,7 +969,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
     }
 
     # ── Scenario 18: Abandoned RUNNING schedule slot fenced-reclaimed in a later nightly slot ──
-    print("[18/18] Scenario 18: Crashed/abandoned schedule slot fenced-reclaimed; later nightly slot admitted & completed...")
+    print("[18/18] Scenario 18: Crashed/abandoned schedule slot fenced-reclaimed; stale writer fenced across all mutations...")
     s18_ds = work_dir / "scen18/dataset"
     s18_out = work_dir / "scen18/output"
     write_snapshot(s18_ds, "advisories-clean.json")
@@ -988,6 +988,104 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         )
         assert st_c1 == 200 and body_c1["admitted"] is True
         abandoned_epoch = body_c1["leaseEpoch"]
+
+        # Step 1b: Missing runId or leaseEpoch MUST fail closed (HTTP 409 LEASE_FENCED_OUT) on all 3 lease-owned endpoints!
+        missing_lease_checks = [
+            (
+                "/v1/supply-chain/findings/upsert",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "leaseEpoch": abandoned_epoch,
+                    "findingId": "FND-MISSING-RUN",
+                    "cveId": "CVE-2026-9901",
+                    "packageName": "wasmtime",
+                    "impactClass": "NOT_AFFECTED",
+                    "lifecycleState": "NOT_AFFECTED",
+                    "evidence": {},
+                },
+            ),
+            (
+                "/v1/supply-chain/findings/upsert",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "runId": "nightly-crashed-abandoned",
+                    "findingId": "FND-MISSING-EPOCH",
+                    "cveId": "CVE-2026-9901",
+                    "packageName": "wasmtime",
+                    "impactClass": "NOT_AFFECTED",
+                    "lifecycleState": "NOT_AFFECTED",
+                    "evidence": {},
+                },
+            ),
+            (
+                "/v1/supply-chain/notify",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "leaseEpoch": abandoned_epoch,
+                    "findingId": "FND-MISSING-RUN",
+                    "affectedRelease": "release/wasm",
+                    "severity": "HIGH",
+                    "remediationState": "none",
+                    "notificationKind": "PRODUCTION_ALERT",
+                },
+            ),
+            (
+                "/v1/supply-chain/notify",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "runId": "nightly-crashed-abandoned",
+                    "findingId": "FND-MISSING-EPOCH",
+                    "affectedRelease": "release/wasm",
+                    "severity": "HIGH",
+                    "remediationState": "none",
+                    "notificationKind": "PRODUCTION_ALERT",
+                },
+            ),
+            (
+                "/v1/supply-chain/schedule/complete",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "leaseEpoch": abandoned_epoch,
+                    "status": "COMPLETED",
+                    "summary": {},
+                },
+            ),
+            (
+                "/v1/supply-chain/schedule/complete",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "runId": "nightly-crashed-abandoned",
+                    "status": "COMPLETED",
+                    "summary": {},
+                },
+            ),
+        ]
+        for ep_path, bad_payload in missing_lease_checks:
+            st_bad, body_bad = http_json(f"{broker.url}{ep_path}", method="POST", payload=bad_payload)
+            assert st_bad == 409 and "LEASE_FENCED_OUT" in body_bad.get("error", ""), (
+                f"expected 409 LEASE_FENCED_OUT for missing lease field on {ep_path}: got {st_bad} {body_bad}"
+            )
+
+        # Active slot 1 records one benign baseline finding before crashing
+        st_base, body_base = http_json(
+            f"{broker.url}/v1/supply-chain/findings/upsert",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "leaseEpoch": abandoned_epoch,
+                "findingId": "FND-SCEN18-BASE",
+                "cveId": "CVE-2026-9818",
+                "packageName": "wasmtime",
+                "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
+                "severity": "LOW",
+                "impactClass": "NOT_AFFECTED",
+                "lifecycleState": "NOT_AFFECTED",
+                "remediationState": "not_affected",
+                "evidence": {"writer": "slot1-before-crash"},
+            },
+        )
+        assert st_base == 200 and body_base["ok"] is True
 
         # Step 2: While lease is STILL active (t + 10s), an overlapping slot is rejected (non-overlapping invariant holds!)
         st_ov, body_ov = http_json(
@@ -1030,8 +1128,69 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         assert runs_by_slot["2026-12-12T02:00Z"]["status"] == "NO_NOTIFICATION_REQUIRED"
         assert runs_by_slot["2026-12-12T02:00Z"]["leaseEpoch"] > abandoned_epoch
 
-        # Step 5: Stale writer from the abandoned run attempting schedule/complete is fenced out fail-closed (HTTP 409 LEASE_FENCED_OUT)!
-        st_fence, body_fence = http_json(
+        # Snapshot findings, notifications, and runs BEFORE stale-worker mutation attempts
+        _, findings_before = http_json(f"{broker.url}/v1/supply-chain/findings")
+        _, notifs_before = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        _, runs_before = http_json(f"{broker.url}/v1/supply-chain/schedule/runs")
+
+        # Step 5: Stale writer from the abandoned run attempting finding upsert, notification, OR schedule/complete
+        # MUST all fail closed (HTTP 409 LEASE_FENCED_OUT) and leave registry + notification tables 100% unchanged!
+        st_fence_upsert, body_fence_upsert = http_json(
+            f"{broker.url}/v1/supply-chain/findings/upsert",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "leaseEpoch": abandoned_epoch,
+                "findingId": "FND-SCEN18-BASE",
+                "cveId": "CVE-2026-9818",
+                "packageName": "wasmtime",
+                "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
+                "severity": "CRITICAL",
+                "impactClass": "PRODUCTION_HOST_IMPACT",
+                "lifecycleState": "CONFIRMED",
+                "remediationState": "stale_zombie_overwrite",
+                "evidence": {"writer": "stale-zombie"},
+            },
+        )
+        assert st_fence_upsert == 409 and "LEASE_FENCED_OUT" in body_fence_upsert.get("error", "")
+
+        st_fence_new, body_fence_new = http_json(
+            f"{broker.url}/v1/supply-chain/findings/upsert",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "leaseEpoch": abandoned_epoch,
+                "findingId": "FND-STALE-POISON",
+                "cveId": "CVE-2026-9999",
+                "packageName": "wasmtime",
+                "impactClass": "PRODUCTION_HOST_IMPACT",
+                "lifecycleState": "CONFIRMED",
+                "evidence": {"writer": "stale-zombie"},
+            },
+        )
+        assert st_fence_new == 409 and "LEASE_FENCED_OUT" in body_fence_new.get("error", "")
+
+        st_fence_notify, body_fence_notify = http_json(
+            f"{broker.url}/v1/supply-chain/notify",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "leaseEpoch": abandoned_epoch,
+                "findingId": "FND-SCEN18-BASE",
+                "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
+                "severity": "CRITICAL",
+                "remediationState": "stale_zombie_alert",
+                "notificationKind": "CRITICAL_ESCALATION",
+                "subject": "STALE ZOMBIE ALERT",
+                "body": {"stale": True},
+            },
+        )
+        assert st_fence_notify == 409 and "LEASE_FENCED_OUT" in body_fence_notify.get("error", "")
+
+        st_fence_complete, body_fence_complete = http_json(
             f"{broker.url}/v1/supply-chain/schedule/complete",
             method="POST",
             payload={
@@ -1042,7 +1201,138 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "summary": {},
             },
         )
-        assert st_fence == 409 and "LEASE_FENCED_OUT" in body_fence.get("error", "")
+        assert st_fence_complete == 409 and "LEASE_FENCED_OUT" in body_fence_complete.get("error", "")
+
+        _, findings_after = http_json(f"{broker.url}/v1/supply-chain/findings")
+        _, notifs_after = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        _, runs_after = http_json(f"{broker.url}/v1/supply-chain/schedule/runs")
+        assert findings_after == findings_before, "stale worker mutated sc_findings!"
+        assert notifs_after == notifs_before, "stale worker mutated sc_notifications!"
+        assert runs_after == runs_before, "stale worker mutated sc_scan_runs!"
+
+        # Step 6: Mid-run reclaim proof — while a reclaimed slot is actively RUNNING, stale worker cannot write
+        # findings or notifications even against the active slot with a stale epoch, while the active owner succeeds!
+        st_s3, body_s3 = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/acquire",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-13T02:00Z",
+                "runId": "nightly-slot3-stalled",
+                "scheduledUtc": "2026-12-13T02:00:00Z",
+                "nowEpochMs": 1_765_591_200_000,
+                "leaseTtlMs": 30_000,
+            },
+        )
+        assert st_s3 == 200 and body_s3["admitted"] is True
+        slot3_epoch = body_s3["leaseEpoch"]
+
+        st_s4, body_s4 = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/acquire",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-14T02:00Z",
+                "runId": "nightly-slot4-active-owner",
+                "scheduledUtc": "2026-12-14T02:00:00Z",
+                "nowEpochMs": 1_765_677_600_000,
+                "leaseTtlMs": 60_000,
+            },
+        )
+        assert st_s4 == 200 and body_s4["admitted"] is True and body_s4["reclaimedAbandonedSlot"] is True
+        slot4_epoch = body_s4["leaseEpoch"]
+        assert slot4_epoch > slot3_epoch
+
+        _, findings_mid_before = http_json(f"{broker.url}/v1/supply-chain/findings")
+        _, notifs_mid_before = http_json(f"{broker.url}/v1/supply-chain/notifications")
+
+        # Stalled slot 3 worker wakes up while slot 4 is RUNNING -> fenced out on both findings/upsert & notify
+        st_mid_u, body_mid_u = http_json(
+            f"{broker.url}/v1/supply-chain/findings/upsert",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-13T02:00Z",
+                "runId": "nightly-slot3-stalled",
+                "leaseEpoch": slot3_epoch,
+                "findingId": "FND-SCEN18-BASE",
+                "cveId": "CVE-2026-9818",
+                "packageName": "wasmtime",
+                "impactClass": "PRODUCTION_HOST_IMPACT",
+                "lifecycleState": "CONFIRMED",
+                "evidence": {"writer": "stalled-slot3"},
+            },
+        )
+        assert st_mid_u == 409 and "LEASE_FENCED_OUT" in body_mid_u.get("error", "")
+
+        st_mid_n, body_mid_n = http_json(
+            f"{broker.url}/v1/supply-chain/notify",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-13T02:00Z",
+                "runId": "nightly-slot3-stalled",
+                "leaseEpoch": slot3_epoch,
+                "findingId": "FND-SCEN18-BASE",
+                "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
+                "severity": "HIGH",
+                "remediationState": "stalled_slot3",
+                "notificationKind": "PRODUCTION_ALERT",
+            },
+        )
+        assert st_mid_n == 409 and "LEASE_FENCED_OUT" in body_mid_n.get("error", "")
+
+        # Active slot 4 with wrong (stale) leaseEpoch -> also fenced out
+        st_wrong_ep, body_wrong_ep = http_json(
+            f"{broker.url}/v1/supply-chain/findings/upsert",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-14T02:00Z",
+                "runId": "nightly-slot4-active-owner",
+                "leaseEpoch": slot3_epoch,
+                "findingId": "FND-SCEN18-BASE",
+                "cveId": "CVE-2026-9818",
+                "packageName": "wasmtime",
+                "impactClass": "NOT_AFFECTED",
+                "lifecycleState": "NOT_AFFECTED",
+                "evidence": {},
+            },
+        )
+        assert st_wrong_ep == 409 and "LEASE_FENCED_OUT" in body_wrong_ep.get("error", "")
+
+        _, findings_mid_after = http_json(f"{broker.url}/v1/supply-chain/findings")
+        _, notifs_mid_after = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        assert findings_mid_after == findings_mid_before, "stalled worker mutated findings during active reclaim!"
+        assert notifs_mid_after == notifs_mid_before, "stalled worker mutated notifications during active reclaim!"
+
+        # Active slot 4 owner succeeds cleanly with its authoritative (slot, runId, leaseEpoch)
+        st_own_u, _ = http_json(
+            f"{broker.url}/v1/supply-chain/findings/upsert",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-14T02:00Z",
+                "runId": "nightly-slot4-active-owner",
+                "leaseEpoch": slot4_epoch,
+                "findingId": "FND-SCEN18-BASE",
+                "cveId": "CVE-2026-9818",
+                "packageName": "wasmtime",
+                "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
+                "severity": "LOW",
+                "impactClass": "NOT_AFFECTED",
+                "lifecycleState": "NOT_AFFECTED",
+                "remediationState": "not_affected",
+                "evidence": {"writer": "slot4-active-owner"},
+            },
+        )
+        assert st_own_u == 200
+        st_own_c, _ = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/complete",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-14T02:00Z",
+                "runId": "nightly-slot4-active-owner",
+                "leaseEpoch": slot4_epoch,
+                "status": "NO_NOTIFICATION_REQUIRED",
+                "summary": {"activeOwnerVerified": True},
+            },
+        )
+        assert st_own_c == 200
 
         cert18 = verify_supply_chain(s18_out, broker.registry_db)
         results["18_abandoned_slot_fenced_reclaim"] = {
@@ -1052,7 +1342,13 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             "abandonedSlotStatus": runs_by_slot["2026-12-11T02:00Z"]["status"],
             "reclaimedNextSlotStatus": runs_by_slot["2026-12-12T02:00Z"]["status"],
             "reclaimedLeaseEpoch": rep18["scheduleLease"]["leaseEpoch"],
-            "staleWriterFencedHttpStatus": st_fence,
+            "missingLeaseFieldsRejectedCount": len(missing_lease_checks),
+            "staleUpsertFencedHttpStatus": st_fence_upsert,
+            "staleNotifyFencedHttpStatus": st_fence_notify,
+            "staleCompleteFencedHttpStatus": st_fence_complete,
+            "midRunStaleUpsertFencedHttpStatus": st_mid_u,
+            "midRunStaleNotifyFencedHttpStatus": st_mid_n,
+            "registryUnchangedOnStaleAttempts": True,
             "certPassed": cert18["passed"],
         }
 

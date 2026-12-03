@@ -2,10 +2,10 @@
 
 This register records genuine runtime, CLI, SDK, and product capability gaps surfaced during discovery, implementation, and local certification of the seven WASM-first enterprise reference applications against the pinned `release/wasm` baseline:
 
-- `bookcicle/rippflow-core` @ `68b14ded6fd8ef4537602872c151bea138b10f6a` (companion fix `7b55028edced6689dc854ca9726574eb5761e23d`)
+- `bookcicle/rippflow-core` @ `68b14ded6fd8ef4537602872c151bea138b10f6a` (companion fixes `7b55028e` + `989aa0f9c4eeef4c41b0224bd7b2aabbff5e1c0b`)
 - `bookcicle/rippflow-cli` @ `ace646e4b7cf89a2319e11c5f7ddebd678145b97` (companion fixes `eefb0a97` + `471d20536303ad6bf72dc6088f8112d7cc2049a1`)
-- `bookcicle/rippflow-docs` @ `b39982056e183a6f0c040380a16607e8c4f76114` (companion docs `d1d69220c857531030ec19ec98403697facc5aa9`)
-- `bookcicle/ui` @ `e1a9f2339364bd6e10b46be17101925f46ee8950` (companion Docs UI `95550cb818c1eb90f11eb8749187da8326477432`)
+- `bookcicle/rippflow-docs` @ `b39982056e183a6f0c040380a16607e8c4f76114` (companion docs `d1d69220` + `c70afa44ec85c7270cb8acf04b4b5efc87487d13`)
+- `bookcicle/ui` @ `e1a9f2339364bd6e10b46be17101925f46ee8950` (companion Docs UI `95550cb81` + `0851d4bdde08d48942780b7bfe8a831f4619c54a`)
 
 ---
 
@@ -47,7 +47,7 @@ This register records genuine runtime, CLI, SDK, and product capability gaps sur
 - **Reproduction:**
   1. Run `rippflow edge run --workflow-def ... --shards <1001 comma-separated shards>` -> fails at invocation 1000 with no `--max-invocations` CLI flag.
   2. Run `rippflow edge validate --workflow-def ai/software-engineering-agent/workflow.yaml` -> fails closed with `uses rerun_phase rework loops, which are not supported in the deterministic DAG edge runtime`.
-- **Resolution status:** **CLI/Core `max_invocations` RESOLVED** in companion branches `feat/rf-examples-01-core-wasm` (`7b55028e`) and `feat/rf-examples-01-cli-wasm` (`eefb0a97` + `471d2053`): added `--max-invocations <1..=1000000>` and `--tenant <id>` on `edge run`/`recover`/`daemon`, persisted `max_invocations` in SQLite `rippflow_tasks`, and preserved the original cap across `edge recover` in both `< 1000` and `> 1000` directions unless explicitly overridden (verified by bidirectional Core and CLI integration tests). `workflow.edge.json` DAG variants remain used for SQLite crash-recovery certification where `workflow.yaml` uses `rerun_phase`.
+- **Resolution status:** **CLI/Core `max_invocations` RESOLVED** in companion branches `feat/rf-examples-01-core-wasm` (`7b55028e` + `989aa0f9`) and `feat/rf-examples-01-cli-wasm` (`eefb0a97` + `471d2053`): added `--max-invocations <1..=1000000>` and `--tenant <id>` on `edge run`/`recover`/`daemon`, persisted `max_invocations` in SQLite `rippflow_tasks`, and atomically bound persisted/override cap resolution with `ownership_epoch` claim inside a single `BEGIN IMMEDIATE` SQLite transaction (`claim_recovery_ownership_atomic`) across sequential and concurrent `edge recover` (verified by bidirectional + 12-iteration concurrent barrier race Core tests and CLI integration tests). `workflow.edge.json` DAG variants remain used for SQLite crash-recovery certification where `workflow.yaml` uses `rerun_phase`.
 
 ---
 
