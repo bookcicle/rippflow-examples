@@ -3,15 +3,19 @@
   "handlers": {
     "million-file-handler": {
       "wasm": "dist/handler.wasm",
-      "wasmSha256": "6dc1ace223636dbd89891de8c9983e46dd62f27a43fc4a0ede98edeffb972f63",
+      "wasmSha256": "7ea04a17c016e4ab0829c562415397662efaaba7628bc5b0e0def6d811d0faeb",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
         "httpOutbound": {
           "enabled": true,
-          "allowedHosts": ["127.0.0.1"],
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
           "allowedPorts": [],
-          "allowedMethods": ["POST"],
+          "allowedMethods": [
+            "POST"
+          ],
           "requireHttps": false,
           "allowLoopbackForLocalDev": true
         },

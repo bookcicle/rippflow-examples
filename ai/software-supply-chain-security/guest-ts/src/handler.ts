@@ -342,6 +342,18 @@ function handleAggregateAndNotify(
     }),
   );
 
+  const scheduleLease =
+    plan.scheduleLease && typeof plan.scheduleLease === 'object'
+      ? (plan.scheduleLease as Record<string, unknown>)
+      : null;
+  const leaseEpoch =
+    scheduleLease && typeof scheduleLease.leaseEpoch === 'number'
+      ? scheduleLease.leaseEpoch
+      : null;
+  if (scheduleLease) {
+    (bundle.report as Record<string, unknown>).scheduleLease = scheduleLease;
+  }
+
   // HTTP Call 4 (or 3 if clean): Persist primary machine-readable supply-chain-report.json
   const writeResp = brokerPostJson(
     `${brokerUrl}/v1/artifacts/write-json`,
@@ -367,6 +379,7 @@ function handleAggregateAndNotify(
       brokerUrl,
       runId,
       scheduleSlotId,
+      leaseEpoch,
       overallStatus: bundle.overallStatus,
       skippedDuplicateSchedule: skippedDup,
       inspectRepoRel: execCfg.inspectRepoRel ?? null,
@@ -471,6 +484,7 @@ function handlePublishReports(
       brokerUrl,
       runId,
       scheduleSlotId,
+      leaseEpoch: typeof payload.leaseEpoch === 'number' ? payload.leaseEpoch : null,
       overallStatus,
       skippedDuplicateSchedule: skippedDup,
       inspectRepoRel: payload.inspectRepoRel ?? null,

@@ -1,10 +1,11 @@
-# RF-EXAMPLES-01 — Product Feedback, Runtime Defect & Capability Gap Register
+# RF-EXAMPLES-01 + RF-EXAMPLES-07 — Product Feedback, Runtime Defect & Capability Gap Register
 
-This register records genuine runtime, CLI, SDK, and product capability gaps surfaced during discovery, implementation, and local certification of the six WASM-first enterprise reference applications against the pinned `release/wasm` baseline:
+This register records genuine runtime, CLI, SDK, and product capability gaps surfaced during discovery, implementation, and local certification of the seven WASM-first enterprise reference applications against the pinned `release/wasm` baseline:
 
-- `bookcicle/rippflow-core` @ `68b14ded6fd8ef4537602872c151bea138b10f6a`
-- `bookcicle/rippflow-cli` @ `ace646e4b7cf89a2319e11c5f7ddebd678145b97`
-- `bookcicle/rippflow-docs` @ `b39982056e183a6f0c040380a16607e8c4f76114`
+- `bookcicle/rippflow-core` @ `68b14ded6fd8ef4537602872c151bea138b10f6a` (companion fix `7b55028edced6689dc854ca9726574eb5761e23d`)
+- `bookcicle/rippflow-cli` @ `ace646e4b7cf89a2319e11c5f7ddebd678145b97` (companion fixes `eefb0a97` + `471d20536303ad6bf72dc6088f8112d7cc2049a1`)
+- `bookcicle/rippflow-docs` @ `b39982056e183a6f0c040380a16607e8c4f76114` (companion docs `d1d69220c857531030ec19ec98403697facc5aa9`)
+- `bookcicle/ui` @ `e1a9f2339364bd6e10b46be17101925f46ee8950` (companion Docs UI `95550cb818c1eb90f11eb8749187da8326477432`)
 
 ---
 
@@ -46,7 +47,7 @@ This register records genuine runtime, CLI, SDK, and product capability gaps sur
 - **Reproduction:**
   1. Run `rippflow edge run --workflow-def ... --shards <1001 comma-separated shards>` -> fails at invocation 1000 with no `--max-invocations` CLI flag.
   2. Run `rippflow edge validate --workflow-def ai/software-engineering-agent/workflow.yaml` -> fails closed with `uses rerun_phase rework loops, which are not supported in the deterministic DAG edge runtime`.
-- **Resolution plan:** Expose `--max-invocations <N>` cleanly in an isolated companion fix on `feat/rf-examples-01-cli-wasm` (with unit tests); keep `workflow.edge.json` DAG variants for SQLite crash-recovery certification where `workflow.yaml` uses `rerun_phase`.
+- **Resolution status:** **CLI/Core `max_invocations` RESOLVED** in companion branches `feat/rf-examples-01-core-wasm` (`7b55028e`) and `feat/rf-examples-01-cli-wasm` (`eefb0a97` + `471d2053`): added `--max-invocations <1..=1000000>` and `--tenant <id>` on `edge run`/`recover`/`daemon`, persisted `max_invocations` in SQLite `rippflow_tasks`, and preserved the original cap across `edge recover` in both `< 1000` and `> 1000` directions unless explicitly overridden (verified by bidirectional Core and CLI integration tests). `workflow.edge.json` DAG variants remain used for SQLite crash-recovery certification where `workflow.yaml` uses `rerun_phase`.
 
 ---
 

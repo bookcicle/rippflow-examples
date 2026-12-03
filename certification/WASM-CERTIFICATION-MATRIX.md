@@ -1,6 +1,6 @@
 # RF-EXAMPLES-01 + RF-EXAMPLES-07 — WASM Runtime Certification Matrix
 
-- **Generated (UTC):** `2026-12-03T12:16:27Z`
+- **Generated (UTC):** `2026-12-03T13:52:55Z`
 - **All 7 Reference Applications Passed:** `True`
 - **Adversarial Security & Limit Probes Passed:** `True`
 - **Core Replay & C2C Isolation Suite Passed:** `True`
@@ -11,7 +11,7 @@
 |---|---|---|
 | **WASM guest execution** | `PASS` | All 7 apps execute real WASI 0.2 Component Model .wasm artifacts (8 Rust wasm32-wasip2 + 3 TypeScript componentize-js) via Wasmtime 49.0.7 in release/wasm CLI. |
 | **Isolation** | `PASS` | Verified via rippflow-core wasm_round3_replay_and_c2c_isolation_suite (fresh Store per invocation, zero mutable state leaks across tenants) + 0 preopens/env vars. |
-| **Capability enforcement** | `PASS` | unauthorized_import.wasm rejected fail-closed; SSRF 169.254.169.254 denied; air-gapped offline_diag.wasm enforces httpOutbound.enabled=false; unauthorized SWE tool ops rejected 403. |
+| **Capability enforcement** | `PASS` | Positive controls reach guest execution (echoMode=echo); unauthorized_import.wasm rejected (WASM_UNAUTHORIZED_IMPORT); default-deny HTTP, SSRF 169.254.169.254 allowlist denial, and forged X-Rippflow-Auth header denial verified with exact diagnostics; air-gapped offline_diag.wasm enforces httpOutbound.enabled=false. |
 | **Resource limits** | `PASS` | attack-memory-bomb terminated within 32 MiB linear memory cap; attack-infinite-loop terminated at 50M fuel cap. |
 | **Dynamic fan-out** | `PASS` | per_shard partition fan-out reconciled across Million-File (Smoke 100 & Small 1,000 files), Enterprise ETL, Insurance Claims, and AI Model Evaluation. |
 | **Fan-in** | `PASS` | fan_in_all barrier reconciliation verified with fail-closed mismatch detection and interrupted fan-in recovery via SQLite edge recover. |
@@ -31,10 +31,10 @@
 
 | Reference Application | Status | Elapsed (ms) |
 |---|---|---:|
-| `software-engineering-agent` | `PASS` | 8495.63 |
-| `million-file-processing` | `PASS` | 9196.5 |
-| `insurance-claims` | `PASS` | 21411.76 |
-| `enterprise-etl` | `PASS` | 3724.54 |
-| `equipment-diagnostics` | `PASS` | 7543.03 |
-| `model-evaluation` | `PASS` | 23390.49 |
-| `software-supply-chain-security` | `PASS` | 25645.73 |
+| `software-engineering-agent` | `PASS` | 22308.82 |
+| `million-file-processing` | `PASS` | 14732.68 |
+| `insurance-claims` | `PASS` | 38419.35 |
+| `enterprise-etl` | `PASS` | 7474.16 |
+| `equipment-diagnostics` | `PASS` | 18607.31 |
+| `model-evaluation` | `PASS` | 36029.05 |
+| `software-supply-chain-security` | `PASS` | 54708.8 |

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import tomllib
 from pathlib import Path
@@ -25,7 +26,9 @@ from typing import Any
 
 APP_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_EXAMPLES_ROOT = APP_DIR.parent.parent
-DEFAULT_WORKTREE_ROOT = DEFAULT_EXAMPLES_ROOT.parent
+DEFAULT_WORKTREE_ROOT = Path(
+    os.environ.get("RIPPFLOW_WORKTREE_ROOT", str(DEFAULT_EXAMPLES_ROOT.parent))
+)
 DEFAULT_OVERLAY_PATH = APP_DIR / "fixtures/deployed-metadata-overlay.json"
 
 REQUIRED_CATEGORIES = [
@@ -96,10 +99,16 @@ def build_inventory(
     worktree_root: Path = DEFAULT_WORKTREE_ROOT,
     overlay_path: Path = DEFAULT_OVERLAY_PATH,
 ) -> dict[str, Any]:
-    core_dir = worktree_root / "rippflow-core"
-    cli_dir = worktree_root / "rippflow-cli"
-    docs_dir = worktree_root / "rippflow-docs"
-    examples_dir = worktree_root / "rippflow-examples"
+    core_dir = Path(os.environ.get("RIPPFLOW_CORE_DIR", str(worktree_root / "rippflow-core")))
+    cli_dir = Path(os.environ.get("RIPPFLOW_CLI_DIR", str(worktree_root / "rippflow-cli")))
+    docs_dir = Path(os.environ.get("RIPPFLOW_DOCS_DIR", str(worktree_root / "rippflow-docs")))
+    examples_dir = DEFAULT_EXAMPLES_ROOT
+
+    def _rel_examples(p: Path) -> str:
+        try:
+            return str(p.relative_to(worktree_root))
+        except ValueError:
+            return f"rippflow-examples/{p.relative_to(examples_dir)}"
 
     core_toml_path = core_dir / "Cargo.toml"
     core_lock_path = core_dir / "Cargo.lock"
@@ -131,7 +140,7 @@ def build_inventory(
     componentize_js_ver = None
     guest_ts_source_paths: list[str] = []
     for p in guest_ts_pkg_paths:
-        rel = str(p.relative_to(worktree_root))
+        rel = _rel_examples(p)
         guest_ts_source_paths.append(rel)
         try:
             pj = json.loads(p.read_text(encoding="utf-8"))
@@ -146,14 +155,18 @@ def build_inventory(
     if not componentize_js_ver:
         componentize_js_ver = "0.24.0"
 
-    # Discover guest-rust/Cargo.lock files for guest-embedded crate versions
+    # Discover workspace Cargo.lock + any guest-rust/Cargo.lock files for guest-embedded crate versions
     guest_serde_json_ver = None
     guest_wit_bindgen_ver = None
     guest_source_paths: list[str] = []
     if guest_common_toml_path.is_file():
-        guest_source_paths.append(str(guest_common_toml_path.relative_to(worktree_root)))
-    for glock in sorted(examples_dir.glob("**/guest*/Cargo.lock")):
-        guest_source_paths.append(str(glock.relative_to(worktree_root)))
+        guest_source_paths.append(_rel_examples(guest_common_toml_path))
+    lock_candidates = []
+    if (examples_dir / "Cargo.lock").is_file():
+        lock_candidates.append(examples_dir / "Cargo.lock")
+    lock_candidates.extend(sorted(examples_dir.glob("**/guest*/Cargo.lock")))
+    for glock in lock_candidates:
+        guest_source_paths.append(_rel_examples(glock))
         gvers = _load_cargo_lock_versions(glock)
         if not guest_serde_json_ver and gvers.get("serde_json"):
             guest_serde_json_ver = gvers["serde_json"][0]

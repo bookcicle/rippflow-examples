@@ -3,13 +3,15 @@
   "handlers": {
     "swe-agent-wasm": {
       "wasm": "dist/handler.wasm",
-      "wasmSha256": "5c94359e57f4a6127a16af8f75d89badb321119b75d0552ffc2cc81c591475be",
+      "wasmSha256": "ddfb1fa8b9c6af313d974db162c92a692f5fe661beef8a1091ca3c159bea5244",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 10,
       "wasmCapabilities": {
         "httpOutbound": {
           "enabled": true,
-          "allowedHosts": ["127.0.0.1"],
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
           "allowedPorts": [],
           "requireHttps": false,
           "allowLoopbackForLocalDev": true
@@ -27,7 +29,10 @@
       }
     },
     "swe-approval-gate": {
-      "command": ["python3", "scripts/approval_gate_adapter.py"],
+      "command": [
+        "python3",
+        "scripts/approval_gate_adapter.py"
+      ],
       "timeoutSeconds": 30
     }
   }

@@ -89,6 +89,8 @@ fn handle_collect_and_normalize(
         .to_string();
     let missed_previous_slots = extract_config_u64(payload, options, "missedPreviousSlots")
         .unwrap_or(0) as i64;
+    let now_epoch_ms = extract_config_u64(payload, options, "nowEpochMs");
+    let lease_ttl_ms = extract_config_u64(payload, options, "leaseTtlMs");
     let snapshot_rel = extract_config_str(payload, options, "snapshotRel")
         .unwrap_or(DEFAULT_SNAPSHOT_REL)
         .to_string();
@@ -138,15 +140,22 @@ fn handle_collect_and_normalize(
 
     let plan_rel_path = format!("sc-work/{run_id}/normalized-plan.json");
 
-    // HTTP Call 1: Acquire non-overlapping nightly schedule slot
+    // HTTP Call 1: Acquire non-overlapping nightly schedule slot (with TTL lease & fenced reclaim)
+    let mut acq_body = json!({
+        "scheduleSlotId": schedule_slot_id,
+        "runId": run_id,
+        "scheduledUtc": scheduled_utc,
+        "missedPreviousSlots": missed_previous_slots,
+    });
+    if let Some(now_ms) = now_epoch_ms {
+        acq_body["nowEpochMs"] = json!(now_ms);
+    }
+    if let Some(ttl_ms) = lease_ttl_ms {
+        acq_body["leaseTtlMs"] = json!(ttl_ms);
+    }
     let acq_resp = post_json(
         &format!("{broker_url}/v1/supply-chain/schedule/acquire"),
-        &json!({
-            "scheduleSlotId": schedule_slot_id,
-            "runId": run_id,
-            "scheduledUtc": scheduled_utc,
-            "missedPreviousSlots": missed_previous_slots,
-        }),
+        &acq_body,
         Some(&format!("{run_id}:schedule:acquire")),
     )?;
     if acq_resp.status != 200 {
@@ -165,6 +174,10 @@ fn handle_collect_and_normalize(
     let admitted = acq_json["admitted"].as_bool().unwrap_or(false);
     let dup_event = acq_json["duplicateScheduleEvent"].as_bool().unwrap_or(false);
     let missed_detected = acq_json["missedRunDetected"].as_bool().unwrap_or(false);
+    let lease_epoch = acq_json["leaseEpoch"].as_i64().unwrap_or(1);
+    let lease_expires_at_ms = acq_json["leaseExpiresAtMs"].as_i64().unwrap_or(0);
+    let reclaimed_abandoned = acq_json["reclaimedAbandonedSlot"].as_bool().unwrap_or(false);
+    let reclaimed_slots = acq_json["reclaimedSlots"].clone();
 
     if !admitted || dup_event {
         let skip_reason = acq_json["reason"]
@@ -303,7 +316,7 @@ fn handle_collect_and_normalize(
         .unwrap_or_default();
 
     // 100% deterministic in-WASM normalization, deduplication, SemVer matching & 7-class classification
-    let plan = build_normalized_plan(
+    let mut plan = build_normalized_plan(
         &snapshot,
         &prior_findings,
         &run_id,
@@ -312,6 +325,12 @@ fn handle_collect_and_normalize(
         missed_previous_slots,
         &cfg,
     );
+    plan["scheduleLease"] = json!({
+        "leaseEpoch": lease_epoch,
+        "leaseExpiresAtMs": lease_expires_at_ms,
+        "reclaimedAbandonedSlot": reclaimed_abandoned,
+        "reclaimedSlots": reclaimed_slots,
+    });
 
     let admitted_count = plan["deduplicationStats"]["admittedForLlmCount"]
         .as_u64()
@@ -367,6 +386,8 @@ fn handle_collect_and_normalize(
                 "brokerUrl": broker_url,
                 "runId": run_id,
                 "scheduleSlotId": schedule_slot_id,
+                "leaseEpoch": lease_epoch,
+                "reclaimedAbandonedSlot": reclaimed_abandoned,
                 "affectedRelease": affected_release,
                 "skippedDuplicateSchedule": false,
                 "admittedCount": admitted_count,
@@ -1095,6 +1116,7 @@ fn handle_close_schedule(
     let skipped_dup = extract_config_val(payload, options, "skippedDuplicateSchedule")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let lease_epoch = extract_config_u64(payload, options, "leaseEpoch").map(|v| v as i64);
     let inspect_repo_rel = extract_config_str(payload, options, "inspectRepoRel");
     let inspect_repo_mode = extract_config_str(payload, options, "inspectRepoMode").unwrap_or("read");
 
@@ -1142,21 +1164,35 @@ fn handle_close_schedule(
         } else {
             "COMPLETED"
         };
+        let mut comp_body = json!({
+            "scheduleSlotId": schedule_slot_id,
+            "runId": run_id,
+            "status": slot_status,
+            "summary": {
+                "runId": run_id,
+                "overallStatus": overall_status,
+                "committedMicroUsd": budget_snap["committedMicroUsd"],
+                "unknownOutcomeRetainedMicroUsd": budget_snap["unknownOutcomeRetainedMicroUsd"],
+                "remainingMicroUsd": budget_snap["remainingMicroUsd"],
+            }
+        });
+        if let Some(ep) = lease_epoch {
+            comp_body["leaseEpoch"] = json!(ep);
+        }
         let comp_resp = post_json(
             &format!("{broker_url}/v1/supply-chain/schedule/complete"),
-            &json!({
-                "scheduleSlotId": schedule_slot_id,
-                "status": slot_status,
-                "summary": {
-                    "runId": run_id,
-                    "overallStatus": overall_status,
-                    "committedMicroUsd": budget_snap["committedMicroUsd"],
-                    "unknownOutcomeRetainedMicroUsd": budget_snap["unknownOutcomeRetainedMicroUsd"],
-                    "remainingMicroUsd": budget_snap["remainingMicroUsd"],
-                }
-            }),
+            &comp_body,
             Some(&format!("{run_id}:schedule:complete")),
         )?;
+        if comp_resp.status == 409 {
+            return Err(permanent_err(
+                "LEASE_FENCED_OUT",
+                &format!(
+                    "schedule/complete fenced out (HTTP 409): {}",
+                    body_text(&comp_resp)
+                ),
+            ));
+        }
         if comp_resp.status != 200 {
             return Err(retryable_err(
                 "SCHEDULE_COMPLETE_FAILED",

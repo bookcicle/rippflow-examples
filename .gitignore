@@ -47,5 +47,4 @@ shared/target/
 **/guest-rust/target/
 **/guest-offline/target/
 **/guest-cloud/target/
-**/package-lock.json
 

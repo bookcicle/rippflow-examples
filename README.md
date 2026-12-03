@@ -10,24 +10,31 @@ Seven production-oriented enterprise workloads modeled around **Meridian Scienti
 
 ```sh
 # 1. Build shared Meridian Scientific generator, capability broker, verifier, and all 11 WASM components
-scripts/rf-examples build
+#    Verifies all 8 bit-reproducible Rust .wasm digests + 3 locked TypeScript source/package-lock.json
+#    digests against certification/certified-wasm-digests.json BEFORE any pin refresh (fail-closed)
+scripts/rf-examples build --clean-npm --verify-certified-digests
 
-# 2. Validate every workflow, controls policy, handlers manifest, and pinned wasmSha256
+# 2. On a fresh checkout, sync only the 3 non-deterministic TS Wizer runtime pins after step 1 passes
+scripts/rf-examples build --sync-wizer-pins
+
+# 3. Validate every workflow, controls policy, handlers manifest, and pinned wasmSha256
 scripts/rf-examples validate
 
-# 3. Generate and checksum-verify the Meridian Scientific synthetic dataset (smoke|small|standard|large|enterprise)
+# 4. Generate and checksum-verify the Meridian Scientific synthetic dataset (smoke|small|standard|large|enterprise)
 scripts/rf-examples data --profile smoke
 
-# 4. Run all 7 reference application end-to-end & failure-injection suites (75 scenarios + independent verifiers)
+# 5. Run all 7 reference application end-to-end & failure-injection suites (76 scenarios + independent verifiers)
 scripts/rf-examples smoke
 
-# 5. Run the 17-capability WASM runtime certification matrix & reproducible local benchmarks
+# 6. Run the hardened 17-capability WASM certification matrix (14 positive-control + exact-diagnostic probes) & benchmarks
 python3 certification/run_certification_matrix.py
 python3 benchmarks/run_benchmarks.py
 
-# 6. Safely remove generated datasets and temporary artifacts
+# 7. Safely remove generated datasets and temporary artifacts
 scripts/rf-examples clean
 ```
+
+> **Local & App 07 Execution Boundaries:** All seven reference applications run locally (`rippflow dev`) and on SQLite WAL edge (`rippflow edge run` / `edge recover`) using deterministic synthetic datasets and mock LLM providers. **App 07 (`ai/software-supply-chain-security`)** executes exclusively against **synthetic advisory fixtures**, **simulated local email delivery** (`realEmailDeliveryEnabled: false`), **disabled live nightly scheduling** (`realNightlyEnabled: false`), and **disabled repository mutations** (`realRepoMutationsEnabled: false`), with fenced lease-expiry reclaim for abandoned scan slots. Live Cloud WASM execution remains deferred pending Controller capability `wasm-runtime-v1`.
 
 ### Enterprise WASM Reference Catalog
 
@@ -57,10 +64,12 @@ scripts/rf-examples clean
 
 ## Prerequisites
 
-- **`rippflow` CLI** (`release/wasm` build on `PATH` or via `RIPPFLOW_BIN`)
-- **Rust (`cargo` + `rustup target add wasm32-wasip2`)** — compiles all native shared tools and Rust WASM components
-- **Node.js >= 24 (`npm`)** — compiles TypeScript WASM components (`@bytecodealliance/componentize-js`)
-- **Python 3** — runs scenario test suites, `scripts/rf-examples`, and legacy example handlers
+- **Pinned companion `rippflow` CLI (`0.1.4`, Wasmtime `49.0.7`)** on `PATH` or via `RIPPFLOW_BIN`:
+  - **Certified full-portfolio revision:** companion `release/wasm` CLI commit `471d20536303ad6bf72dc6088f8112d7cc2049a1` built against companion Core commit `7b55028edced6689dc854ca9726574eb5761e23d` (derived from `origin/release/wasm` CLI `ace646e4` / Core `68b14ded`). Adds `--max-invocations` and `--tenant` on `edge run` / `edge daemon` and persists `max_invocations` in SQLite checkpoints so `edge recover` preserves both `< 1000` and `> 1000` caps unless explicitly overridden.
+  - **Older `release/wasm` (`ace646e4` / Core `68b14ded`) compatibility:** validates all 7 apps (`scripts/rf-examples validate` 7/7 PASS) and runs local `rippflow dev` workflows and default-cap (`<= 1000`) `edge run`/`recover` runs, but rejects `--max-invocations` and `--tenant` on `edge run` (needed for App 02 1,000-file / 100-shard SQLite edge run and persisted-cap recovery tests).
+- **Rust `1.100.1` (`cargo` + `rustup target add wasm32-wasip2`)** — compiles all native shared tools (`--locked`) and bit-for-bit path-independent Rust WASM components (`--locked`)
+- **Node.js `24.14.1` (`npm ci`)** — compiles TypeScript WASM components (`@bytecodealliance/componentize-js`) strictly from committed `package-lock.json` lockfiles
+- **Python 3** (`pyyaml`) — runs scenario test suites, `scripts/rf-examples`, certification matrix, and legacy example handlers
 - **JDK 21+** (optional, only for legacy `examples/java/` and `examples/polyglot/`)
 
 Build the legacy simulated Rust handler binary and compile the Java handler if running the legacy catalog below:

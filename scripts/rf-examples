@@ -1,40 +1,43 @@
 #!/usr/bin/env python3
 """
-Unified developer task interface for Rippflow WASM-First Enterprise Reference Applications (RF-EXAMPLES-01).
+Unified developer task interface for Rippflow WASM-First Enterprise Reference Applications
+(RF-EXAMPLES-01 + RF-EXAMPLES-07).
 
 Usage:
-  scripts/rf-examples build [--app all|<name>]
+  scripts/rf-examples build [--app all|<name>] [--verify-certified-digests] [--sync-wizer-pins] [--refresh-pins] [--clean-npm]
   scripts/rf-examples validate
   scripts/rf-examples data [--profile smoke|small|standard|large|enterprise] [--out <dir>]
   scripts/rf-examples run <app>
   scripts/rf-examples smoke
   scripts/rf-examples failure-inject
-  scripts/rf-examples benchmark [--iterations 3]
   scripts/rf-examples clean
 """
 import argparse
 import hashlib
 import json
 import os
-import platform
 import shutil
-import statistics
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+CERTIFIED_DIGESTS_PATH = REPO_ROOT / "certification" / "certified-wasm-digests.json"
+WIT_ABI_PATH = REPO_ROOT / "shared" / "wit" / "rippflow-handler-1.0.0.wit"
 DEFAULT_RIPPFLOW = (
     REPO_ROOT.parent / "rippflow-cli" / "target" / "release" / "rippflow"
 )
 
+# Each rust_guests tuple: (guest_subdir, cargo_package, cdylib_wasm_filename, out_rel)
+# Each ts_guests tuple:   (guest_subdir, out_rel)
 APPS = {
     "million-file-processing": {
         "dir": REPO_ROOT / "deterministic" / "million-file-processing",
         "category": "deterministic",
-        "rust_guests": [("guest", "dist/handler.wasm")],
+        "rust_guests": [
+            ("guest", "million-file-processing-guest", "million_file_processing_guest.wasm", "dist/handler.wasm")
+        ],
         "ts_guests": [],
         "controls_workflow": None,
         "workflows": ["workflow.json", "workflow.yaml"],
@@ -42,7 +45,9 @@ APPS = {
     "enterprise-etl": {
         "dir": REPO_ROOT / "deterministic" / "enterprise-etl",
         "category": "deterministic",
-        "rust_guests": [("guest", "dist/handler.wasm")],
+        "rust_guests": [
+            ("guest", "enterprise-etl-wasm", "enterprise_etl_wasm.wasm", "dist/handler.wasm")
+        ],
         "ts_guests": [],
         "controls_workflow": None,
         "workflows": ["workflow.json", "workflow.yaml"],
@@ -50,7 +55,9 @@ APPS = {
     "model-evaluation": {
         "dir": REPO_ROOT / "ai" / "model-evaluation",
         "category": "ai",
-        "rust_guests": [("guest-rust", "dist/evaluator_rust.wasm")],
+        "rust_guests": [
+            ("guest-rust", "model-eval-rust-guest", "model_eval_rust_guest.wasm", "dist/evaluator_rust.wasm")
+        ],
         "ts_guests": [("guest-ts", "dist/scorer_ts.wasm")],
         "controls_workflow": "workflow.yaml",
         "workflows": ["workflow.json", "workflow.yaml"],
@@ -58,7 +65,9 @@ APPS = {
     "software-engineering-agent": {
         "dir": REPO_ROOT / "ai" / "software-engineering-agent",
         "category": "ai",
-        "rust_guests": [("guest", "dist/handler.wasm")],
+        "rust_guests": [
+            ("guest", "swe-agent-wasm-guest", "swe_agent_wasm_guest.wasm", "dist/handler.wasm")
+        ],
         "ts_guests": [],
         "controls_workflow": "workflow.yaml",
         "workflows": ["workflow.json", "workflow.yaml", "workflow.edge.json"],
@@ -66,7 +75,9 @@ APPS = {
     "insurance-claims": {
         "dir": REPO_ROOT / "ai" / "insurance-claims",
         "category": "ai",
-        "rust_guests": [("guest-rust", "dist/claims_rust.wasm")],
+        "rust_guests": [
+            ("guest-rust", "claims-rust-guest", "claims_rust_guest.wasm", "dist/claims_rust.wasm")
+        ],
         "ts_guests": [("guest-ts", "dist/policy_ts.wasm")],
         "controls_workflow": "workflow.yaml",
         "workflows": ["workflow.json", "workflow.yaml", "workflow.edge.json"],
@@ -75,8 +86,8 @@ APPS = {
         "dir": REPO_ROOT / "ai" / "equipment-diagnostics",
         "category": "ai",
         "rust_guests": [
-            ("guest-offline", "dist/offline_diag.wasm"),
-            ("guest-cloud", "dist/cloud_diag.wasm"),
+            ("guest-offline", "offline-diag", "offline_diag.wasm", "dist/offline_diag.wasm"),
+            ("guest-cloud", "cloud-diag", "cloud_diag.wasm", "dist/cloud_diag.wasm"),
         ],
         "ts_guests": [],
         "controls_workflow": "workflow.yaml",
@@ -85,7 +96,9 @@ APPS = {
     "software-supply-chain-security": {
         "dir": REPO_ROOT / "ai" / "software-supply-chain-security",
         "category": "ai",
-        "rust_guests": [("guest-rust", "dist/supply_chain_rust.wasm")],
+        "rust_guests": [
+            ("guest-rust", "supply-chain-rust-guest", "supply_chain_rust_guest.wasm", "dist/supply_chain_rust.wasm")
+        ],
         "ts_guests": [("guest-ts", "dist/reporter_ts.wasm")],
         "controls_workflow": "workflow.yaml",
         "workflows": ["workflow.json", "workflow.yaml", "workflow.remediation.yaml"],
@@ -115,6 +128,28 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def compute_ts_source_bundle_sha256(gdir: Path) -> str:
+    """Deterministic SHA-256 over all TypeScript source inputs, WIT ABI, build script, and npm lockfile."""
+    h = hashlib.sha256()
+    candidates = []
+    for rel in ["package.json", "package-lock.json", "build.mjs", "wit/rippflow-handler-1.0.0.wit"]:
+        p = gdir / rel
+        if p.is_file():
+            candidates.append(rel)
+    for ts in sorted(gdir.glob("*.ts")):
+        candidates.append(ts.name)
+    src_dir = gdir / "src"
+    if src_dir.is_dir():
+        for ts in sorted(src_dir.rglob("*.ts")):
+            candidates.append(str(ts.relative_to(gdir)).replace("\\", "/"))
+    for rel in sorted(set(candidates)):
+        p = gdir / rel
+        h.update(f"FILE:{rel}\n".encode("utf-8"))
+        h.update(p.read_bytes())
+        h.update(b"\nENDFILE\n")
+    return h.hexdigest()
+
+
 def run_cmd(cmd, cwd=None, env=None, capture=False):
     merged_env = os.environ.copy()
     merged_env["RIPPFLOW_BIN"] = find_rippflow()
@@ -130,80 +165,275 @@ def run_cmd(cmd, cwd=None, env=None, capture=False):
     )
 
 
+def reproducible_rustflags() -> str:
+    cargo_home = os.environ.get("CARGO_HOME", str(Path.home() / ".cargo"))
+    base = f"--remap-path-prefix={REPO_ROOT}=/rf-src --remap-path-prefix={cargo_home}=/cargo"
+    existing = os.environ.get("RUSTFLAGS", "").strip()
+    return f"{existing} {base}".strip() if existing else base
+
+
 def build_shared():
-    print("==> Building shared Meridian generator, capability broker & independent verifier...")
-    run_cmd(["cargo", "build", "--release", "--manifest-path", str(REPO_ROOT / "shared" / "Cargo.toml")])
+    print("==> Building shared Meridian generator, capability broker & independent verifier (--locked)...")
+    run_cmd([
+        "cargo",
+        "build",
+        "--locked",
+        "--release",
+        "--manifest-path",
+        str(REPO_ROOT / "shared" / "Cargo.toml"),
+    ])
 
 
-def sync_handler_pins(app_dir: Path):
-    """Pins freshly compiled dist/*.wasm SHA-256 digests in handlers*.json manifests."""
+def load_certified_digests() -> dict:
+    if CERTIFIED_DIGESTS_PATH.is_file():
+        return json.loads(CERTIFIED_DIGESTS_PATH.read_text())
+    return {}
+
+
+def get_pinned_handler_digests(app_dir: Path) -> dict[str, set[str]]:
+    """Returns mapping of relative wasm path (e.g. 'dist/handler.wasm') -> set of pinned digests across handlers*.json."""
+    out: dict[str, set[str]] = {}
+    for hfile in sorted(app_dir.glob("handlers*.json")):
+        data = json.loads(hfile.read_text())
+        for _svc, hspec in data.get("handlers", {}).items():
+            if "wasm" in hspec:
+                rel = hspec["wasm"].lstrip("./")
+                out.setdefault(rel, set()).add(hspec.get("wasmSha256", ""))
+    return out
+
+
+def sync_handler_pins(app_dir: Path, allowed_rels: set[str] | None = None) -> list[dict]:
+    """Updates wasmSha256 in handlers*.json ONLY for allowed_rels (or all if None), returning explicit diffs."""
+    diffs = []
     for hfile in sorted(app_dir.glob("handlers*.json")):
         data = json.loads(hfile.read_text())
         changed = False
-        for _svc, hspec in data.get("handlers", {}).items():
+        for svc, hspec in data.get("handlers", {}).items():
             if "wasm" in hspec:
+                rel = hspec["wasm"].lstrip("./")
+                if allowed_rels is not None and rel not in allowed_rels:
+                    continue
                 wpath = (app_dir / hspec["wasm"]).resolve()
                 if wpath.is_file():
                     digest = sha256_file(wpath)
-                    if hspec.get("wasmSha256") != digest:
+                    old = hspec.get("wasmSha256")
+                    if old != digest:
                         hspec["wasmSha256"] = digest
                         changed = True
+                        diffs.append({
+                            "manifest": str(hfile.relative_to(REPO_ROOT)),
+                            "service": svc,
+                            "wasm": rel,
+                            "oldSha256": old,
+                            "newSha256": digest,
+                        })
         if changed:
             hfile.write_text(json.dumps(data, indent=2) + "\n")
+    return diffs
 
 
-def build_app(name: str):
+def build_app(
+    name: str,
+    certified_map: dict,
+    refresh_pins: bool = False,
+    sync_wizer_pins: bool = False,
+    clean_npm: bool = False,
+) -> list[dict]:
     spec = APPS[name]
     app_dir = spec["dir"]
     rippflow = find_rippflow()
+    pinned_handlers = get_pinned_handler_digests(app_dir)
+    rust_env = {"RUSTFLAGS": reproducible_rustflags()}
+    artifacts_built: list[dict] = []
+    mismatches: list[str] = []
+
     print(f"==> Building WASM guests for {name} ({app_dir})...")
-    for guest_sub, out_rel in spec["rust_guests"]:
-        gdir = app_dir / guest_sub
+    for _guest_sub, pkg_name, crate_wasm, out_rel in spec["rust_guests"]:
         out_path = app_dir / out_rel
         out_path.parent.mkdir(parents=True, exist_ok=True)
         run_cmd(
-            ["cargo", "build", "--target", "wasm32-wasip2", "--release", "--manifest-path", str(gdir / "Cargo.toml")],
-            cwd=gdir,
+            [
+                "cargo",
+                "build",
+                "--locked",
+                "--target",
+                "wasm32-wasip2",
+                "--release",
+                "--manifest-path",
+                str(REPO_ROOT / "Cargo.toml"),
+                "-p",
+                pkg_name,
+            ],
+            cwd=REPO_ROOT,
+            env=rust_env,
         )
-        # Find produced cdylib .wasm
-        wasm_dir = gdir / "target" / "wasm32-wasip2" / "release"
-        candidates = sorted(
-            p for p in wasm_dir.glob("*.wasm") if not p.name.endswith(".d")
-        )
-        if not candidates:
-            raise RuntimeError(f"No .wasm artifact produced in {wasm_dir}")
-        shutil.copy2(candidates[0], out_path)
+        built_wasm = REPO_ROOT / "target" / "wasm32-wasip2" / "release" / crate_wasm
+        if not built_wasm.is_file():
+            raise RuntimeError(f"Expected compiled Rust WASM artifact missing: {built_wasm}")
+        shutil.copy2(built_wasm, out_path)
         digest = sha256_file(out_path)
         run_cmd([rippflow, "wasm", "validate", str(out_path), "--sha256", digest, "--json"], capture=True)
+
+        artifact_key = f"{name}:{out_rel}"
+        cert_entry = (certified_map.get("artifacts") or {}).get(artifact_key)
+        expected_manifest_digests = pinned_handlers.get(out_rel, set())
+
+        if not refresh_pins:
+            if not cert_entry:
+                mismatches.append(
+                    f"[RUST] {artifact_key}: missing entry in certification/certified-wasm-digests.json (actual={digest})"
+                )
+            elif cert_entry.get("certifiedWasmSha256") != digest:
+                mismatches.append(
+                    f"[RUST] {artifact_key}: freshly built SHA-256 {digest} != certified {cert_entry.get('certifiedWasmSha256')}"
+                )
+            if not expected_manifest_digests or expected_manifest_digests != {digest}:
+                mismatches.append(
+                    f"[RUST] {artifact_key}: freshly built SHA-256 {digest} != handlers*.json pinned {sorted(expected_manifest_digests)}"
+                )
+
+        artifacts_built.append({
+            "key": artifact_key,
+            "app": name,
+            "artifact": out_rel,
+            "language": "rust-wasm32-wasip2",
+            "reproducibility": "strict_sha256_bit_reproducible",
+            "bytes": out_path.stat().st_size,
+            "certifiedWasmSha256": digest,
+        })
         print(f"    [rust-wasm] {out_rel}: {out_path.stat().st_size} bytes (sha256={digest[:16]}...)")
 
+    ts_rels_for_sync: set[str] = set()
     for guest_sub, out_rel in spec["ts_guests"]:
         gdir = app_dir / guest_sub
         out_path = app_dir / out_rel
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        if not (gdir / "node_modules").is_dir():
-            run_cmd(["npm", "install", "--no-audit", "--no-fund"], cwd=gdir)
+        lockfile = gdir / "package-lock.json"
+        if not lockfile.is_file():
+            raise SystemExit(
+                f"ERROR: Missing locked npm dependency file {lockfile}. Refusing unlocked npm install."
+            )
+        if clean_npm or not (gdir / "node_modules").is_dir():
+            run_cmd(["npm", "ci", "--no-audit", "--no-fund"], cwd=gdir)
+
+        lock_sha = sha256_file(lockfile)
+        src_bundle_sha = compute_ts_source_bundle_sha256(gdir)
         run_cmd(["node", "build.mjs"], cwd=gdir)
         if not out_path.is_file():
-            # Fallback if build.mjs outputs dist/handler.wasm inside guest_sub
             alt = gdir / "dist" / "handler.wasm"
             if alt.is_file():
                 shutil.copy2(alt, out_path)
         digest = sha256_file(out_path)
         run_cmd([rippflow, "wasm", "validate", str(out_path), "--sha256", digest, "--json"], capture=True)
-        print(f"    [ts-wasm]   {out_rel}: {out_path.stat().st_size} bytes (sha256={digest[:16]}...)")
 
-    sync_handler_pins(app_dir)
+        artifact_key = f"{name}:{out_rel}"
+        cert_entry = (certified_map.get("artifacts") or {}).get(artifact_key)
+        if not refresh_pins:
+            if not cert_entry:
+                mismatches.append(
+                    f"[TS] {artifact_key}: missing entry in certification/certified-wasm-digests.json"
+                )
+            else:
+                if cert_entry.get("packageLockSha256") != lock_sha:
+                    mismatches.append(
+                        f"[TS] {artifact_key}: package-lock.json SHA-256 {lock_sha} != certified {cert_entry.get('packageLockSha256')}"
+                    )
+                if cert_entry.get("certifiedSourceBundleSha256") != src_bundle_sha:
+                    mismatches.append(
+                        f"[TS] {artifact_key}: source+WIT+lockfile bundle SHA-256 {src_bundle_sha} != certified {cert_entry.get('certifiedSourceBundleSha256')}"
+                    )
+
+        ts_rels_for_sync.add(out_rel)
+        artifacts_built.append({
+            "key": artifact_key,
+            "app": name,
+            "artifact": out_rel,
+            "language": "typescript-componentize-js",
+            "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
+            "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
+            "bytes": out_path.stat().st_size,
+            "packageLockSha256": lock_sha,
+            "certifiedSourceBundleSha256": src_bundle_sha,
+            "lastValidatedWasmSha256": digest,
+        })
+        print(
+            f"    [ts-wasm]   {out_rel}: {out_path.stat().st_size} bytes "
+            f"(srcBundle={src_bundle_sha[:16]}..., wizerWasm={digest[:16]}...)"
+        )
+
+    if mismatches:
+        msg = "\n  - ".join(mismatches)
+        raise SystemExit(
+            f"ERROR: Certified digest verification FAILED BEFORE any pin refresh for '{name}':\n  - {msg}\n"
+            "If you intentionally changed guest source code or locked dependencies, re-run with "
+            "`scripts/rf-examples build --refresh-pins` and re-run full certification."
+        )
+
+    if refresh_pins:
+        diffs = sync_handler_pins(app_dir, allowed_rels=None)
+        for d in diffs:
+            print(
+                f"    [pin-refresh] {d['manifest']} ({d['service']}): "
+                f"{str(d['oldSha256'])[:16]}... -> {d['newSha256'][:16]}..."
+            )
+    elif sync_wizer_pins and ts_rels_for_sync:
+        # Strictly ONLY sync the Wizer-nondeterministic TS pins AFTER source+lockfile+Rust bit-for-bit verification passed!
+        diffs = sync_handler_pins(app_dir, allowed_rels=ts_rels_for_sync)
+        for d in diffs:
+            print(
+                f"    [wizer-pin-sync] {d['manifest']} ({d['service']}): "
+                f"{str(d['oldSha256'])[:16]}... -> {d['newSha256'][:16]}..."
+            )
+
+    return artifacts_built
+
+
+def write_certified_digests_manifest(all_built: list[dict]):
+    rustc_ver = subprocess.check_output(["rustc", "--version"], text=True).strip()
+    node_ver = subprocess.check_output(["node", "--version"], text=True).strip()
+    rippflow_ver = subprocess.check_output([find_rippflow(), "--version"], text=True).strip()
+    doc = {
+        "schemaVersion": 1,
+        "workOrder": "RF-EXAMPLES-01+RF-EXAMPLES-07",
+        "toolchain": {
+            "rustc": rustc_ver,
+            "node": node_ver,
+            "rippflowCli": rippflow_ver,
+            "witAbiSha256": sha256_file(WIT_ABI_PATH),
+            "workspaceCargoLockSha256": sha256_file(REPO_ROOT / "Cargo.lock"),
+            "sharedCargoLockSha256": sha256_file(REPO_ROOT / "shared" / "Cargo.lock"),
+        },
+        "artifacts": {item["key"]: {k: v for k, v in item.items() if k != "key"} for item in all_built},
+    }
+    CERTIFIED_DIGESTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CERTIFIED_DIGESTS_PATH.write_text(json.dumps(doc, indent=2) + "\n")
+    print(f"==> Updated certified digest manifest: {CERTIFIED_DIGESTS_PATH}")
 
 
 def cmd_build(args):
+    if args.refresh_pins and args.verify_certified_digests:
+        raise SystemExit("ERROR: --refresh-pins and --verify-certified-digests are mutually exclusive.")
     build_shared()
+    certified_map = load_certified_digests()
     targets = list(APPS.keys()) if args.app == "all" else [args.app]
+    all_built: list[dict] = []
     for name in targets:
         if name not in APPS:
             raise SystemExit(f"Unknown app '{name}'. Valid: {', '.join(APPS.keys())}")
-        build_app(name)
-    print("OK: All shared tools and WASM guest components compiled and validated.")
+        all_built.extend(
+            build_app(
+                name,
+                certified_map=certified_map,
+                refresh_pins=args.refresh_pins,
+                sync_wizer_pins=args.sync_wizer_pins,
+                clean_npm=args.clean_npm,
+            )
+        )
+    if args.refresh_pins and args.app == "all":
+        write_certified_digests_manifest(all_built)
+    print(
+        "OK: All shared tools and WASM guest components compiled, validated, and checked against certified digests."
+    )
 
 
 def cmd_validate(_args):
@@ -308,8 +538,28 @@ def main():
     p = argparse.ArgumentParser(description="Rippflow WASM-First Enterprise Examples Runner")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    pb = sub.add_parser("build", help="Build shared tools and WASM guest components")
+    pb = sub.add_parser("build", help="Build shared tools and WASM guest components (verifies certified digests by default)")
     pb.add_argument("--app", default="all")
+    pb.add_argument(
+        "--verify-certified-digests",
+        action="store_true",
+        help="Strict fail-closed verification against committed certified digests without mutating manifests (default behavior)",
+    )
+    pb.add_argument(
+        "--sync-wizer-pins",
+        action="store_true",
+        help="After passing strict Rust bit-for-bit and TS source+lockfile checks, sync only the 3 non-deterministic TS Wizer pins for local/CI execution",
+    )
+    pb.add_argument(
+        "--refresh-pins",
+        action="store_true",
+        help="Maintainer-only explicit digest refresh into handlers*.json and certification/certified-wasm-digests.json",
+    )
+    pb.add_argument(
+        "--clean-npm",
+        action="store_true",
+        help="Force fresh `npm ci` install for all TypeScript WASM guests",
+    )
     pb.set_defaults(func=cmd_build)
 
     pv = sub.add_parser("validate", help="Validate all workflows, controls, handlers, and WASM artifacts")
@@ -324,10 +574,10 @@ def main():
     pr.add_argument("app")
     pr.set_defaults(func=cmd_run)
 
-    ps = sub.add_parser("smoke", help="Run smoke and end-to-end verification across all 6 apps")
+    ps = sub.add_parser("smoke", help="Run smoke and end-to-end verification across all 7 apps")
     ps.set_defaults(func=cmd_smoke)
 
-    pf = sub.add_parser("failure-inject", help="Run all 6 failure-injection and recovery suites")
+    pf = sub.add_parser("failure-inject", help="Run all 7 failure-injection and recovery suites")
     pf.set_defaults(func=cmd_smoke)
 
     pc = sub.add_parser("clean", help="Safely remove generated datasets and temporary run directories")

@@ -1,9 +1,15 @@
 {
   "schemaVersion": 1,
-  "workOrder": "RF-EXAMPLES-01",
-  "recordedAtUtc": "2026-12-03T10:42:00Z",
+  "workOrder": "RF-EXAMPLES-01+RF-EXAMPLES-07",
+  "recordedAtUtc": "2026-12-03T13:50:00Z",
   "localOnly": true,
   "worktreeRoot": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01",
+  "pinnedToolchains": {
+    "rustc": "1.100.1",
+    "rustTarget": "wasm32-wasip2",
+    "node": "24.14.1",
+    "python": "3.13+"
+  },
   "frozenContracts": {
     "witAbiVersion": "rippflow:handler@1.0.0",
     "witWorld": "rippflow-handler",
@@ -35,34 +41,41 @@
     "bookcicle/rippflow-core": {
       "baseRef": "origin/release/wasm",
       "pinnedSha": "68b14ded6fd8ef4537602872c151bea138b10f6a",
+      "companionFixLocalSha": "7b55028edced6689dc854ca9726574eb5761e23d",
+      "companionFixSummary": "fix(edge): persist max_invocations in SQLite checkpoints and preserve cap across recovery",
       "commitSummary": "feat(wasm): RF-WASM-02 expanded 10-language polyglot certification, WasmGC DRC & 1g-4g packing (#68)",
       "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-core",
       "worktreeBranch": "feat/rf-examples-01-core-wasm",
-      "addendumRefStatus": "MATCHED_EXACT"
+      "addendumRefStatus": "PINNED_RELEASE_WASM_PLUS_PERSISTED_CAP_FIX"
     },
     "bookcicle/rippflow-cli": {
       "baseRef": "origin/release/wasm",
       "pinnedSha": "ace646e4b7cf89a2319e11c5f7ddebd678145b97",
-      "companionFixLocalSha": "eefb0a97394a4e1e06a8445118f47baca86b27db",
-      "companionFixSummary": "feat(edge): add --max-invocations and --tenant flags for large shard runs and recovery parity",
+      "companionFixLocalSha": "471d20536303ad6bf72dc6088f8112d7cc2049a1",
+      "companionFixSummary": "feat(edge): add --max-invocations/--tenant flags (eefb0a97) + preserve persisted max_invocations across edge recover/daemon unless explicitly overridden (471d2053)",
       "supersededFeatureHeadSha": "51ecf37ddf5eaf7c59b6001a846baac6aff87823",
       "commitSummary": "feat(wasm): RF-WASM-02 polyglot CLI scaffolds, doctor checks, wasm-1g..4g limits & tests (#305)",
       "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-cli",
       "worktreeBranch": "feat/rf-examples-01-cli-wasm",
-      "addendumRefStatus": "UPDATED_TO_WAVE2_SQUASH_SHA_PLUS_LOCAL_FIX"
+      "addendumRefStatus": "UPDATED_TO_WAVE2_SQUASH_SHA_PLUS_LOCAL_FIXES"
     },
     "bookcicle/rippflow-docs": {
       "baseRef": "origin/release/wasm",
       "pinnedSha": "b39982056e183a6f0c040380a16607e8c4f76114",
+      "companionFixLocalSha": "d1d69220c857531030ec19ec98403697facc5aa9",
+      "companionFixSummary": "docs(wasm): document 7 WASM-first enterprise reference applications and App 07 local/synthetic boundaries",
       "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot certification & evidence cohort (#124)",
       "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-docs",
       "worktreeBranch": "feat/rf-examples-01-docs-wasm"
     },
     "bookcicle/ui": {
       "baseRef": "origin/release/wasm",
-      "pinnedSha": "e1a9f2339",
+      "pinnedSha": "e1a9f2339364bd6e10b46be17101925f46ee8950",
+      "companionFixLocalSha": "95550cb818c1eb90f11eb8749187da8326477432",
+      "companionFixSummary": "docs(ui): publish 7 WASM-first enterprise reference applications catalog (/docs/examples/wasm-enterprise/) and App 07 disclosures + additive acceptance cohort",
       "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot matrix & chained attestation (#1637)",
-      "notes": "Read-only reference pin from local bookcicle-ui-mono/ui checkout after fetching origin/release/wasm"
+      "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/ui",
+      "worktreeBranch": "feat/rf-examples-01-ui-wasm"
     },
     "bookcicle/rippflow-examples": {
       "baseRef": "origin/main",
@@ -74,8 +87,8 @@
     }
   },
   "stagedExecutionReadiness": {
-    "localWasmExecution": "TARGET_CERTIFIED_IN_RF_EXAMPLES_01",
-    "nativeDeviceEdgeExecution": "TARGET_CERTIFIED_IN_RF_EXAMPLES_01",
+    "localWasmExecution": "CERTIFIED_7_APPS_11_COMPONENTS_76_SCENARIOS",
+    "nativeDeviceEdgeExecution": "CERTIFIED_SQLITE_EDGE_RUN_AND_PERSISTED_CAP_RECOVER",
     "durableCloudExecution": "DEFERRED_PENDING_CONTROLLER_WASM_RUNTIME_V1",
     "replayableCloudExecution": "DEFERRED_PENDING_REPLAYABLE_BRANCH_INTEGRATION",
     "sharedCloudExecution": "DEFERRED_PENDING_SHARED_CLOUD_WASM_ENABLEMENT"

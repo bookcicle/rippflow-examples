@@ -3,7 +3,7 @@
   "handlers": {
     "claims.rust": {
       "wasm": "dist/claims_rust.wasm",
-      "wasmSha256": "7df562ecc8780b21108d2a7289a1a75c3ce2169f09d01af3e5a94d3706dbaeb3",
+      "wasmSha256": "78768304ec7393f6e96caeb25cee548d59df992fdb524f102ed7fd969f273b85",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
@@ -30,7 +30,7 @@
     },
     "claims.policy_ts": {
       "wasm": "dist/policy_ts.wasm",
-      "wasmSha256": "656562e71013415992cc52ae3773ed154620201d36b2a4bdb936c7ad7565f970",
+      "wasmSha256": "3bd88e1dd69f2769c6836c6d40ab24378d3cd8caf16728d58ffa203a4519b66b",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {

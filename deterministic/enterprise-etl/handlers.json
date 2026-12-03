@@ -3,13 +3,15 @@
   "handlers": {
     "etl-worker": {
       "wasm": "dist/handler.wasm",
-      "wasmSha256": "aa440c3cd3ba733e8dfc96dbea12993f45de649a56af6969b427441f7460e9a2",
+      "wasmSha256": "d9fcea7faf2f5da5d389c39713263e9e7a9858a193b137da24c3bed54de4ab50",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
         "httpOutbound": {
           "enabled": true,
-          "allowedHosts": ["127.0.0.1"],
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
           "allowedPorts": [],
           "requireHttps": false,
           "allowLoopbackForLocalDev": true

@@ -3,7 +3,7 @@
   "handlers": {
     "diag.offline": {
       "wasm": "dist/offline_diag.wasm",
-      "wasmSha256": "2cb77e54f3c5c024fd6efcfac13253f032b7f6d9ab697358ee1df1032975675b",
+      "wasmSha256": "fcf8539e5881f07ccd0539c320a61fb634fe259c12f95d45266ca4d41e38162d",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {

@@ -4,11 +4,14 @@
 
 use anyhow::{bail, ensure, Context, Result};
 use failure_injection::{FaultAction, FaultBoundary, FaultInjector};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const DEFAULT_SCHEDULE_LEASE_TTL_MS: i64 = 3_600_000;
 
 pub const VALID_FINDING_LIFECYCLE_STATES: &[&str] = &[
     "NEW",
@@ -71,7 +74,10 @@ impl SupplyChainRegistryAdapter {
                 status TEXT NOT NULL,
                 missed_previous_slots INTEGER NOT NULL DEFAULT 0,
                 summary_json TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                lease_epoch INTEGER NOT NULL DEFAULT 1,
+                lease_expires_at_ms INTEGER NOT NULL DEFAULT 0,
+                reclaimed_from_run_id TEXT
              );
              CREATE TABLE IF NOT EXISTS sc_notifications (
                 dedup_key TEXT PRIMARY KEY,
@@ -93,6 +99,19 @@ impl SupplyChainRegistryAdapter {
                 created_at TEXT NOT NULL
              );",
         )?;
+        // Backward-compatible schema migrations for existing SQLite registries
+        let _ = conn.execute(
+            "ALTER TABLE sc_scan_runs ADD COLUMN lease_epoch INTEGER NOT NULL DEFAULT 1",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE sc_scan_runs ADD COLUMN lease_expires_at_ms INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE sc_scan_runs ADD COLUMN reclaimed_from_run_id TEXT",
+            [],
+        );
         Ok(Self {
             db_path,
             read_only_root,
@@ -101,7 +120,16 @@ impl SupplyChainRegistryAdapter {
         })
     }
 
-    /// Non-overlapping nightly schedule lease + duplicate schedule event deduplication + missed-run detection.
+    fn now_epoch_ms() -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            .min(i64::MAX as u128) as i64
+    }
+
+    /// Non-overlapping nightly schedule lease with TTL expiry, fenced reclaim for abandoned
+    /// `RUNNING` runs, duplicate schedule event deduplication, and missed-run detection.
     pub fn acquire_schedule_slot(&self, req: &Value) -> Result<Value> {
         let slot_id = req["scheduleSlotId"]
             .as_str()
@@ -110,38 +138,88 @@ impl SupplyChainRegistryAdapter {
         let run_id = req["runId"].as_str().unwrap_or("manual-run");
         let scheduled_utc = req["scheduledUtc"].as_str().unwrap_or("2026-12-03T02:00:00Z");
         let missed_slots = req["missedPreviousSlots"].as_i64().unwrap_or(0);
+        let now_ms = req["nowEpochMs"].as_i64().unwrap_or_else(Self::now_epoch_ms);
+        let lease_ttl_ms = req["leaseTtlMs"]
+            .as_i64()
+            .filter(|&v| v > 0)
+            .unwrap_or(DEFAULT_SCHEDULE_LEASE_TTL_MS);
+        let expires_at_ms = now_ms.saturating_add(lease_ttl_ms);
 
         let _g = self.lock.lock().expect("sc lock");
         let mut conn = Connection::open(&self.db_path)?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
-        // Check for active overlapping scan run on another slot
-        let active_other: Option<(String, String)> = tx
-            .query_row(
-                "SELECT schedule_slot_id, run_id FROM sc_scan_runs WHERE status = 'RUNNING' AND schedule_slot_id != ?1 LIMIT 1",
-                params![slot_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .ok();
-        if let Some((other_slot, other_run)) = active_other {
-            tx.commit()?;
-            return Ok(json!({
-                "admitted": false,
-                "reason": "OVERLAPPING_SCAN_IN_PROGRESS",
-                "activeScheduleSlotId": other_slot,
-                "activeRunId": other_run
+        // Check all other RUNNING slots: active unexpired leases block overlap; expired leases are fenced-reclaimed.
+        let other_running: Vec<(String, String, i64, i64)> = {
+            let mut stmt = tx.prepare(
+                "SELECT schedule_slot_id, run_id, COALESCE(lease_epoch, 1), COALESCE(lease_expires_at_ms, 0)
+                 FROM sc_scan_runs
+                 WHERE status = 'RUNNING' AND schedule_slot_id != ?1
+                 ORDER BY lease_epoch ASC, schedule_slot_id ASC",
+            )?;
+            let rows = stmt
+                .query_map(params![slot_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            rows
+        };
+
+        for (other_slot, other_run, other_epoch, other_expires) in &other_running {
+            if *other_expires > now_ms {
+                tx.commit()?;
+                return Ok(json!({
+                    "admitted": false,
+                    "reason": "OVERLAPPING_SCAN_IN_PROGRESS",
+                    "activeScheduleSlotId": other_slot,
+                    "activeRunId": other_run,
+                    "activeLeaseEpoch": other_epoch,
+                    "activeLeaseExpiresAtMs": other_expires
+                }));
+            }
+        }
+
+        let mut reclaimed_slots: Vec<Value> = Vec::new();
+        for (other_slot, other_run, other_epoch, other_expires) in &other_running {
+            let reclaim_summary = json!({
+                "reclaimed": true,
+                "reason": "LEASE_EXPIRED_ABANDONED",
+                "reclaimedByScheduleSlotId": slot_id,
+                "reclaimedByRunId": run_id,
+                "reclaimedAtEpochMs": now_ms,
+                "previousLeaseEpoch": other_epoch,
+                "previousLeaseExpiresAtMs": other_expires
+            });
+            tx.execute(
+                "UPDATE sc_scan_runs
+                 SET status = 'ABANDONED_RECLAIMED', summary_json = ?1, updated_at = ?2
+                 WHERE schedule_slot_id = ?3 AND status = 'RUNNING' AND COALESCE(lease_epoch, 1) = ?4",
+                params![reclaim_summary.to_string(), scheduled_utc, other_slot, other_epoch],
+            )?;
+            reclaimed_slots.push(json!({
+                "scheduleSlotId": other_slot,
+                "runId": other_run,
+                "previousLeaseEpoch": other_epoch,
+                "expiredAtEpochMs": other_expires
             }));
         }
 
+        let next_epoch: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(lease_epoch), 0) + 1 FROM sc_scan_runs",
+            [],
+            |r| r.get(0),
+        )?;
+
         // Check duplicate scheduled execution for the same schedule slot
-        let existing: Option<(String, String)> = tx
+        let existing: Option<(String, String, i64, i64)> = tx
             .query_row(
-                "SELECT run_id, status FROM sc_scan_runs WHERE schedule_slot_id = ?1",
+                "SELECT run_id, status, COALESCE(lease_epoch, 1), COALESCE(lease_expires_at_ms, 0)
+                 FROM sc_scan_runs WHERE schedule_slot_id = ?1",
                 params![slot_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
-            .ok();
-        if let Some((prev_run, prev_status)) = existing {
+            .optional()?;
+        if let Some((prev_run, prev_status, prev_epoch, prev_expires)) = existing {
             if prev_status == "COMPLETED" || prev_status == "NO_NOTIFICATION_REQUIRED" {
                 tx.commit()?;
                 return Ok(json!({
@@ -149,45 +227,110 @@ impl SupplyChainRegistryAdapter {
                     "duplicateScheduleEvent": true,
                     "reason": "DUPLICATE_SCHEDULE_SLOT_ALREADY_COMPLETED",
                     "previousRunId": prev_run,
-                    "previousStatus": prev_status
+                    "previousStatus": prev_status,
+                    "previousLeaseEpoch": prev_epoch
                 }));
             }
-            if prev_status == "RUNNING" && prev_run != run_id {
+            if prev_status == "RUNNING" && prev_run != run_id && prev_expires > now_ms {
                 tx.commit()?;
                 return Ok(json!({
                     "admitted": false,
                     "duplicateScheduleEvent": true,
                     "reason": "DUPLICATE_SCHEDULE_SLOT_RUNNING",
-                    "previousRunId": prev_run
+                    "previousRunId": prev_run,
+                    "activeLeaseEpoch": prev_epoch,
+                    "activeLeaseExpiresAtMs": prev_expires
                 }));
             }
-            // Allow same-slot resume / retry if previously FAILED or same run_id
+            if prev_status == "RUNNING" && prev_run == run_id {
+                // Same-run idempotent resume/heartbeat preserves its active lease_epoch
+                tx.execute(
+                    "UPDATE sc_scan_runs
+                     SET lease_expires_at_ms = ?1, updated_at = ?2
+                     WHERE schedule_slot_id = ?3 AND run_id = ?4 AND COALESCE(lease_epoch, 1) = ?5",
+                    params![expires_at_ms, scheduled_utc, slot_id, run_id, prev_epoch],
+                )?;
+                tx.commit()?;
+                return Ok(json!({
+                    "admitted": true,
+                    "resumedSlot": true,
+                    "reclaimedAbandonedSlot": !reclaimed_slots.is_empty(),
+                    "reclaimedSlots": reclaimed_slots,
+                    "scheduleSlotId": slot_id,
+                    "runId": run_id,
+                    "leaseEpoch": prev_epoch,
+                    "leaseExpiresAtMs": expires_at_ms,
+                    "missedRunDetected": missed_slots > 0,
+                    "missedPreviousSlots": missed_slots
+                }));
+            }
+            // Fenced takeover of an expired RUNNING same-slot run, or retry of FAILED / ABANDONED_RECLAIMED
+            let same_slot_reclaimed = prev_status == "RUNNING" || prev_status == "ABANDONED_RECLAIMED";
+            if same_slot_reclaimed {
+                reclaimed_slots.push(json!({
+                    "scheduleSlotId": slot_id,
+                    "runId": prev_run,
+                    "previousLeaseEpoch": prev_epoch,
+                    "expiredAtEpochMs": prev_expires
+                }));
+            }
             tx.execute(
-                "UPDATE sc_scan_runs SET run_id = ?1, status = 'RUNNING', updated_at = ?2 WHERE schedule_slot_id = ?3",
-                params![run_id, scheduled_utc, slot_id],
+                "UPDATE sc_scan_runs
+                 SET run_id = ?1,
+                     status = 'RUNNING',
+                     lease_epoch = ?2,
+                     lease_expires_at_ms = ?3,
+                     reclaimed_from_run_id = ?4,
+                     updated_at = ?5
+                 WHERE schedule_slot_id = ?6",
+                params![run_id, next_epoch, expires_at_ms, prev_run, scheduled_utc, slot_id],
             )?;
             tx.commit()?;
             return Ok(json!({
                 "admitted": true,
                 "resumedSlot": true,
+                "reclaimedAbandonedSlot": !reclaimed_slots.is_empty(),
+                "reclaimedSlots": reclaimed_slots,
+                "reclaimedFromRunId": prev_run,
                 "scheduleSlotId": slot_id,
                 "runId": run_id,
+                "leaseEpoch": next_epoch,
+                "leaseExpiresAtMs": expires_at_ms,
                 "missedRunDetected": missed_slots > 0,
                 "missedPreviousSlots": missed_slots
             }));
         }
 
+        let first_reclaimed_run: Option<String> = reclaimed_slots
+            .first()
+            .and_then(|v| v["runId"].as_str())
+            .map(ToString::to_string);
         tx.execute(
-            "INSERT INTO sc_scan_runs (schedule_slot_id, run_id, scheduled_utc, status, missed_previous_slots, summary_json, updated_at)
-             VALUES (?1, ?2, ?3, 'RUNNING', ?4, '{}', ?5)",
-            params![slot_id, run_id, scheduled_utc, missed_slots, scheduled_utc],
+            "INSERT INTO sc_scan_runs (
+                schedule_slot_id, run_id, scheduled_utc, status, missed_previous_slots,
+                summary_json, updated_at, lease_epoch, lease_expires_at_ms, reclaimed_from_run_id
+             ) VALUES (?1, ?2, ?3, 'RUNNING', ?4, '{}', ?5, ?6, ?7, ?8)",
+            params![
+                slot_id,
+                run_id,
+                scheduled_utc,
+                missed_slots,
+                scheduled_utc,
+                next_epoch,
+                expires_at_ms,
+                first_reclaimed_run
+            ],
         )?;
         tx.commit()?;
         Ok(json!({
             "admitted": true,
             "duplicateScheduleEvent": false,
+            "reclaimedAbandonedSlot": !reclaimed_slots.is_empty(),
+            "reclaimedSlots": reclaimed_slots,
             "scheduleSlotId": slot_id,
             "runId": run_id,
+            "leaseEpoch": next_epoch,
+            "leaseExpiresAtMs": expires_at_ms,
             "missedRunDetected": missed_slots > 0,
             "missedPreviousSlots": missed_slots
         }))
@@ -198,13 +341,89 @@ impl SupplyChainRegistryAdapter {
         let status = req["status"].as_str().unwrap_or("COMPLETED");
         let summary = &req["summary"];
         let now = req["updatedAt"].as_str().unwrap_or("2026-12-03T02:05:00Z");
+        let supplied_run_id = req["runId"].as_str().filter(|s| !s.is_empty());
+        let supplied_epoch = req["leaseEpoch"].as_i64();
+
+        let _g = self.lock.lock().expect("sc lock");
+        let mut conn = Connection::open(&self.db_path)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing: Option<(String, String, i64)> = tx
+            .query_row(
+                "SELECT run_id, status, COALESCE(lease_epoch, 1) FROM sc_scan_runs WHERE schedule_slot_id = ?1",
+                params![slot_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((db_run_id, db_status, db_epoch)) = existing else {
+            bail!("LEASE_FENCED_OUT: schedule slot '{slot_id}' does not exist");
+        };
+        if db_status != "RUNNING" {
+            bail!(
+                "LEASE_FENCED_OUT: schedule slot '{slot_id}' is in status '{db_status}' (active run '{db_run_id}', epoch {db_epoch}), cannot complete"
+            );
+        }
+        if let Some(req_run) = supplied_run_id {
+            if req_run != db_run_id {
+                bail!(
+                    "LEASE_FENCED_OUT: schedule slot '{slot_id}' is owned by run '{db_run_id}', rejecting stale writer '{req_run}'"
+                );
+            }
+        }
+        if let Some(req_epoch) = supplied_epoch {
+            if req_epoch != db_epoch {
+                bail!(
+                    "LEASE_FENCED_OUT: schedule slot '{slot_id}' active leaseEpoch is {db_epoch}, rejecting stale epoch {req_epoch}"
+                );
+            }
+        }
+
+        let updated = tx.execute(
+            "UPDATE sc_scan_runs
+             SET status = ?1, summary_json = ?2, updated_at = ?3
+             WHERE schedule_slot_id = ?4 AND status = 'RUNNING' AND COALESCE(lease_epoch, 1) = ?5",
+            params![status, summary.to_string(), now, slot_id, db_epoch],
+        )?;
+        ensure!(
+            updated == 1,
+            "LEASE_FENCED_OUT: conditional completion fenced for schedule slot '{slot_id}'"
+        );
+        tx.commit()?;
+        Ok(json!({
+            "ok": true,
+            "scheduleSlotId": slot_id,
+            "runId": db_run_id,
+            "leaseEpoch": db_epoch,
+            "status": status
+        }))
+    }
+
+    pub fn list_schedule_runs(&self) -> Result<Vec<Value>> {
         let _g = self.lock.lock().expect("sc lock");
         let conn = Connection::open(&self.db_path)?;
-        conn.execute(
-            "UPDATE sc_scan_runs SET status = ?1, summary_json = ?2, updated_at = ?3 WHERE schedule_slot_id = ?4",
-            params![status, summary.to_string(), now, slot_id],
+        let mut stmt = conn.prepare(
+            "SELECT schedule_slot_id, run_id, scheduled_utc, status, missed_previous_slots,
+                    summary_json, updated_at, COALESCE(lease_epoch, 1),
+                    COALESCE(lease_expires_at_ms, 0), reclaimed_from_run_id
+             FROM sc_scan_runs ORDER BY lease_epoch ASC, schedule_slot_id ASC",
         )?;
-        Ok(json!({"ok": true, "scheduleSlotId": slot_id, "status": status}))
+        let rows = stmt
+            .query_map([], |r| {
+                let sum_str: String = r.get(5)?;
+                Ok(json!({
+                    "scheduleSlotId": r.get::<_, String>(0)?,
+                    "runId": r.get::<_, String>(1)?,
+                    "scheduledUtc": r.get::<_, String>(2)?,
+                    "status": r.get::<_, String>(3)?,
+                    "missedPreviousSlots": r.get::<_, i64>(4)?,
+                    "summary": serde_json::from_str::<Value>(&sum_str).unwrap_or_else(|_| json!({})),
+                    "updatedAt": r.get::<_, String>(6)?,
+                    "leaseEpoch": r.get::<_, i64>(7)?,
+                    "leaseExpiresAtMs": r.get::<_, i64>(8)?,
+                    "reclaimedFromRunId": r.get::<_, Option<String>>(9)?
+                }))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
     }
 
     pub fn list_findings(&self) -> Result<Vec<Value>> {
@@ -646,5 +865,130 @@ mod tests {
         assert!(reg
             .check_remediation_authorization(&json!({"findingId": "FND-1", "action": "prepare_patch"}))
             .is_err());
+    }
+
+    #[test]
+    fn reclaims_abandoned_expired_schedule_slot_and_fences_stale_writer() {
+        let dir = tempdir().unwrap();
+        let reg = SupplyChainRegistryAdapter::open(
+            dir.path().join("sc-lease.db"),
+            dir.path().to_path_buf(),
+            FaultInjector::new(),
+        )
+        .unwrap();
+
+        // 1. Nightly slot 1 starts at t = 1_000_000 with TTL = 60_000 ms (expires at 1_060_000)
+        let s1 = reg
+            .acquire_schedule_slot(&json!({
+                "scheduleSlotId": "2026-12-03T02:00Z",
+                "runId": "run-crashed-1",
+                "scheduledUtc": "2026-12-03T02:00:00Z",
+                "nowEpochMs": 1_000_000,
+                "leaseTtlMs": 60_000
+            }))
+            .unwrap();
+        assert_eq!(s1["admitted"], true);
+        let epoch1 = s1["leaseEpoch"].as_i64().unwrap();
+        assert_eq!(epoch1, 1);
+
+        // 2. While lease is still active (t = 1_030_000 < 1_060_000), another slot is rejected
+        let s_active_overlap = reg
+            .acquire_schedule_slot(&json!({
+                "scheduleSlotId": "2026-12-04T02:00Z",
+                "runId": "run-early-overlap",
+                "scheduledUtc": "2026-12-04T02:00:00Z",
+                "nowEpochMs": 1_030_000,
+                "leaseTtlMs": 60_000
+            }))
+            .unwrap();
+        assert_eq!(s_active_overlap["admitted"], false);
+        assert_eq!(s_active_overlap["reason"], "OVERLAPPING_SCAN_IN_PROGRESS");
+
+        // 3. Process 1 crashes without completing. Once lease expires (t = 1_070_000 >= 1_060_000),
+        //    later nightly slot reclaims the abandoned slot and is admitted with epoch 2.
+        let s2 = reg
+            .acquire_schedule_slot(&json!({
+                "scheduleSlotId": "2026-12-04T02:00Z",
+                "runId": "run-next-nightly-2",
+                "scheduledUtc": "2026-12-04T02:00:00Z",
+                "nowEpochMs": 1_070_000,
+                "leaseTtlMs": 60_000
+            }))
+            .unwrap();
+        assert_eq!(s2["admitted"], true);
+        assert_eq!(s2["reclaimedAbandonedSlot"], true);
+        let epoch2 = s2["leaseEpoch"].as_i64().unwrap();
+        assert_eq!(epoch2, 2);
+
+        // 4. Stale zombie writer from run-crashed-1 is fenced out when attempting to complete slot 1
+        let stale_complete = reg.complete_schedule_slot(&json!({
+            "scheduleSlotId": "2026-12-03T02:00Z",
+            "runId": "run-crashed-1",
+            "leaseEpoch": epoch1,
+            "status": "COMPLETED",
+            "summary": {}
+        }));
+        assert!(
+            stale_complete.is_err()
+                && stale_complete.unwrap_err().to_string().contains("LEASE_FENCED_OUT")
+        );
+
+        // 5. Wrong leaseEpoch on active slot 2 is also fenced out
+        let wrong_epoch = reg.complete_schedule_slot(&json!({
+            "scheduleSlotId": "2026-12-04T02:00Z",
+            "runId": "run-next-nightly-2",
+            "leaseEpoch": epoch1,
+            "status": "COMPLETED",
+            "summary": {}
+        }));
+        assert!(
+            wrong_epoch.is_err()
+                && wrong_epoch.unwrap_err().to_string().contains("LEASE_FENCED_OUT")
+        );
+
+        // 6. Active owner completes slot 2 cleanly with matching runId + leaseEpoch
+        let ok2 = reg
+            .complete_schedule_slot(&json!({
+                "scheduleSlotId": "2026-12-04T02:00Z",
+                "runId": "run-next-nightly-2",
+                "leaseEpoch": epoch2,
+                "status": "COMPLETED",
+                "summary": {"recoveredAfterAbandonment": true}
+            }))
+            .unwrap();
+        assert_eq!(ok2["ok"], true);
+        assert_eq!(ok2["leaseEpoch"], epoch2);
+
+        // 7. Same-slot expired lease can also be reclaimed by a brand-new runId (not deadlocked on old runId)
+        let s3a = reg
+            .acquire_schedule_slot(&json!({
+                "scheduleSlotId": "2026-12-05T02:00Z",
+                "runId": "run-slot3-crashed",
+                "scheduledUtc": "2026-12-05T02:00:00Z",
+                "nowEpochMs": 2_000_000,
+                "leaseTtlMs": 10_000
+            }))
+            .unwrap();
+        assert_eq!(s3a["admitted"], true);
+        let s3b = reg
+            .acquire_schedule_slot(&json!({
+                "scheduleSlotId": "2026-12-05T02:00Z",
+                "runId": "run-slot3-replacement",
+                "scheduledUtc": "2026-12-05T02:00:00Z",
+                "nowEpochMs": 2_020_000,
+                "leaseTtlMs": 10_000
+            }))
+            .unwrap();
+        assert_eq!(s3b["admitted"], true);
+        assert_eq!(s3b["reclaimedAbandonedSlot"], true);
+        assert_eq!(s3b["reclaimedFromRunId"], "run-slot3-crashed");
+        assert!(s3b["leaseEpoch"].as_i64().unwrap() > s3a["leaseEpoch"].as_i64().unwrap());
+
+        // Verify persisted statuses
+        let runs = reg.list_schedule_runs().unwrap();
+        let slot1 = runs.iter().find(|r| r["scheduleSlotId"] == "2026-12-03T02:00Z").unwrap();
+        let slot2 = runs.iter().find(|r| r["scheduleSlotId"] == "2026-12-04T02:00Z").unwrap();
+        assert_eq!(slot1["status"], "ABANDONED_RECLAIMED");
+        assert_eq!(slot2["status"], "COMPLETED");
     }
 }

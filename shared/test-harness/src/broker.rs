@@ -511,9 +511,16 @@ fn route_request(ctx: &BrokerContext, method: &str, path: &str, query: &str, bod
         ("POST", "/v1/supply-chain/schedule/complete") => {
             match ctx.supply_chain.complete_schedule_slot(&json_body) {
                 Ok(v) => (200, v),
-                Err(e) => (400, json!({"error": e.to_string()})),
+                Err(e) => {
+                    let code = if e.to_string().contains("LEASE_FENCED_OUT") { 409 } else { 400 };
+                    (code, json!({"error": e.to_string()}))
+                }
             }
         }
+        ("GET", "/v1/supply-chain/schedule/runs") => match ctx.supply_chain.list_schedule_runs() {
+            Ok(runs) => (200, json!({"ok": true, "count": runs.len(), "runs": runs})),
+            Err(e) => (500, json!({"error": e.to_string()})),
+        },
         ("GET", "/v1/supply-chain/findings") => match ctx.supply_chain.list_findings() {
             Ok(items) => (200, json!({"ok": true, "count": items.len(), "findings": items})),
             Err(e) => (500, json!({"error": e.to_string()})),

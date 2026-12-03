@@ -968,6 +968,94 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         "awsLcDeployedVsRepo": f"{by_id['aws-lc-rs']['deployedVersion']} vs {by_id['aws-lc-rs']['repoVersion']}",
     }
 
+    # ── Scenario 18: Abandoned RUNNING schedule slot fenced-reclaimed in a later nightly slot ──
+    print("[18/18] Scenario 18: Crashed/abandoned schedule slot fenced-reclaimed; later nightly slot admitted & completed...")
+    s18_ds = work_dir / "scen18/dataset"
+    s18_out = work_dir / "scen18/output"
+    write_snapshot(s18_ds, "advisories-clean.json")
+    with BrokerHandle(s18_ds, s18_out, work_dir / "scen18/etl.db") as broker:
+        # Step 1: Simulate a nightly run that acquires slot 2026-12-11T02:00Z with a 30s lease TTL and then crashes permanently
+        st_c1, body_c1 = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/acquire",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "scheduledUtc": "2026-12-11T02:00:00Z",
+                "nowEpochMs": 1_765_418_400_000,
+                "leaseTtlMs": 30_000,
+            },
+        )
+        assert st_c1 == 200 and body_c1["admitted"] is True
+        abandoned_epoch = body_c1["leaseEpoch"]
+
+        # Step 2: While lease is STILL active (t + 10s), an overlapping slot is rejected (non-overlapping invariant holds!)
+        st_ov, body_ov = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/acquire",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T03:00Z",
+                "runId": "nightly-early-overlap",
+                "scheduledUtc": "2026-12-11T03:00:00Z",
+                "nowEpochMs": 1_765_418_410_000,
+                "leaseTtlMs": 30_000,
+            },
+        )
+        assert st_ov == 200 and body_ov["admitted"] is False
+        assert body_ov["reason"] == "OVERLAPPING_SCAN_IN_PROGRESS"
+
+        # Step 3: Next nightly slot runs after lease expiry (t + 24h) through the FULL WASM workflow -> reclaims abandoned slot & completes!
+        inp18 = write_json(
+            work_dir / "scen18/input-next-nightly.json",
+            {
+                "brokerUrl": broker.url,
+                "runId": "nightly-20261212-0200-recovered",
+                "scheduleSlotId": "2026-12-12T02:00Z",
+                "scheduledUtc": "2026-12-12T02:00:00Z",
+                "nowEpochMs": 1_765_504_800_000,
+                "leaseTtlMs": 3_600_000,
+            },
+        )
+        _, elapsed18 = run_dev_workflow(inp18, work_dir / "scen18/dev-report.json", shards=["slot-0", "slot-1"])
+        rep18 = json.loads((s18_out / "supply-chain-report.json").read_text())
+        assert rep18["overallStatus"] == "NO_NOTIFICATION_REQUIRED"
+        assert rep18["scheduleLease"]["reclaimedAbandonedSlot"] is True
+        assert rep18["scheduleLease"]["leaseEpoch"] > abandoned_epoch
+
+        # Step 4: Verify abandoned slot is marked ABANDONED_RECLAIMED and later nightly slot is NO_NOTIFICATION_REQUIRED (completed)
+        st_runs, runs_body = http_json(f"{broker.url}/v1/supply-chain/schedule/runs")
+        assert st_runs == 200
+        runs_by_slot = {r["scheduleSlotId"]: r for r in runs_body["runs"]}
+        assert runs_by_slot["2026-12-11T02:00Z"]["status"] == "ABANDONED_RECLAIMED"
+        assert runs_by_slot["2026-12-12T02:00Z"]["status"] == "NO_NOTIFICATION_REQUIRED"
+        assert runs_by_slot["2026-12-12T02:00Z"]["leaseEpoch"] > abandoned_epoch
+
+        # Step 5: Stale writer from the abandoned run attempting schedule/complete is fenced out fail-closed (HTTP 409 LEASE_FENCED_OUT)!
+        st_fence, body_fence = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/complete",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "leaseEpoch": abandoned_epoch,
+                "status": "COMPLETED",
+                "summary": {},
+            },
+        )
+        assert st_fence == 409 and "LEASE_FENCED_OUT" in body_fence.get("error", "")
+
+        cert18 = verify_supply_chain(s18_out, broker.registry_db)
+        results["18_abandoned_slot_fenced_reclaim"] = {
+            "passed": True,
+            "elapsedMs": elapsed18,
+            "activeOverlapRejected": body_ov["reason"],
+            "abandonedSlotStatus": runs_by_slot["2026-12-11T02:00Z"]["status"],
+            "reclaimedNextSlotStatus": runs_by_slot["2026-12-12T02:00Z"]["status"],
+            "reclaimedLeaseEpoch": rep18["scheduleLease"]["leaseEpoch"],
+            "staleWriterFencedHttpStatus": st_fence,
+            "certPassed": cert18["passed"],
+        }
+
     return results
 
 
@@ -1001,7 +1089,7 @@ def main() -> int:
 
     print("\n=== RF-EXAMPLES-07 CERTIFICATION SUMMARY ===")
     print(json.dumps(summary, indent=2))
-    assert summary["allScenariosPassed"] is True and summary["scenarioCount"] == 17
+    assert summary["allScenariosPassed"] is True and summary["scenarioCount"] == 18
     return 0
 
 

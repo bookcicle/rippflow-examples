@@ -94,3 +94,110 @@ jobs:
             echo "Forbidden internal/invalid reference found in public repository"
             exit 1
           fi
+
+  validate-wasm-portfolio:
+    name: Clean-Checkout WASM Portfolio Build, Digest Verification & Certification
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PINNED_RUST_TOOLCHAIN: "1.100.1"
+      PINNED_NODE_VERSION: "24.14.1"
+      PINNED_CORE_SHA: "7b55028edced6689dc854ca9726574eb5761e23d"
+      PINNED_CLI_SHA: "471d20536303ad6bf72dc6088f8112d7cc2049a1"
+      PINNED_DOCS_SHA: "d1d69220c857531030ec19ec98403697facc5aa9"
+    steps:
+      - name: Checkout rippflow-examples (clean checkout, zero prebuilt .wasm or node_modules)
+        uses: actions/checkout@v4
+        with:
+          path: rippflow-examples
+
+      - name: Checkout pinned companion rippflow-core (release/wasm companion)
+        uses: actions/checkout@v4
+        with:
+          repository: bookcicle/rippflow-core
+          ref: ${{ vars.RIPPFLOW_CORE_REF || env.PINNED_CORE_SHA }}
+          token: ${{ secrets.RIPPFLOW_COMPANION_TOKEN || github.token }}
+          path: rippflow-core
+
+      - name: Checkout pinned companion rippflow-cli (release/wasm companion)
+        uses: actions/checkout@v4
+        with:
+          repository: bookcicle/rippflow-cli
+          ref: ${{ vars.RIPPFLOW_CLI_REF || env.PINNED_CLI_SHA }}
+          token: ${{ secrets.RIPPFLOW_COMPANION_TOKEN || github.token }}
+          path: rippflow-cli
+
+      - name: Checkout pinned companion rippflow-docs (release/wasm companion)
+        uses: actions/checkout@v4
+        with:
+          repository: bookcicle/rippflow-docs
+          ref: ${{ vars.RIPPFLOW_DOCS_REF || env.PINNED_DOCS_SHA }}
+          token: ${{ secrets.RIPPFLOW_COMPANION_TOKEN || github.token }}
+          path: rippflow-docs
+
+      - name: Set up locked Rust toolchain (${{ env.PINNED_RUST_TOOLCHAIN }} + wasm32-wasip2)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.PINNED_RUST_TOOLCHAIN }}
+          targets: wasm32-wasip2
+
+      - name: Set up locked Node.js (${{ env.PINNED_NODE_VERSION }})
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PINNED_NODE_VERSION }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
+      - name: Verify clean checkout has zero prebuilt portfolio .wasm artifacts or node_modules
+        working-directory: rippflow-examples
+        run: |
+          test -z "$(find ai deterministic -name '*.wasm' -o -name 'node_modules')"
+
+      - name: Build pinned companion rippflow CLI (--locked)
+        run: |
+          cargo build --locked --release --manifest-path rippflow-cli/Cargo.toml --bin rippflow
+          ./rippflow-cli/target/release/rippflow --version
+
+      - name: Clean-checkout locked build & pre-refresh certified digest verification (fail-closed)
+        working-directory: rippflow-examples
+        env:
+          RIPPFLOW_BIN: ${{ github.workspace }}/rippflow-cli/target/release/rippflow
+          RIPPFLOW_WORKTREE_ROOT: ${{ github.workspace }}
+        run: |
+          # Compiles all 8 Rust wasm32-wasip2 components (--locked) and all 3 TS components (npm ci)
+          # and compares digests against committed handlers*.json & certification/certified-wasm-digests.json
+          # BEFORE any refresh. Fails closed on any single-bit Rust mismatch or TS source/lockfile drift.
+          scripts/rf-examples build --clean-npm --verify-certified-digests
+          git diff --exit-code
+
+      - name: Sync non-deterministic TS Wizer runtime pins (strictly after pre-refresh verification passed)
+        working-directory: rippflow-examples
+        env:
+          RIPPFLOW_BIN: ${{ github.workspace }}/rippflow-cli/target/release/rippflow
+          RIPPFLOW_WORKTREE_ROOT: ${{ github.workspace }}
+        run: |
+          scripts/rf-examples build --sync-wizer-pins
+
+      - name: Validate all 7 WASM reference apps, controls, handlers, doctor & shared unit tests
+        working-directory: rippflow-examples
+        env:
+          RIPPFLOW_BIN: ${{ github.workspace }}/rippflow-cli/target/release/rippflow
+          RIPPFLOW_WORKTREE_ROOT: ${{ github.workspace }}
+        run: |
+          cargo test --locked --release --manifest-path shared/Cargo.toml
+          scripts/rf-examples validate
+
+      - name: Run all 7 WASM reference application E2E suites (76 scenarios) & hardened certification matrix
+        working-directory: rippflow-examples
+        env:
+          RIPPFLOW_BIN: ${{ github.workspace }}/rippflow-cli/target/release/rippflow
+          RIPPFLOW_WORKTREE_ROOT: ${{ github.workspace }}
+          RIPPFLOW_CORE_DIR: ${{ github.workspace }}/rippflow-core
+        run: |
+          python3 certification/run_certification_matrix.py

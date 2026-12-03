@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Phase 5 WASM Runtime Certification Matrix & Adversarial Security Suite (RF-EXAMPLES-01).
+Phase 5 WASM Runtime Certification Matrix & Adversarial Security Suite (RF-EXAMPLES-01 + RF-EXAMPLES-07).
 
-Validates all 17 capabilities across all 6 reference applications plus core runtime
+Validates all 17 capabilities across all 7 reference applications plus core runtime
 security, resource limits, durability, and deterministic replay using the actual
 `release/wasm` Rippflow CLI and Core test fixtures.
 """
@@ -16,14 +16,15 @@ import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-WORKTREE_ROOT = REPO_ROOT.parent
+WORKTREE_ROOT = Path(os.environ.get("RIPPFLOW_WORKTREE_ROOT", str(REPO_ROOT.parent)))
+CORE_DIR = Path(os.environ.get("RIPPFLOW_CORE_DIR", str(WORKTREE_ROOT / "rippflow-core")))
 RIPPFLOW_BIN = Path(
     os.environ.get(
         "RIPPFLOW_BIN",
         str(WORKTREE_ROOT / "rippflow-cli" / "target" / "release" / "rippflow"),
     )
 )
-CORE_FIXTURES = WORKTREE_ROOT / "rippflow-core" / "tests" / "fixtures" / "wasm"
+CORE_FIXTURES = CORE_DIR / "tests" / "fixtures" / "wasm"
 
 APPS = [
     ("software-engineering-agent", REPO_ROOT / "ai" / "software-engineering-agent"),
@@ -45,36 +46,99 @@ def run_cli(args, cwd=None):
     )
 
 
+def _parse_json_stdout(proc: subprocess.CompletedProcess) -> dict:
+    for line in reversed(proc.stdout.strip().splitlines()):
+        s = line.strip()
+        if s.startswith("{") and s.endswith("}"):
+            try:
+                return json.loads(s)
+            except Exception:
+                pass
+    try:
+        return json.loads(proc.stdout)
+    except Exception:
+        return {}
+
+
+def _assert_negative_diagnostic(
+    proc: subprocess.CompletedProcess,
+    expected_error_code: str,
+    required_substrings: list[str],
+) -> tuple[bool, dict]:
+    parsed = _parse_json_stdout(proc)
+    err = parsed.get("error") if isinstance(parsed, dict) else None
+    err_code = err.get("code") if isinstance(err, dict) else None
+    err_msg = err.get("message") if isinstance(err, dict) else ""
+    combined = f"{err_msg}\n{proc.stdout}\n{proc.stderr}"
+    matched = (
+        proc.returncode != 0
+        and parsed.get("ok") is False
+        and err_code == expected_error_code
+        and all(tok in err_msg for tok in required_substrings)
+    )
+    return matched, {
+        "exitCode": proc.returncode,
+        "errorCode": err_code,
+        "expectedErrorCode": expected_error_code,
+        "requiredSubstrings": required_substrings,
+        "matched": matched,
+        "messageExcerpt": (err_msg or combined)[:240],
+    }
+
+
 def run_adversarial_security_suite() -> dict:
-    """Executes real adversarial security and resource-limit probes via release/wasm CLI."""
-    probes = {}
+    """Executes positive controls + exact-diagnostic adversarial security & resource-limit probes."""
+    probes: dict = {}
+    diagnostics: dict = {}
     with tempfile.TemporaryDirectory(prefix="rf-wasm-sec-cert-") as td:
         tdir = Path(td)
         ref_wasm = CORE_FIXTURES / "reference_handler.wasm"
         evil_wasm = CORE_FIXTURES / "unauthorized_import.wasm"
+        ref_sha = hashlib.sha256(ref_wasm.read_bytes()).hexdigest()
 
-        # 1. Unauthorized WASI import rejected fail-closed
+        # 1. Unauthorized WASI import rejected fail-closed with exact diagnostic
         r_evil = run_cli(["wasm", "validate", str(evil_wasm), "--json"])
-        probes["unauthorizedImportRejected"] = r_evil.returncode != 0
+        probes["unauthorizedImportRejected"], diagnostics["unauthorizedImportRejected"] = (
+            _assert_negative_diagnostic(
+                r_evil,
+                "RIPPFLOW_COMMAND_FAILED",
+                ["WASM_UNAUTHORIZED_IMPORT", "evil:backdoor/exec@1.0.0"],
+            )
+        )
 
-        # 2. Tampered SHA-256 rejected fail-closed
+        # 2. Tampered SHA-256 rejected fail-closed with exact integrity mismatch diagnostic
         r_sha = run_cli(
             ["wasm", "validate", str(ref_wasm), "--sha256", "0" * 64, "--json"]
         )
-        probes["tamperedSha256Rejected"] = r_sha.returncode != 0
+        probes["tamperedSha256Rejected"], diagnostics["tamperedSha256Rejected"] = (
+            _assert_negative_diagnostic(
+                r_sha,
+                "RIPPFLOW_COMMAND_FAILED",
+                ["WASM_ARTIFACT_INTEGRITY_MISMATCH"],
+            )
+        )
 
-        # 3. Native ELF disguised as .wasm rejected fail-closed
+        # 3. Native ELF disguised as .wasm rejected fail-closed with precompiled rejection diagnostic
         fake_elf = tdir / "fake.wasm"
         fake_elf.write_bytes(b"\x7fELF\x02\x01\x01\x00not-a-wasm-component")
         r_elf = run_cli(["wasm", "validate", str(fake_elf), "--json"])
-        probes["fakeElfRejected"] = r_elf.returncode != 0
+        probes["fakeElfRejected"], diagnostics["fakeElfRejected"] = (
+            _assert_negative_diagnostic(
+                r_elf,
+                "RIPPFLOW_COMMAND_FAILED",
+                ["WASM_PRECOMPILED_ARTIFACT_REJECTED"],
+            )
+        )
 
-        # 4. 32 MiB linear memory bomb fails closed inside wasm-micro sandbox
+        # Shared handlers manifest with:
+        # - `probe`: httpOutbound disabled (for memory, fuel, default-deny HTTP, FS, raw socket, internal context)
+        # - `probe_http`: httpOutbound enabled ONLY to allowlisted hosts (so SSRF & forged-auth probes reach their intended boundaries!)
         handlers = {
             "version": 1,
             "handlers": {
                 "probe": {
                     "wasm": str(ref_wasm),
+                    "wasmSha256": ref_sha,
                     "runtimeGroup": "wasm-micro",
                     "timeoutSeconds": 5,
                     "wasmCapabilities": {
@@ -82,33 +146,160 @@ def run_adversarial_security_suite() -> dict:
                         "contextMutations": {"enabled": False},
                         "allowAsyncContinuation": False,
                     },
-                }
+                },
+                "probe_http": {
+                    "wasm": str(ref_wasm),
+                    "wasmSha256": ref_sha,
+                    "runtimeGroup": "wasm-micro",
+                    "timeoutSeconds": 5,
+                    "wasmCapabilities": {
+                        "httpOutbound": {
+                            "enabled": True,
+                            "allowInsecureLocalhost": True,
+                            "allowedHosts": ["127.0.0.1", "localhost", "api.example.com"],
+                            "allowedMethods": ["GET", "POST"],
+                        },
+                        "contextMutations": {"enabled": False},
+                        "allowAsyncContinuation": False,
+                    },
+                },
             },
         }
         (tdir / "handlers.json").write_text(json.dumps(handlers))
 
-        for probe_name, mode in [
-            ("memoryLimitEnforced", "attack-memory-bomb"),
-            ("fuelLimitEnforced", "attack-infinite-loop"),
-            ("unauthorizedHttpDenied", "attack-ssrf-imds"),
-            ("hostFilesystemDenied", "attack-fs-read"),
-            ("rawSocketDenied", "attack-raw-socket"),
-            ("internalContextDenied", "attack-context-internal-read"),
-            ("forgedAuthHeaderDenied", "attack-auth-header-spoof"),
+        # 4. Positive controls: prove the exact same `rippflow dev --handlers handlers.json` path
+        # reaches guest execution and returns the expected guest echo payload for both handler specs!
+        for pos_name, svc in [
+            ("positiveControlGuestExecuted", "probe"),
+            ("positiveControlHttpCapGuestExecuted", "probe_http"),
         ]:
+            wf_pos = {
+                "name": f"sec-{pos_name}",
+                "version": "1.0.0",
+                "defaultGroup": "wasm-micro",
+                "phases": {
+                    "run": {
+                        "service": svc,
+                        "scope": "root",
+                        "group": "wasm-micro",
+                        "terminal": True,
+                        "inputs": {"mode": "echo"},
+                        "outcomes": {"completed": {}},
+                    }
+                },
+            }
+            wf_pos_path = tdir / f"{pos_name}.json"
+            wf_pos_path.write_text(json.dumps(wf_pos))
+            rep_pos_path = tdir / f"{pos_name}.report.json"
+            r_pos = run_cli(
+                [
+                    "dev",
+                    str(wf_pos_path),
+                    "--handlers",
+                    str(tdir / "handlers.json"),
+                    "--report",
+                    str(rep_pos_path),
+                    "--json",
+                ],
+                cwd=tdir,
+            )
+            rep_pos = json.loads(rep_pos_path.read_text()) if rep_pos_path.is_file() else {}
+            completed_events = [
+                ev
+                for ev in rep_pos.get("events", [])
+                if ev.get("event") == "handler_completed"
+                and (ev.get("payload") or {}).get("echoMode") == "echo"
+                and (ev.get("payload") or {}).get("service") == svc
+            ]
+            pos_ok = (
+                r_pos.returncode == 0
+                and rep_pos.get("status") == "completed"
+                and rep_pos.get("invocations") == 1
+                and len(completed_events) == 1
+            )
+            probes[pos_name] = pos_ok
+            diagnostics[pos_name] = {
+                "exitCode": r_pos.returncode,
+                "status": rep_pos.get("status"),
+                "invocations": rep_pos.get("invocations"),
+                "guestPayload": completed_events[0].get("payload") if completed_events else None,
+                "matched": pos_ok,
+            }
+
+        # 5. Exact-diagnostic negative sandbox & resource-limit probes
+        probe_matrix = [
+            (
+                "memoryLimitEnforced",
+                "probe",
+                "attack-memory-bomb",
+                "http://169.254.169.254/latest/meta-data/",
+                ["WASM_MEMORY_LIMIT_EXCEEDED", "33554432"],
+            ),
+            (
+                "fuelLimitEnforced",
+                "probe",
+                "attack-infinite-loop",
+                "http://169.254.169.254/latest/meta-data/",
+                ["WASM_FUEL_EXHAUSTED", "50000000"],
+            ),
+            (
+                "unauthorizedHttpDenied",
+                "probe",
+                "attack-ssrf-imds",
+                "http://169.254.169.254/latest/meta-data/",
+                ["WASM_CAPABILITY_DENIED", "Outbound HTTP invocation is denied by default"],
+            ),
+            (
+                "ssrfImdsAllowlistDenied",
+                "probe_http",
+                "attack-ssrf-imds",
+                "http://169.254.169.254/latest/meta-data/",
+                ["WASM_CAPABILITY_DENIED", "169.254.169.254", "allowlist"],
+            ),
+            (
+                "hostFilesystemDenied",
+                "probe",
+                "attack-fs-read",
+                "http://169.254.169.254/latest/meta-data/",
+                ["FS_ACCESS_DENIED"],
+            ),
+            (
+                "rawSocketDenied",
+                "probe",
+                "attack-raw-socket",
+                "http://169.254.169.254/latest/meta-data/",
+                ["RAW_SOCKET_DENIED"],
+            ),
+            (
+                "internalContextDenied",
+                "probe",
+                "attack-context-internal-read",
+                "http://169.254.169.254/latest/meta-data/",
+                ["WASM_CAPABILITY_DENIED", "__signingKey"],
+            ),
+            (
+                "forgedAuthHeaderDenied",
+                "probe_http",
+                "attack-auth-header-spoof",
+                "https://api.example.com/v1/test",
+                ["WASM_CAPABILITY_DENIED", "X-Rippflow-Auth"],
+            ),
+        ]
+
+        for probe_name, svc, mode, url, required_tokens in probe_matrix:
             wf = {
                 "name": f"sec-{probe_name}",
                 "version": "1.0.0",
                 "defaultGroup": "wasm-micro",
                 "phases": {
                     "run": {
-                        "service": "probe",
+                        "service": svc,
                         "scope": "root",
                         "group": "wasm-micro",
                         "terminal": True,
                         "inputs": {
                             "mode": mode,
-                            "url": "http://169.254.169.254/latest/meta-data/",
+                            "url": url,
                         },
                         "outcomes": {"completed": {}},
                     }
@@ -120,28 +311,43 @@ def run_adversarial_security_suite() -> dict:
                 ["dev", str(wf_path), "--handlers", str(tdir / "handlers.json"), "--json"],
                 cwd=tdir,
             )
-            probes[probe_name] = res.returncode != 0
+            probes[probe_name], diagnostics[probe_name] = _assert_negative_diagnostic(
+                res,
+                "HANDLER_EXECUTION_FAILED",
+                required_tokens,
+            )
 
-        # 5. Host env isolation probe via `rippflow wasm test`: strictly envVarCount == 0
+        # 6. Host env isolation probe via `rippflow wasm test`: strictly rc==0 & envVarCount == 0
         env_in = tdir / "env_probe_in.json"
         env_in.write_text(json.dumps({"mode": "attack-env-probe"}))
         r_env = run_cli(
             ["wasm", "test", "--wasm", str(ref_wasm), "--input", str(env_in), "--json"],
             cwd=tdir,
         )
-        env_zero = False
-        if r_env.returncode == 0:
-            parsed_env = json.loads(r_env.stdout)
-            env_zero = (parsed_env.get("payload") or {}).get("envVarCount") == 0
+        parsed_env = _parse_json_stdout(r_env)
+        env_payload = parsed_env.get("payload") if isinstance(parsed_env, dict) else None
+        env_zero = (
+            r_env.returncode == 0
+            and isinstance(env_payload, dict)
+            and env_payload.get("envVarCount") == 0
+        )
         probes["hostEnvZeroVarsExposed"] = env_zero
+        diagnostics["hostEnvZeroVarsExposed"] = {
+            "exitCode": r_env.returncode,
+            "payload": env_payload,
+            "matched": env_zero,
+        }
 
-    probes["allPassed"] = all(bool(v) for v in probes.values())
+    all_passed = all(bool(v) for v in probes.values())
+    probes["allPassed"] = all_passed
+    probes["probeCount"] = len(diagnostics)
+    probes["diagnostics"] = diagnostics
     return probes
 
 
 def run_core_replay_and_isolation_tests() -> dict:
     """Runs targeted rippflow-core WasmRuntimeEngine replay, receipt & C2C isolation tests."""
-    core_dir = WORKTREE_ROOT / "rippflow-core"
+    core_dir = CORE_DIR
     res = subprocess.run(
         [
             "cargo",
@@ -175,7 +381,7 @@ def main():
     core_replay = run_core_replay_and_isolation_tests()
     print(json.dumps(core_replay, indent=2), flush=True)
 
-    print("==> Executing all 6 reference application scenario & failure-injection suites...", flush=True)
+    print("==> Executing all 7 reference application scenario & failure-injection suites...", flush=True)
     app_results = {}
     env = os.environ.copy()
     env["RIPPFLOW_BIN"] = str(RIPPFLOW_BIN)
@@ -227,8 +433,16 @@ def main():
         },
         {
             "capability": "Capability enforcement",
-            "status": st(sec["unauthorizedImportRejected"] and sec["unauthorizedHttpDenied"] and app_results["software-engineering-agent"]["passed"]),
-            "evidence": "unauthorized_import.wasm rejected fail-closed; SSRF 169.254.169.254 denied; air-gapped offline_diag.wasm enforces httpOutbound.enabled=false; unauthorized SWE tool ops rejected 403.",
+            "status": st(
+                sec["positiveControlGuestExecuted"]
+                and sec["positiveControlHttpCapGuestExecuted"]
+                and sec["unauthorizedImportRejected"]
+                and sec["unauthorizedHttpDenied"]
+                and sec["ssrfImdsAllowlistDenied"]
+                and sec["forgedAuthHeaderDenied"]
+                and app_results["software-engineering-agent"]["passed"]
+            ),
+            "evidence": "Positive controls reach guest execution (echoMode=echo); unauthorized_import.wasm rejected (WASM_UNAUTHORIZED_IMPORT); default-deny HTTP, SSRF 169.254.169.254 allowlist denial, and forged X-Rippflow-Auth header denial verified with exact diagnostics; air-gapped offline_diag.wasm enforces httpOutbound.enabled=false.",
         },
         {
             "capability": "Resource limits",
