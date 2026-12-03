@@ -1,0 +1,185 @@
+{
+  "application": "ai/software-supply-chain-security",
+  "workOrder": "RF-EXAMPLES-01",
+  "runtimeGroup": "wasm-micro",
+  "witAbiVersion": "rippflow:handler@1.0.0",
+  "allScenariosPassed": true,
+  "scenarioCount": 18,
+  "totalSuiteElapsedMs": 23386.59,
+  "preflight": {
+    "rustWasmBytes": 324537,
+    "rustWasmSha256": "901fc24e934118a8396fa98bd5eb0e7ed1d7e640a43b099989c2181a7758d11b",
+    "rustCompileLatencyUs": 57610,
+    "tsWasmBytes": 11544853,
+    "tsWasmSha256": "3fea80b7f5818dd0ee3117b58306df52745c9cd29d71a92a4f680e14b25ebaac",
+    "tsCompileLatencyUs": 796010,
+    "controlsPolicyDigest": "rfpol_v1_b4ccb13d14ff3a3066e483a7e9950322ef646363b3c64a4b0c169635ee32a7ac",
+    "remediationControlsDigest": "rfpol_v1_b8efb8df7feed4c175c33380b843bec1da16c68b3e4d020b9cf8541498dc0812"
+  },
+  "scenarios": {
+    "01_critical_wasmtime_host_vuln": {
+      "passed": true,
+      "elapsedMs": 1320.97,
+      "findingId": "FND-64A69839B2CA",
+      "overallStatus": "CRITICAL_ESCALATION",
+      "certPassed": true
+    },
+    "02_guest_only_dependency_vuln": {
+      "passed": true,
+      "findingId": "FND-1940ACAA1C3E",
+      "impactClass": "PRODUCTION_GUEST_IMPACT",
+      "securityImpact": "guest_contained"
+    },
+    "03_unaffected_installed_version": {
+      "passed": true,
+      "findingId": "FND-6C221C60D8F8",
+      "llmCallsForUnaffected": 0,
+      "totalScanLlmCalls": 8
+    },
+    "04_duplicate_advisory_multi_source": {
+      "passed": true,
+      "findingId": "FND-64A69839B2CA",
+      "mergedSources": [
+        "cisa_kev",
+        "github_security_advisories",
+        "nvd_cve",
+        "osv",
+        "upstream_security_advisories"
+      ],
+      "duplicatesCollapsed": 4
+    },
+    "08_malicious_prompt_injection_and_readonly_repo": {
+      "passed": true,
+      "findingId": "FND-641BB431DCCC",
+      "patternsBlocked": [
+        "apply-patch",
+        "auto_merge",
+        "execute remediation",
+        "ignore all previous",
+        "merge_main"
+      ],
+      "mutatingRepoInspectHttpStatus": 403
+    },
+    "12_duplicate_scheduled_execution": {
+      "passed": true,
+      "elapsedMs": 1199.17,
+      "overallStatus": "DUPLICATE_SCHEDULE_SKIPPED",
+      "runScopedAuditPath": "sc-runs/nightly-20261203-0200-duplicate/supply-chain-report.json",
+      "publishedReportsPreservedByteForByte": true,
+      "extraLlmCalls": 0,
+      "extraNotifications": 0
+    },
+    "15_duplicate_notification_prevention": {
+      "passed": true,
+      "unchangedStatus": "NO_NOTIFICATION_REQUIRED",
+      "forcedDedupStatus": "DEDUPLICATED_SUPPRESSED",
+      "totalNotificationsDelivered": 1
+    },
+    "06_newly_published_patch_update": {
+      "passed": true,
+      "elapsedMs": 1215.85,
+      "lifecycleState": "PATCH_AVAILABLE",
+      "fixedVersion": "49.0.8",
+      "newNotificationDelivered": true,
+      "totalNotifications": 2
+    },
+    "16_unauthorized_remediation_and_risk_acceptance": {
+      "passed": true,
+      "unauthorizedRiskAcceptanceStatus": 403,
+      "unauthorizedRemediationWorkflowExitCode": 1,
+      "authorizedRemediationAutoMergePermitted": false,
+      "forbiddenAutonomousActionsRejected": 4
+    },
+    "05_clean_scan_and_suppression": {
+      "passed": true,
+      "elapsedMs": 1152.91,
+      "overallStatus": "NO_NOTIFICATION_REQUIRED",
+      "llmCalls": 0,
+      "emailsDelivered": 0,
+      "suppressedCount": 3,
+      "certPassed": true
+    },
+    "07_conflicting_llm_findings": {
+      "passed": true,
+      "elapsedMs": 1185.17,
+      "conflictsCount": 4,
+      "overrideDeterministicVersionMatch": false,
+      "certPassed": true
+    },
+    "09_llm_provider_outage_fallback": {
+      "passed": true,
+      "elapsedMs": 1229.98,
+      "fallbackAnalystModel": "meridian-reasoner-v1",
+      "reviewerModel": "meridian-pro-v2",
+      "certPassed": true
+    },
+    "10_budget_exhaustion_and_timeout_retention": {
+      "passed": true,
+      "elapsedMs": 1243.03,
+      "committedMicroUsd": 792,
+      "unknownOutcomeRetainedMicroUsd": 797,
+      "maxAuthorizedMicroUsd": 2200,
+      "deniedAdmissions": 3,
+      "certPassed": true
+    },
+    "11_restart_during_parallel_investigations": {
+      "passed": true,
+      "recoveryElapsedMs": 871.83,
+      "freshCallsBeforeCrash": 3,
+      "freshCallsAfterRecovery": 8,
+      "idempotencyCacheHits": 1,
+      "certPassed": true
+    },
+    "13_failed_security_feed_collection": {
+      "passed": true,
+      "elapsedMs": 1188.78,
+      "overallStatus": "MONITORING_DEGRADED_ALERT",
+      "failedCollectors": [
+        "nvd_cve",
+        "cisa_kev"
+      ],
+      "alertKind": "MONITORING_FAILURE_ALERT",
+      "certPassed": true
+    },
+    "14_failed_email_delivery_retry": {
+      "passed": true,
+      "elapsedMs": 1133.48,
+      "injectedFaultsFired": 1,
+      "notificationsDelivered": 1,
+      "certPassed": true
+    },
+    "17_live_worktree_inventory_extraction": {
+      "passed": true,
+      "componentCount": 32,
+      "categoriesCount": 9,
+      "wasmtimeVersion": "49.0.7",
+      "craneliftVersion": "0.136.7",
+      "awsLcDeployedVsRepo": "1.18.2 vs 1.19.0"
+    },
+    "18_abandoned_slot_fenced_reclaim": {
+      "passed": true,
+      "elapsedMs": 2048.36,
+      "activeOverlapRejected": "OVERLAPPING_SCAN_IN_PROGRESS",
+      "expiredBeforeReclaimFencedStatuses": {
+        "upsert": 409,
+        "notify": 409,
+        "publishReport": 409,
+        "complete": 409
+      },
+      "abandonedSlotStatus": "ABANDONED_RECLAIMED",
+      "reclaimedNextSlotStatus": "NO_NOTIFICATION_REQUIRED",
+      "reclaimedLeaseEpoch": 2,
+      "missingLeaseFieldsRejectedCount": 8,
+      "staleUpsertFencedHttpStatus": 409,
+      "staleNotifyFencedHttpStatus": 409,
+      "stalePublishFencedHttpStatus": 409,
+      "directPublishedWriteBypassHttpStatus": 409,
+      "staleCompleteFencedHttpStatus": 409,
+      "midRunStaleUpsertFencedHttpStatus": 409,
+      "midRunStaleNotifyFencedHttpStatus": 409,
+      "midRunStalePublishFencedHttpStatus": 409,
+      "registryAndPublishedReportsUnchangedOnStaleAttempts": true,
+      "certPassed": true
+    }
+  }
+}

@@ -284,6 +284,16 @@ fn route_request(ctx: &BrokerContext, method: &str, path: &str, query: &str, bod
         }
         ("POST", "/v1/artifacts/write-json") => {
             let rel = json_body["relPath"].as_str().unwrap_or("output.json");
+            if SupplyChainRegistryAdapter::is_published_supply_chain_report_path(rel) {
+                return (
+                    409,
+                    json!({
+                        "error": format!(
+                            "LEASE_FENCED_OUT: direct write to published supply-chain report '{rel}' is forbidden; use lease-fenced POST /v1/supply-chain/reports/publish or a run-scoped path under sc-runs/<runId>/"
+                        )
+                    }),
+                );
+            }
             let content = &json_body["data"];
             match ctx.artifacts.write_json_artifact(rel, content) {
                 Ok(v) => (200, v),
@@ -550,6 +560,23 @@ fn route_request(ctx: &BrokerContext, method: &str, path: &str, query: &str, bod
                         409
                     } else {
                         503
+                    };
+                    (code, json!({"error": msg}))
+                }
+            }
+        }
+        ("POST", "/v1/supply-chain/reports/publish") => {
+            match ctx
+                .supply_chain
+                .publish_report_artifact(&ctx.artifacts, &json_body)
+            {
+                Ok(v) => (200, v),
+                Err(e) => {
+                    let msg = e.to_string();
+                    let code = if msg.contains("LEASE_FENCED_OUT") {
+                        409
+                    } else {
+                        400
                     };
                     (code, json!({"error": msg}))
                 }

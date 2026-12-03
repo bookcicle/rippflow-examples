@@ -89,7 +89,6 @@ fn handle_collect_and_normalize(
         .to_string();
     let missed_previous_slots = extract_config_u64(payload, options, "missedPreviousSlots")
         .unwrap_or(0) as i64;
-    let now_epoch_ms = extract_config_u64(payload, options, "nowEpochMs");
     let lease_ttl_ms = extract_config_u64(payload, options, "leaseTtlMs");
     let snapshot_rel = extract_config_str(payload, options, "snapshotRel")
         .unwrap_or(DEFAULT_SNAPSHOT_REL)
@@ -140,16 +139,13 @@ fn handle_collect_and_normalize(
 
     let plan_rel_path = format!("sc-work/{run_id}/normalized-plan.json");
 
-    // HTTP Call 1: Acquire non-overlapping nightly schedule slot (with TTL lease & fenced reclaim)
+    // HTTP Call 1: Acquire non-overlapping nightly schedule slot (with authoritative broker TTL lease & fenced reclaim)
     let mut acq_body = json!({
         "scheduleSlotId": schedule_slot_id,
         "runId": run_id,
         "scheduledUtc": scheduled_utc,
         "missedPreviousSlots": missed_previous_slots,
     });
-    if let Some(now_ms) = now_epoch_ms {
-        acq_body["nowEpochMs"] = json!(now_ms);
-    }
     if let Some(ttl_ms) = lease_ttl_ms {
         acq_body["leaseTtlMs"] = json!(ttl_ms);
     }
@@ -1282,7 +1278,11 @@ fn handle_close_schedule(
 
     Ok(HandlerOutcome {
         outcome: "completed".to_string(),
-        output_pointer: Some("supply-chain-report.json".to_string()),
+        output_pointer: Some(if skipped_dup {
+            format!("sc-runs/{run_id}/supply-chain-report.json")
+        } else {
+            "supply-chain-report.json".to_string()
+        }),
         payload_json: Some(
             json!({
                 "runId": run_id,

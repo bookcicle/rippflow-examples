@@ -62,8 +62,8 @@
     "bookcicle/rippflow-docs": {
       "baseRef": "origin/release/wasm",
       "pinnedSha": "b39982056e183a6f0c040380a16607e8c4f76114",
-      "companionFixLocalSha": "c70afa44ec85c7270cb8acf04b4b5efc87487d13",
-      "companionFixSummary": "docs(wasm): document 7 WASM-first enterprise reference applications, App 07 synthetic/simulated boundaries, per-mutation lease fencing, and atomic Core recovery",
+      "companionFixLocalSha": "f43b868d7006de6783acfe6c98e122d8de6c76d7",
+      "companionFixSummary": "docs(wasm): document 7 WASM-first enterprise reference applications, App 07 synthetic/simulated boundaries, lease-fenced report publication, mutation-time TTL expiry, and atomic Core recovery",
       "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot certification & evidence cohort (#124)",
       "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-docs",
       "worktreeBranch": "feat/rf-examples-01-docs-wasm"
@@ -71,8 +71,8 @@
     "bookcicle/ui": {
       "baseRef": "origin/release/wasm",
       "pinnedSha": "e1a9f2339364bd6e10b46be17101925f46ee8950",
-      "companionFixLocalSha": "0851d4bdde08d48942780b7bfe8a831f4619c54a",
-      "companionFixSummary": "docs(ui): publish 7 WASM-first enterprise reference applications catalog (/docs/examples/wasm-enterprise/), App 07 per-mutation lease fencing & atomic Core recovery + additive acceptance cohort r2",
+      "companionFixLocalSha": "b7bdd2aca7234028d7647dcac4f41e9dbf66bd76",
+      "companionFixSummary": "docs(ui): publish 7 WASM-first enterprise reference applications catalog (/docs/examples/wasm-enterprise/), App 07 report fencing & mutation-time TTL expiry + additive acceptance cohort r3",
       "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot matrix & chained attestation (#1637)",
       "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/ui",
       "worktreeBranch": "feat/rf-examples-01-ui-wasm"

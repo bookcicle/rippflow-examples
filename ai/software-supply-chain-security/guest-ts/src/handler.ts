@@ -371,27 +371,69 @@ function handleAggregateAndNotify(
     }),
   );
 
-  // HTTP Call 4 (or 3 if clean): Persist primary machine-readable supply-chain-report.json
-  const writeResp = brokerPostJson(
-    `${brokerUrl}/v1/artifacts/write-json`,
-    {
-      relPath: 'supply-chain-report.json',
-      data: bundle.report,
-    },
-    `${runId}:agg:write-report`,
-  );
-  if (writeResp.status !== 200) {
-    makeHandlerError(
-      'retryable',
-      'REPORT_WRITE_FAILED',
-      `broker returned HTTP ${writeResp.status} writing supply-chain-report.json`,
-      50n,
+  // HTTP Call 4 (or 3 if clean/skipped):
+  // - Skipped duplicate/overlapping runs ONLY write run-scoped audit artifacts under sc-runs/<runId>/
+  //   and NEVER touch published top-level reports.
+  // - Active lease owners publish through the lease-fenced /v1/supply-chain/reports/publish endpoint,
+  //   which atomically validates (scheduleSlotId, runId, leaseEpoch) + TTL expiry before updating
+  //   both sc-runs/<runId>/supply-chain-report.json and published supply-chain-report.json.
+  const runScopedReportPath = `sc-runs/${runId}/supply-chain-report.json`;
+  if (skippedDup) {
+    const writeResp = brokerPostJson(
+      `${brokerUrl}/v1/artifacts/write-json`,
+      {
+        relPath: runScopedReportPath,
+        data: bundle.report,
+      },
+      `${runId}:agg:write-report-skipped`,
     );
+    if (writeResp.status !== 200) {
+      makeHandlerError(
+        'retryable',
+        'REPORT_WRITE_FAILED',
+        `broker returned HTTP ${writeResp.status} writing ${runScopedReportPath}`,
+        50n,
+      );
+    }
+  } else {
+    if (leaseEpoch === null || leaseEpoch <= 0) {
+      makeHandlerError(
+        'permanent',
+        'LEASE_FENCED_OUT',
+        'aggregate-and-notify cannot publish supply-chain-report.json without a positive schedule leaseEpoch',
+      );
+    }
+    const pubResp = brokerPostJson(
+      `${brokerUrl}/v1/supply-chain/reports/publish`,
+      {
+        scheduleSlotId,
+        runId,
+        leaseEpoch,
+        relPath: 'supply-chain-report.json',
+        data: bundle.report,
+      },
+      `${runId}:agg:publish-report`,
+    );
+    if (pubResp.status === 409) {
+      makeHandlerError(
+        'permanent',
+        'LEASE_FENCED_OUT',
+        `report broker fenced out stale/expired schedule lease publishing supply-chain-report.json (HTTP 409): ${JSON.stringify(pubResp.json)}`,
+      );
+    }
+    if (pubResp.status !== 200) {
+      makeHandlerError(
+        'retryable',
+        'REPORT_WRITE_FAILED',
+        `broker returned HTTP ${pubResp.status} publishing supply-chain-report.json`,
+        50n,
+      );
+    }
   }
 
   return {
     outcome: 'completed',
-    outputPointer: 'supply-chain-report.json',
+    outputPointer: skippedDup ? runScopedReportPath : 'supply-chain-report.json',
     payloadJson: JSON.stringify({
       brokerUrl,
       runId,
@@ -431,6 +473,7 @@ function handlePublishReports(
   const overallStatus =
     extractConfigString(payload, options, 'overallStatus') || 'NO_NOTIFICATION_REQUIRED';
   const skippedDup = Boolean(payload.skippedDuplicateSchedule);
+  const leaseEpoch = typeof payload.leaseEpoch === 'number' ? payload.leaseEpoch : null;
 
   const markdownReport =
     typeof payload.markdownReport === 'string'
@@ -450,58 +493,93 @@ function handlePublishReports(
       ? (payload.criticalAlertDoc as Record<string, unknown>)
       : null;
 
-  // HTTP Call 1: Write supply-chain-report.md
-  const mdResp = brokerPostJson(
-    `${brokerUrl}/v1/artifacts/write-json`,
-    { relPath: 'supply-chain-report.md', data: markdownReport },
-    `${runId}:pub:write-md`,
-  );
-  if (mdResp.status !== 200) {
-    makeHandlerError('retryable', 'MD_WRITE_FAILED', `HTTP ${mdResp.status} writing markdown`, 50n);
-  }
+  const persistArtifact = (
+    relPath: string,
+    data: unknown,
+    idemSuffix: string,
+    errCode: string,
+  ): void => {
+    if (skippedDup) {
+      const scopedPath = `sc-runs/${runId}/${relPath}`;
+      const resp = brokerPostJson(
+        `${brokerUrl}/v1/artifacts/write-json`,
+        { relPath: scopedPath, data },
+        `${runId}:pub:skip:${idemSuffix}`,
+      );
+      if (resp.status !== 200) {
+        makeHandlerError('retryable', errCode, `HTTP ${resp.status} writing ${scopedPath}`, 50n);
+      }
+      return;
+    }
+    if (leaseEpoch === null || leaseEpoch <= 0) {
+      makeHandlerError(
+        'permanent',
+        'LEASE_FENCED_OUT',
+        `publish-reports cannot publish ${relPath} without a positive schedule leaseEpoch`,
+      );
+    }
+    const resp = brokerPostJson(
+      `${brokerUrl}/v1/supply-chain/reports/publish`,
+      {
+        scheduleSlotId,
+        runId,
+        leaseEpoch,
+        relPath,
+        data,
+      },
+      `${runId}:pub:${idemSuffix}`,
+    );
+    if (resp.status === 409) {
+      makeHandlerError(
+        'permanent',
+        'LEASE_FENCED_OUT',
+        `report broker fenced out stale/expired schedule lease publishing ${relPath} (HTTP 409): ${JSON.stringify(resp.json)}`,
+      );
+    }
+    if (resp.status !== 200) {
+      makeHandlerError('retryable', errCode, `HTTP ${resp.status} publishing ${relPath}`, 50n);
+    }
+  };
+
+  // HTTP Call 1: Write supply-chain-report.md (run-scoped only if skipped; lease-fenced publish if active)
+  persistArtifact('supply-chain-report.md', markdownReport, 'write-md', 'MD_WRITE_FAILED');
 
   // HTTP Call 2: Write notification-email.json
-  const emailResp = brokerPostJson(
-    `${brokerUrl}/v1/artifacts/write-json`,
-    { relPath: 'notification-email.json', data: notificationEmailDoc },
-    `${runId}:pub:write-email`,
+  persistArtifact(
+    'notification-email.json',
+    notificationEmailDoc,
+    'write-email',
+    'EMAIL_DOC_WRITE_FAILED',
   );
-  if (emailResp.status !== 200) {
-    makeHandlerError('retryable', 'EMAIL_DOC_WRITE_FAILED', `HTTP ${emailResp.status}`, 50n);
-  }
 
   // HTTP Call 3: Write weekly-trend-summary.json
-  const trendResp = brokerPostJson(
-    `${brokerUrl}/v1/artifacts/write-json`,
-    { relPath: 'weekly-trend-summary.json', data: weeklyTrendDoc },
-    `${runId}:pub:write-trend`,
+  persistArtifact(
+    'weekly-trend-summary.json',
+    weeklyTrendDoc,
+    'write-trend',
+    'TREND_WRITE_FAILED',
   );
-  if (trendResp.status !== 200) {
-    makeHandlerError('retryable', 'TREND_WRITE_FAILED', `HTTP ${trendResp.status}`, 50n);
-  }
 
   // HTTP Call 4 (optional): Write critical-alert.json when critical escalation triggered
   let criticalAlertWritten = false;
   if (criticalAlertDoc) {
-    const critResp = brokerPostJson(
-      `${brokerUrl}/v1/artifacts/write-json`,
-      { relPath: 'critical-alert.json', data: criticalAlertDoc },
-      `${runId}:pub:write-critical`,
+    persistArtifact(
+      'critical-alert.json',
+      criticalAlertDoc,
+      'write-critical',
+      'CRITICAL_WRITE_FAILED',
     );
-    if (critResp.status !== 200) {
-      makeHandlerError('retryable', 'CRITICAL_WRITE_FAILED', `HTTP ${critResp.status}`, 50n);
-    }
     criticalAlertWritten = true;
   }
 
   return {
     outcome: 'completed',
-    outputPointer: 'supply-chain-report.md',
+    outputPointer: skippedDup ? `sc-runs/${runId}/supply-chain-report.md` : 'supply-chain-report.md',
     payloadJson: JSON.stringify({
       brokerUrl,
       runId,
       scheduleSlotId,
-      leaseEpoch: typeof payload.leaseEpoch === 'number' ? payload.leaseEpoch : null,
+      leaseEpoch,
       overallStatus,
       skippedDuplicateSchedule: skippedDup,
       inspectRepoRel: payload.inspectRepoRel ?? null,

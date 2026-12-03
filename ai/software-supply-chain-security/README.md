@@ -77,19 +77,20 @@ Live Pinned Worktrees (release/wasm) + Deployed Overlay + 8 Advisory Collector I
 ## Strict `wasm-micro` Security & Governance Invariants
 
 - **Pinned Component Artifacts (`handlers.json` & `certification/certified-wasm-digests.json`):**
-  - `sc.rust` -> `dist/supply_chain_rust.wasm` (`324,563` bytes, bit-reproducible SHA-256 `f6c0b9df3bafb082aae1cad2975054cc273c815efa2bf464920282cf53f140f4`)
-  - `sc.reporter_ts` -> `dist/reporter_ts.wasm` (TypeScript `@bytecodealliance/componentize-js` with `disableFeatures: ['http', 'fetch-event']`; certified source+WIT+lockfile bundle SHA-256 `9b80144918f2071ef686a04ad9a9f892291fdd633cc51eac9b2e8f21d197a8fe`, `package-lock.json` SHA-256 `e99a6dbf5a1deef828d4a7a21a24fe10192747e441918bd493c7a19e082aa0f5`)
+  - `sc.rust` -> `dist/supply_chain_rust.wasm` (`324,537` bytes, bit-reproducible SHA-256 `901fc24e934118a8396fa98bd5eb0e7ed1d7e640a43b099989c2181a7758d11b`)
+  - `sc.reporter_ts` -> `dist/reporter_ts.wasm` (TypeScript `@bytecodealliance/componentize-js` with `disableFeatures: ['http', 'fetch-event']`; certified source+WIT+lockfile bundle SHA-256 `55ffb9687c1b490b52349fa09ad0a950ec6fd8a071e2fca34a1c7c9fbb50bcd8`, `package-lock.json` SHA-256 `e99a6dbf5a1deef828d4a7a21a24fe10192747e441918bd493c7a19e082aa0f5`)
 - **Hard Limits Enforced Every Invocation:** 32 MiB linear memory, 50M fuel, 5,000 ms timeout, 64 host calls, 256 KiB payload caps, <= 4 external HTTP calls (`127.0.0.1` allowlist only), 0 filesystem preopens, 0 env vars.
 - **Deterministic Authority & Fail-Closed Governance:**
   - LLMs NEVER override deterministic SemVer matching (`overrideDeterministicVersionMatch === false`).
-  - Every lease-owned mutation (`findings/upsert`, `notify`, and `schedule/complete`) requires non-empty `(scheduleSlotId, runId, leaseEpoch)` and validates active lease ownership inside the same `BEGIN IMMEDIATE` SQLite transaction so missing or reclaimed/stale leases fail closed (`HTTP 409 LEASE_FENCED_OUT`) without altering `sc_findings`, `sc_notifications`, or `sc_scan_runs`.
+  - Every lease-owned mutation (`findings/upsert`, `notify`, `reports/publish`, and `schedule/complete`) requires non-empty `(scheduleSlotId, runId, leaseEpoch)` and validates active, **unexpired** lease ownership against the authoritative broker wall clock inside the same `BEGIN IMMEDIATE` SQLite transaction so missing, expired (including prior to reclaim), or reclaimed/stale leases fail closed (`HTTP 409 LEASE_FENCED_OUT`) without altering `sc_findings`, `sc_notifications`, published reports, or `sc_scan_runs`.
+  - Scan report artifacts are staged under run-specific `sc-runs/<runId>/` paths; skipped duplicate/overlapping scans write only under `sc-runs/<runId>/`, direct un-fenced writes to published top-level report paths via `/v1/artifacts/write-json` fail closed (`HTTP 409 LEASE_FENCED_OUT`), and only the current unexpired lease owner may update published reports via `/v1/supply-chain/reports/publish`.
   - `ACCEPTED_RISK` transitions fail closed (`HTTP 403 UNAUTHORIZED_RISK_ACCEPTANCE`) without an explicit human approver.
   - Repository inspection during monitoring is strictly read-only (`HTTP 403 READ_ONLY_REPO_VIOLATION` on mutating modes).
   - Optional remediation lives in the separate human-gated [`workflow.remediation.yaml`](workflow.remediation.yaml) (`controls.gates`), which fails closed without explicit human authorization (`HTTP 403 UNAUTHORIZED_REMEDIATION`) and unconditionally forbids `auto_merge`, `merge_main`, `production_deploy`, and `release_promotion`.
 
 ---
 
-## Build, Validate & Run All 17 Certification Scenarios
+## Build, Validate & Run All 18 Certification Scenarios
 
 ```bash
 # 1. Build & test Rust WASM guest (wasm32-wasip2)
@@ -97,7 +98,7 @@ Live Pinned Worktrees (release/wasm) + Deployed Overlay + 8 Advisory Collector I
   && cp target/wasm32-wasip2/release/supply_chain_rust_guest.wasm ../dist/supply_chain_rust.wasm)
 
 # 2. Build & test TypeScript WASM guest (Node 24 + componentize-js)
-(cd guest-ts && npm install && npm test && npm run build)
+(cd guest-ts && npm ci && npm test && npm run build)
 
 # 3. Validate workflows, controls, handlers, Edge config & WASM components
 RIPPFLOW=../../../rippflow-cli/target/release/rippflow
@@ -111,13 +112,17 @@ $RIPPFLOW edge validate --workflow-def workflow.json --handlers handlers.json --
 $RIPPFLOW wasm validate dist/supply_chain_rust.wasm --json
 $RIPPFLOW wasm validate dist/reporter_ts.wasm --json
 
-# 4. Run the complete 17-scenario certification + failure-injection + rf-cert-harness suite
+# 4. Run the complete 18-scenario certification + failure-injection + rf-cert-harness suite
 python3 tests/run_scenarios.py
 ```
 
 ### Additional Artifacts
 
 - [`docs/sample-nightly-report.md`](docs/sample-nightly-report.md): Genuine nightly Markdown report rendered directly inside `dist/reporter_ts.wasm`.
-- [`benchmark.json`](benchmark.json): Measured suite timings, artifact sizes/digests, compile latencies, and 17/17 certification results.
+- **Current 18-Scenario Certification & Benchmark Evidence:**
+  - [`benchmark-current.json`](benchmark-current.json): Current 18/18 scenario run (`sc.rust` SHA-256 `901fc24e934118a8...`), including run-scoped skip preservation (Scenario 12) and pre-reclaim lease expiry + published-report fencing (Scenario 18).
+  - [`../../certification/wasm-certification-matrix.json`](../../certification/wasm-certification-matrix.json) & [`../../certification/certified-wasm-digests.json`](../../certification/certified-wasm-digests.json): Current portfolio certification matrix and certified digest manifest.
+- **Historical 17-Scenario Baseline Evidence (Preserved Untouched):**
+  - [`benchmark.json`](benchmark.json): Historical 17/17 scenario snapshot from initial `RF-EXAMPLES-07` commit `0669dca` (pre-remediation digests `2739368a...` / `550010fe...`; kept unmodified for immutable provenance).
 - [`schedule.json`](schedule.json): Nightly `0 2 * * *` (02:00 UTC) schedule, incremental cursor, budget, notification, and safety switches (`realNightlyEnabled: false`, `realEmailDeliveryEnabled: false`, `realRepoMutationsEnabled: false`).
 - [`cloud-deployment.md`](cloud-deployment.md): Production AWS deployment plan (EventBridge Scheduler, customer IAM connections, DynamoDB/SQLite parity, SES/SNS disabled until authorized, KMS-free guest isolation).

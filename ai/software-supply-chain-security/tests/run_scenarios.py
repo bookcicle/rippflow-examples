@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-End-to-end 17-scenario certification & failure-injection suite for Reference Application 07:
+End-to-end 18-scenario certification & failure-injection suite for Reference Application 07:
 Autonomous Software Supply Chain Security & Nightly Maintenance (Polyglot Rust + TypeScript WASM).
 
 Executes against:
@@ -420,31 +420,57 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             "mutatingRepoInspectHttpStatus": st_mut,
         }
 
-        # Scenario 12: Duplicate scheduled execution on same scheduleSlotId -> 0 LLM calls, 0 new emails!
-        print("[12/17] Scenario 12: Duplicate scheduled execution (same scheduleSlotId)...")
+        # Scenario 12: Duplicate scheduled execution on same scheduleSlotId -> 0 LLM calls, 0 new emails,
+        # AND MUST leave Scan 1's published top-level reports 100% byte-for-byte intact while staging its own
+        # skip audit record strictly under sc-runs/<runId>/!
+        print("[12/18] Scenario 12: Duplicate scheduled execution (published reports untouched; run-scoped skip audit)...")
+        published_report_files = (
+            "supply-chain-report.json",
+            "supply-chain-report.md",
+            "notification-email.json",
+            "weekly-trend-summary.json",
+            "critical-alert.json",
+        )
+        # Verify Scan 1 also persisted its own run-scoped copies matching the published files
+        for fname in published_report_files:
+            assert (s1_out / "sc-runs" / "nightly-20261203-0200" / fname).read_bytes() == (
+                s1_out / fname
+            ).read_bytes(), f"Scan 1 run-scoped copy mismatch for {fname}"
+        published_before_dup = {fname: (s1_out / fname).read_bytes() for fname in published_report_files}
+
+        dup_run_id = "nightly-20261203-0200-duplicate"
         inp_dup = write_json(
             work_dir / "mixed/input-dup-slot.json",
             {
                 "brokerUrl": broker.url,
-                "runId": "nightly-20261203-0200-duplicate",
+                "runId": dup_run_id,
                 "scheduleSlotId": "2026-12-03T02:00Z",
                 "scheduledUtc": "2026-12-03T02:00:00Z",
             },
         )
         _, elapsed_dup = run_dev_workflow(inp_dup, work_dir / "mixed/report-dup.json")
-        rep_dup = json.loads((s1_out / "supply-chain-report.json").read_text())
-        email_dup = json.loads((s1_out / "notification-email.json").read_text())
+        # Duplicate scan's own run-scoped audit artifacts record DUPLICATE_SCHEDULE_SKIPPED
+        dup_run_dir = s1_out / "sc-runs" / dup_run_id
+        rep_dup = json.loads((dup_run_dir / "supply-chain-report.json").read_text())
+        email_dup = json.loads((dup_run_dir / "notification-email.json").read_text())
         _, llm_stats_dup = http_json(f"{broker.url}/v1/llm/stats")
         _, notifs_dup = http_json(f"{broker.url}/v1/supply-chain/notifications")
         assert rep_dup["overallStatus"] == "DUPLICATE_SCHEDULE_SKIPPED"
         assert email_dup["status"] == "DUPLICATE_SCHEDULE_SKIPPED"
         assert llm_stats_dup["totalFreshCalls"] == llm_stats1["totalFreshCalls"]
         assert notifs_dup["count"] == notifs1["count"] == 1
+        # Published top-level reports from Scan 1 MUST remain 100% byte-for-byte unchanged!
+        for fname in published_report_files:
+            assert (s1_out / fname).read_bytes() == published_before_dup[fname], (
+                f"duplicate skipped run overwrote published {fname}!"
+            )
         verify_supply_chain(s1_out, broker.registry_db)
         results["12_duplicate_scheduled_execution"] = {
             "passed": True,
             "elapsedMs": elapsed_dup,
             "overallStatus": rep_dup["overallStatus"],
+            "runScopedAuditPath": f"sc-runs/{dup_run_id}/supply-chain-report.json",
+            "publishedReportsPreservedByteForByte": True,
             "extraLlmCalls": 0,
             "extraNotifications": 0,
         }
@@ -968,13 +994,13 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         "awsLcDeployedVsRepo": f"{by_id['aws-lc-rs']['deployedVersion']} vs {by_id['aws-lc-rs']['repoVersion']}",
     }
 
-    # ── Scenario 18: Abandoned RUNNING schedule slot fenced-reclaimed in a later nightly slot ──
-    print("[18/18] Scenario 18: Crashed/abandoned schedule slot fenced-reclaimed; stale writer fenced across all mutations...")
+    # ── Scenario 18: Lease expiry enforcement (pre-reclaim & post-reclaim) + report publication fencing ──
+    print("[18/18] Scenario 18: Lease expiry before reclaim, fenced reclaim, & published-report integrity...")
     s18_ds = work_dir / "scen18/dataset"
     s18_out = work_dir / "scen18/output"
     write_snapshot(s18_ds, "advisories-clean.json")
     with BrokerHandle(s18_ds, s18_out, work_dir / "scen18/etl.db") as broker:
-        # Step 1: Simulate a nightly run that acquires slot 2026-12-11T02:00Z with a 30s lease TTL and then crashes permanently
+        # Step 1: Acquire slot 2026-12-11T02:00Z with a real 1.5s wall-clock TTL and simulate permanent crash
         st_c1, body_c1 = http_json(
             f"{broker.url}/v1/supply-chain/schedule/acquire",
             method="POST",
@@ -982,14 +1008,14 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "scheduleSlotId": "2026-12-11T02:00Z",
                 "runId": "nightly-crashed-abandoned",
                 "scheduledUtc": "2026-12-11T02:00:00Z",
-                "nowEpochMs": 1_765_418_400_000,
-                "leaseTtlMs": 30_000,
+                "leaseTtlMs": 1_500,
             },
         )
         assert st_c1 == 200 and body_c1["admitted"] is True
         abandoned_epoch = body_c1["leaseEpoch"]
+        abandoned_expires_ms = body_c1["leaseExpiresAtMs"]
 
-        # Step 1b: Missing runId or leaseEpoch MUST fail closed (HTTP 409 LEASE_FENCED_OUT) on all 3 lease-owned endpoints!
+        # Step 1b: Missing runId or leaseEpoch MUST fail closed (HTTP 409 LEASE_FENCED_OUT) on all 4 lease-owned endpoints!
         missing_lease_checks = [
             (
                 "/v1/supply-chain/findings/upsert",
@@ -1042,6 +1068,24 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 },
             ),
             (
+                "/v1/supply-chain/reports/publish",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "leaseEpoch": abandoned_epoch,
+                    "relPath": "supply-chain-report.json",
+                    "data": {"missing": "runId"},
+                },
+            ),
+            (
+                "/v1/supply-chain/reports/publish",
+                {
+                    "scheduleSlotId": "2026-12-11T02:00Z",
+                    "runId": "nightly-crashed-abandoned",
+                    "relPath": "supply-chain-report.json",
+                    "data": {"missing": "leaseEpoch"},
+                },
+            ),
+            (
                 "/v1/supply-chain/schedule/complete",
                 {
                     "scheduleSlotId": "2026-12-11T02:00Z",
@@ -1087,7 +1131,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         )
         assert st_base == 200 and body_base["ok"] is True
 
-        # Step 2: While lease is STILL active (t + 10s), an overlapping slot is rejected (non-overlapping invariant holds!)
+        # Step 2: While lease is STILL active (< 1.5s), an overlapping slot is rejected (non-overlapping invariant holds!)
         st_ov, body_ov = http_json(
             f"{broker.url}/v1/supply-chain/schedule/acquire",
             method="POST",
@@ -1095,14 +1139,90 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "scheduleSlotId": "2026-12-11T03:00Z",
                 "runId": "nightly-early-overlap",
                 "scheduledUtc": "2026-12-11T03:00:00Z",
-                "nowEpochMs": 1_765_418_410_000,
                 "leaseTtlMs": 30_000,
             },
         )
         assert st_ov == 200 and body_ov["admitted"] is False
         assert body_ov["reason"] == "OVERLAPPING_SCAN_IN_PROGRESS"
 
-        # Step 3: Next nightly slot runs after lease expiry (t + 24h) through the FULL WASM workflow -> reclaims abandoned slot & completes!
+        # Step 2b: INTERVAL BETWEEN EXPIRY AND RECLAIM (wait past real wall-clock TTL; NO other scan has reclaimed!)
+        # Slot 1 is STILL RUNNING in sc_scan_runs, yet ALL 4 lease-owned mutations MUST fail closed with HTTP 409!
+        wait_secs = max(0.05, (abandoned_expires_ms - int(time.time() * 1000)) / 1000.0 + 0.15)
+        time.sleep(wait_secs)
+
+        _, findings_pre_reclaim = http_json(f"{broker.url}/v1/supply-chain/findings")
+        _, notifs_pre_reclaim = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        _, runs_pre_reclaim = http_json(f"{broker.url}/v1/supply-chain/schedule/runs")
+        assert runs_pre_reclaim["runs"][0]["status"] == "RUNNING"
+
+        st_exp_u, body_exp_u = http_json(
+            f"{broker.url}/v1/supply-chain/findings/upsert",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "leaseEpoch": abandoned_epoch,
+                "findingId": "FND-SCEN18-BASE",
+                "cveId": "CVE-2026-9818",
+                "packageName": "wasmtime",
+                "impactClass": "PRODUCTION_HOST_IMPACT",
+                "lifecycleState": "CONFIRMED",
+                "evidence": {"writer": "expired-before-reclaim"},
+            },
+        )
+        assert st_exp_u == 409 and "lease expired" in body_exp_u.get("error", "")
+
+        st_exp_n, body_exp_n = http_json(
+            f"{broker.url}/v1/supply-chain/notify",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "leaseEpoch": abandoned_epoch,
+                "findingId": "FND-SCEN18-BASE",
+                "affectedRelease": "release/wasm-rf-wasm-03-w14-20261202",
+                "severity": "CRITICAL",
+                "remediationState": "expired_pre_reclaim",
+                "notificationKind": "CRITICAL_ESCALATION",
+            },
+        )
+        assert st_exp_n == 409 and "lease expired" in body_exp_n.get("error", "")
+
+        st_exp_p, body_exp_p = http_json(
+            f"{broker.url}/v1/supply-chain/reports/publish",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "leaseEpoch": abandoned_epoch,
+                "relPath": "supply-chain-report.json",
+                "data": {"overallStatus": "EXPIRED_PRE_RECLAIM"},
+            },
+        )
+        assert st_exp_p == 409 and "lease expired" in body_exp_p.get("error", "")
+        assert not (s18_out / "supply-chain-report.json").exists()
+
+        st_exp_c, body_exp_c = http_json(
+            f"{broker.url}/v1/supply-chain/schedule/complete",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "leaseEpoch": abandoned_epoch,
+                "status": "COMPLETED",
+                "summary": {},
+            },
+        )
+        assert st_exp_c == 409 and "lease expired" in body_exp_c.get("error", "")
+
+        _, findings_post_exp = http_json(f"{broker.url}/v1/supply-chain/findings")
+        _, notifs_post_exp = http_json(f"{broker.url}/v1/supply-chain/notifications")
+        _, runs_post_exp = http_json(f"{broker.url}/v1/supply-chain/schedule/runs")
+        assert findings_post_exp == findings_pre_reclaim
+        assert notifs_post_exp == notifs_pre_reclaim
+        assert runs_post_exp == runs_pre_reclaim
+
+        # Step 3: Next nightly slot runs after lease expiry through the FULL WASM workflow -> reclaims abandoned slot & completes!
         inp18 = write_json(
             work_dir / "scen18/input-next-nightly.json",
             {
@@ -1110,7 +1230,6 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "runId": "nightly-20261212-0200-recovered",
                 "scheduleSlotId": "2026-12-12T02:00Z",
                 "scheduledUtc": "2026-12-12T02:00:00Z",
-                "nowEpochMs": 1_765_504_800_000,
                 "leaseTtlMs": 3_600_000,
             },
         )
@@ -1120,6 +1239,18 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         assert rep18["scheduleLease"]["reclaimedAbandonedSlot"] is True
         assert rep18["scheduleLease"]["leaseEpoch"] > abandoned_epoch
 
+        # Verify Slot 2 wrote both run-scoped copies under sc-runs/<runId>/ and published top-level reports
+        s18_pub_files = (
+            "supply-chain-report.json",
+            "supply-chain-report.md",
+            "notification-email.json",
+            "weekly-trend-summary.json",
+        )
+        for fname in s18_pub_files:
+            assert (s18_out / "sc-runs" / "nightly-20261212-0200-recovered" / fname).read_bytes() == (
+                s18_out / fname
+            ).read_bytes()
+
         # Step 4: Verify abandoned slot is marked ABANDONED_RECLAIMED and later nightly slot is NO_NOTIFICATION_REQUIRED (completed)
         st_runs, runs_body = http_json(f"{broker.url}/v1/supply-chain/schedule/runs")
         assert st_runs == 200
@@ -1128,13 +1259,15 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         assert runs_by_slot["2026-12-12T02:00Z"]["status"] == "NO_NOTIFICATION_REQUIRED"
         assert runs_by_slot["2026-12-12T02:00Z"]["leaseEpoch"] > abandoned_epoch
 
-        # Snapshot findings, notifications, and runs BEFORE stale-worker mutation attempts
+        # Snapshot findings, notifications, runs, AND all published report files BEFORE stale-worker mutation attempts
         _, findings_before = http_json(f"{broker.url}/v1/supply-chain/findings")
         _, notifs_before = http_json(f"{broker.url}/v1/supply-chain/notifications")
         _, runs_before = http_json(f"{broker.url}/v1/supply-chain/schedule/runs")
+        pub_bytes_before = {fname: (s18_out / fname).read_bytes() for fname in s18_pub_files}
 
-        # Step 5: Stale writer from the abandoned run attempting finding upsert, notification, OR schedule/complete
-        # MUST all fail closed (HTTP 409 LEASE_FENCED_OUT) and leave registry + notification tables 100% unchanged!
+        # Step 5: Stale writer from the abandoned run attempting finding upsert, notification, report publish,
+        # direct /v1/artifacts/write-json bypass, OR schedule/complete MUST all fail closed (HTTP 409 LEASE_FENCED_OUT)
+        # and leave registry + notification tables + published reports 100% unchanged!
         st_fence_upsert, body_fence_upsert = http_json(
             f"{broker.url}/v1/supply-chain/findings/upsert",
             method="POST",
@@ -1190,6 +1323,29 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         )
         assert st_fence_notify == 409 and "LEASE_FENCED_OUT" in body_fence_notify.get("error", "")
 
+        st_fence_pub, body_fence_pub = http_json(
+            f"{broker.url}/v1/supply-chain/reports/publish",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-11T02:00Z",
+                "runId": "nightly-crashed-abandoned",
+                "leaseEpoch": abandoned_epoch,
+                "relPath": "supply-chain-report.json",
+                "data": {"runId": "nightly-crashed-abandoned", "overallStatus": "STALE_OVERWRITE"},
+            },
+        )
+        assert st_fence_pub == 409 and "LEASE_FENCED_OUT" in body_fence_pub.get("error", "")
+
+        st_bypass_pub, body_bypass_pub = http_json(
+            f"{broker.url}/v1/artifacts/write-json",
+            method="POST",
+            payload={
+                "relPath": "supply-chain-report.json",
+                "data": {"overallStatus": "UNFENCED_BYPASS_ATTEMPT"},
+            },
+        )
+        assert st_bypass_pub == 409 and "LEASE_FENCED_OUT" in body_bypass_pub.get("error", "")
+
         st_fence_complete, body_fence_complete = http_json(
             f"{broker.url}/v1/supply-chain/schedule/complete",
             method="POST",
@@ -1209,9 +1365,13 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         assert findings_after == findings_before, "stale worker mutated sc_findings!"
         assert notifs_after == notifs_before, "stale worker mutated sc_notifications!"
         assert runs_after == runs_before, "stale worker mutated sc_scan_runs!"
+        for fname in s18_pub_files:
+            assert (s18_out / fname).read_bytes() == pub_bytes_before[fname], (
+                f"stale worker mutated published {fname}!"
+            )
 
         # Step 6: Mid-run reclaim proof — while a reclaimed slot is actively RUNNING, stale worker cannot write
-        # findings or notifications even against the active slot with a stale epoch, while the active owner succeeds!
+        # findings, notifications, OR published reports, while the active owner succeeds!
         st_s3, body_s3 = http_json(
             f"{broker.url}/v1/supply-chain/schedule/acquire",
             method="POST",
@@ -1219,12 +1379,13 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "scheduleSlotId": "2026-12-13T02:00Z",
                 "runId": "nightly-slot3-stalled",
                 "scheduledUtc": "2026-12-13T02:00:00Z",
-                "nowEpochMs": 1_765_591_200_000,
-                "leaseTtlMs": 30_000,
+                "leaseTtlMs": 300,
             },
         )
         assert st_s3 == 200 and body_s3["admitted"] is True
         slot3_epoch = body_s3["leaseEpoch"]
+        wait_s3 = max(0.05, (body_s3["leaseExpiresAtMs"] - int(time.time() * 1000)) / 1000.0 + 0.15)
+        time.sleep(wait_s3)
 
         st_s4, body_s4 = http_json(
             f"{broker.url}/v1/supply-chain/schedule/acquire",
@@ -1233,7 +1394,6 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
                 "scheduleSlotId": "2026-12-14T02:00Z",
                 "runId": "nightly-slot4-active-owner",
                 "scheduledUtc": "2026-12-14T02:00:00Z",
-                "nowEpochMs": 1_765_677_600_000,
                 "leaseTtlMs": 60_000,
             },
         )
@@ -1244,7 +1404,7 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         _, findings_mid_before = http_json(f"{broker.url}/v1/supply-chain/findings")
         _, notifs_mid_before = http_json(f"{broker.url}/v1/supply-chain/notifications")
 
-        # Stalled slot 3 worker wakes up while slot 4 is RUNNING -> fenced out on both findings/upsert & notify
+        # Stalled slot 3 worker wakes up while slot 4 is RUNNING -> fenced out on findings/upsert, notify, & reports/publish
         st_mid_u, body_mid_u = http_json(
             f"{broker.url}/v1/supply-chain/findings/upsert",
             method="POST",
@@ -1278,6 +1438,19 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         )
         assert st_mid_n == 409 and "LEASE_FENCED_OUT" in body_mid_n.get("error", "")
 
+        st_mid_p, body_mid_p = http_json(
+            f"{broker.url}/v1/supply-chain/reports/publish",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-13T02:00Z",
+                "runId": "nightly-slot3-stalled",
+                "leaseEpoch": slot3_epoch,
+                "relPath": "supply-chain-report.json",
+                "data": {"overallStatus": "STALLED_SLOT3_OVERWRITE"},
+            },
+        )
+        assert st_mid_p == 409 and "LEASE_FENCED_OUT" in body_mid_p.get("error", "")
+
         # Active slot 4 with wrong (stale) leaseEpoch -> also fenced out
         st_wrong_ep, body_wrong_ep = http_json(
             f"{broker.url}/v1/supply-chain/findings/upsert",
@@ -1300,6 +1473,10 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
         _, notifs_mid_after = http_json(f"{broker.url}/v1/supply-chain/notifications")
         assert findings_mid_after == findings_mid_before, "stalled worker mutated findings during active reclaim!"
         assert notifs_mid_after == notifs_mid_before, "stalled worker mutated notifications during active reclaim!"
+        for fname in s18_pub_files:
+            assert (s18_out / fname).read_bytes() == pub_bytes_before[fname], (
+                f"stalled worker mutated published {fname} during active reclaim!"
+            )
 
         # Active slot 4 owner succeeds cleanly with its authoritative (slot, runId, leaseEpoch)
         st_own_u, _ = http_json(
@@ -1321,6 +1498,18 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             },
         )
         assert st_own_u == 200
+        st_own_p, body_own_p = http_json(
+            f"{broker.url}/v1/supply-chain/reports/publish",
+            method="POST",
+            payload={
+                "scheduleSlotId": "2026-12-14T02:00Z",
+                "runId": "nightly-slot4-active-owner",
+                "leaseEpoch": slot4_epoch,
+                "relPath": "weekly-trend-summary.json",
+                "data": {"runId": "nightly-slot4-active-owner", "scheduleSlotId": "2026-12-14T02:00Z"},
+            },
+        )
+        assert st_own_p == 200 and body_own_p["runScopedRelPath"] == "sc-runs/nightly-slot4-active-owner/weekly-trend-summary.json"
         st_own_c, _ = http_json(
             f"{broker.url}/v1/supply-chain/schedule/complete",
             method="POST",
@@ -1339,16 +1528,25 @@ def run_all_scenarios(work_dir: Path, emit_sample_report: bool = False) -> dict[
             "passed": True,
             "elapsedMs": elapsed18,
             "activeOverlapRejected": body_ov["reason"],
+            "expiredBeforeReclaimFencedStatuses": {
+                "upsert": st_exp_u,
+                "notify": st_exp_n,
+                "publishReport": st_exp_p,
+                "complete": st_exp_c,
+            },
             "abandonedSlotStatus": runs_by_slot["2026-12-11T02:00Z"]["status"],
             "reclaimedNextSlotStatus": runs_by_slot["2026-12-12T02:00Z"]["status"],
             "reclaimedLeaseEpoch": rep18["scheduleLease"]["leaseEpoch"],
             "missingLeaseFieldsRejectedCount": len(missing_lease_checks),
             "staleUpsertFencedHttpStatus": st_fence_upsert,
             "staleNotifyFencedHttpStatus": st_fence_notify,
+            "stalePublishFencedHttpStatus": st_fence_pub,
+            "directPublishedWriteBypassHttpStatus": st_bypass_pub,
             "staleCompleteFencedHttpStatus": st_fence_complete,
             "midRunStaleUpsertFencedHttpStatus": st_mid_u,
             "midRunStaleNotifyFencedHttpStatus": st_mid_n,
-            "registryUnchangedOnStaleAttempts": True,
+            "midRunStalePublishFencedHttpStatus": st_mid_p,
+            "registryAndPublishedReportsUnchangedOnStaleAttempts": True,
             "certPassed": cert18["passed"],
         }
 
@@ -1381,7 +1579,8 @@ def main() -> int:
     }
 
     if args.emit_benchmark:
-        write_json(APP_DIR / "benchmark.json", summary)
+        # Preserve historical 17-scenario benchmark.json untouched; emit additive current evidence separately.
+        write_json(APP_DIR / "benchmark-current.json", summary)
 
     print("\n=== RF-EXAMPLES-07 CERTIFICATION SUMMARY ===")
     print(json.dumps(summary, indent=2))

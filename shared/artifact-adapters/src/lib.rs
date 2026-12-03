@@ -284,7 +284,7 @@ impl LocalArtifactStore {
         }
         let bytes = serde_json::to_vec_pretty(value)?;
         let sha = sha256_hex(&bytes);
-        let tmp = full.with_extension("tmp");
+        let tmp = PathBuf::from(format!("{}.tmp", full.display()));
         fs::write(&tmp, &bytes)?;
         fs::rename(&tmp, &full)?;
         Ok(json!({
