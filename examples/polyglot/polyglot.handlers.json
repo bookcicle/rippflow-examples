@@ -23,7 +23,7 @@
     },
     "simulated.ocr_extract": {
       "wasm": "../wasm-guests/dist/classic_ts.wasm",
-      "wasmSha256": "e64fd012cf3ecdfeb0b77a78504d0ef82cbca234b984917e4960e128e52e39b9",
+      "wasmSha256": "9a057b415dbe83ebde25e9c1ecaab5abf1028c4a6aefc71503dfd3ce769639c6",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 10,
       "wasmCapabilities": {
@@ -43,7 +43,7 @@
     },
     "simulated.balance_auditor": {
       "wasm": "../wasm-guests/dist/classic_ts.wasm",
-      "wasmSha256": "e64fd012cf3ecdfeb0b77a78504d0ef82cbca234b984917e4960e128e52e39b9",
+      "wasmSha256": "9a057b415dbe83ebde25e9c1ecaab5abf1028c4a6aefc71503dfd3ce769639c6",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 10,
       "wasmCapabilities": {

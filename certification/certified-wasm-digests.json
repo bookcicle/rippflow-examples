@@ -40,10 +40,10 @@
       "language": "typescript-componentize-js",
       "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
       "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
-      "bytes": 11492951,
+      "bytes": 11492902,
       "packageLockSha256": "92dcf04a472d275db8ce09285688f15ca5cc5a3f49e65b50ff6ccee5a794ac34",
       "certifiedSourceBundleSha256": "73267b34f70624703a79d05e79dd601123b2410dc90460475b5059a043d5fd8e",
-      "lastValidatedWasmSha256": "f679b22943bc5b7d25056c802c3decfc362e78da84da3d2ea3d2b7a93214ba11"
+      "lastValidatedWasmSha256": "133a7fec414566b7af80d442f0175e185b57cf0f1d28792cd21f7cbe50c6195b"
     },
     "software-engineering-agent:dist/handler.wasm": {
       "app": "software-engineering-agent",
@@ -67,10 +67,10 @@
       "language": "typescript-componentize-js",
       "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
       "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
-      "bytes": 11481388,
+      "bytes": 11481488,
       "packageLockSha256": "f5a9969a9801533001d415a001bd5049dbd217281fdd7ba62f403728032fdbe5",
       "certifiedSourceBundleSha256": "a05cf5880d663c3997ddbcda5b7d5b3c5b632164b5063728ba3c1c5b2ae2bbdc",
-      "lastValidatedWasmSha256": "bc64f427f02a7b03235860059fde7a0500afaf6a0f579d3c6172627596c2f556"
+      "lastValidatedWasmSha256": "39b5df2cbb0704ef7a396d49f9f614bd951fd58bc6d7c290d2ca3b163a5647d2"
     },
     "equipment-diagnostics:dist/offline_diag.wasm": {
       "app": "equipment-diagnostics",
@@ -102,10 +102,10 @@
       "language": "typescript-componentize-js",
       "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
       "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
-      "bytes": 11543137,
+      "bytes": 11543174,
       "packageLockSha256": "e99a6dbf5a1deef828d4a7a21a24fe10192747e441918bd493c7a19e082aa0f5",
       "certifiedSourceBundleSha256": "46ae054bdaa162ace5bbbb76fde199955df94de4e859c03591dace0feb008976",
-      "lastValidatedWasmSha256": "539460cdb575cfcce483a03ee1d554ef88f3780774ebe5354fca4128b461fa2c"
+      "lastValidatedWasmSha256": "392b0c838d43996c9df71b27e4151956c4609b12e37115fa72fdf85d688b8bec"
     },
     "examples-wasm:dist/classic_rust.wasm": {
       "app": "examples-wasm",
@@ -128,8 +128,8 @@
       "artifact": "dist/cloud_connectors.wasm",
       "language": "rust-wasm32-wasip2",
       "reproducibility": "strict_sha256_bit_reproducible",
-      "bytes": 163815,
-      "certifiedWasmSha256": "e76e39970bb1402dd20f270a716631e4e33d06fa042154a471ef428372435dbc"
+      "bytes": 181140,
+      "certifiedWasmSha256": "26c59ef3545e55b133c7c94043c45d354c99248ebdd797df9b5c0c0723425e28"
     },
     "examples-wasm:dist/dev_automation.wasm": {
       "app": "examples-wasm",
@@ -145,10 +145,10 @@
       "language": "typescript-componentize-js",
       "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
       "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
-      "bytes": 11465098,
+      "bytes": 11465200,
       "packageLockSha256": "82a1399a122a3953568f07a3058b083c7fd28da7b0750e096f614d41723d9d8e",
       "certifiedSourceBundleSha256": "aa40bcc1e8c19dd5dde99bbbecf90a5099e0cdb345cb2dc1844d6ec603d28a91",
-      "lastValidatedWasmSha256": "e64fd012cf3ecdfeb0b77a78504d0ef82cbca234b984917e4960e128e52e39b9"
+      "lastValidatedWasmSha256": "9a057b415dbe83ebde25e9c1ecaab5abf1028c4a6aefc71503dfd3ce769639c6"
     }
   }
 }

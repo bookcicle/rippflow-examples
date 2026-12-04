@@ -3,7 +3,7 @@
   "handlers": {
     "s3.pull": {
       "wasm": "../wasm-guests/dist/cloud_connectors.wasm",
-      "wasmSha256": "e76e39970bb1402dd20f270a716631e4e33d06fa042154a471ef428372435dbc",
+      "wasmSha256": "26c59ef3545e55b133c7c94043c45d354c99248ebdd797df9b5c0c0723425e28",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 10,
       "wasmCapabilities": {
@@ -25,7 +25,7 @@
     },
     "orders.mutate": {
       "wasm": "../wasm-guests/dist/cloud_connectors.wasm",
-      "wasmSha256": "e76e39970bb1402dd20f270a716631e4e33d06fa042154a471ef428372435dbc",
+      "wasmSha256": "26c59ef3545e55b133c7c94043c45d354c99248ebdd797df9b5c0c0723425e28",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 10,
       "wasmCapabilities": {
@@ -45,7 +45,7 @@
     },
     "s3.push": {
       "wasm": "../wasm-guests/dist/cloud_connectors.wasm",
-      "wasmSha256": "e76e39970bb1402dd20f270a716631e4e33d06fa042154a471ef428372435dbc",
+      "wasmSha256": "26c59ef3545e55b133c7c94043c45d354c99248ebdd797df9b5c0c0723425e28",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 10,
       "wasmCapabilities": {

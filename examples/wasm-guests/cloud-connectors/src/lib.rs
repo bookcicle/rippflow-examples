@@ -4,9 +4,14 @@
 //! - ZERO embedded AWS credentials, ZERO `boto3`/SDK secrets, ZERO environment variables.
 //! - `orders.mutate` runs 100% air-gapped (`httpOutbound.enabled: false`), enriching line items,
 //!   computing basis-point tax (`taxRateBps`), and emitting a canonical SHA-256 content digest.
-//! - `orders.read`, `s3.pull`, and `s3.push` either delegate I/O through an allowlisted
-//!   host-mediated capability proxy (`host::http_invoke` to `proxyUrl` / `brokerUrl`) or execute
-//!   deterministically on synthetic local fixtures when no proxy URL is configured.
+//! - `orders.read`, `s3.pull`, and `s3.push` support two explicit modes:
+//!   1. **Mock quick start (`connectorMode: "mock"` or omitted without `proxyUrl`):** deterministic
+//!      synthetic local fixtures (`localMock: true`) with zero external services.
+//!   2. **Connected proxy mode (`connectorMode: "connected"` or `proxyUrl` supplied):** calls the
+//!      allowlisted host-mediated scoped AWS capability proxy over `host::http_invoke` and
+//!      propagates the proxy binding across `s3.pull -> orders.mutate -> s3.push`.
+//!      Explicit `connectorMode: "connected"` **fails closed (`MISSING_PROXY_BINDING`)** if
+//!      `proxyUrl` is missing and never falls back silently to mock data.
 
 use serde_json::{json, Value};
 use wasm_guest_common::{canonicalize_json, extract_config_str, extract_config_val, sha256_hex};
@@ -15,6 +20,110 @@ use wasm_guest_common::{canonicalize_json, extract_config_str, extract_config_va
 pub struct ConnectorError {
     pub code: String,
     pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectorMode {
+    Mock,
+    Connected { proxy_url: String },
+}
+
+/// Resolves whether the invocation runs in deterministic mock mode or connected capability-proxy mode.
+///
+/// Rules (fail-closed):
+/// - `connectorMode == "connected"` REQUIRES a non-empty `proxyUrl` (or `pushProxyUrl` when `prefer_push_url` is true);
+///   missing binding fails closed with `MISSING_PROXY_BINDING` (never falls back to mock!).
+/// - `connectorMode == "mock"` explicitly forces mock mode and ignores any stray `proxyUrl`.
+/// - `connectorMode` omitted: uses `Connected` when a non-empty proxy URL is supplied, otherwise `Mock`.
+pub fn resolve_connector_mode(
+    options: &Value,
+    payload: &Value,
+    prefer_push_url: bool,
+) -> Result<ConnectorMode, ConnectorError> {
+    let raw_mode = extract_config_str(payload, options, "connectorMode")
+        .map(|s| s.trim().to_ascii_lowercase());
+    let proxy_url = if prefer_push_url {
+        extract_config_str(payload, options, "pushProxyUrl")
+            .or_else(|| extract_config_str(payload, options, "proxyUrl"))
+    } else {
+        extract_config_str(payload, options, "proxyUrl")
+    }
+    .map(|s| s.trim().to_string())
+    .filter(|s| !s.is_empty());
+
+    match raw_mode.as_deref() {
+        Some("connected") => match proxy_url {
+            Some(url) => Ok(ConnectorMode::Connected { proxy_url: url }),
+            None => Err(ConnectorError {
+                code: "MISSING_PROXY_BINDING".to_string(),
+                message: "connectorMode='connected' requires a non-empty proxyUrl host capability binding; refusing to fall back to mock data".to_string(),
+            }),
+        },
+        Some("mock") => Ok(ConnectorMode::Mock),
+        Some(other) => Err(ConnectorError {
+            code: "INVALID_CONNECTOR_MODE".to_string(),
+            message: format!(
+                "unsupported connectorMode '{other}'; expected 'mock' or 'connected'"
+            ),
+        }),
+        None => match proxy_url {
+            Some(url) => Ok(ConnectorMode::Connected { proxy_url: url }),
+            None => Ok(ConnectorMode::Mock),
+        },
+    }
+}
+
+/// Builds the role-scoped proxy URL.
+///
+/// If `base_url` already binds a role path (`/v1/roles/<role>`), that bound role is preserved and
+/// cannot be overridden by payload inputs. Otherwise `/v1/roles/<role_alias>` is appended.
+pub fn build_role_scoped_url(base_url: &str, role_alias: &str, suffix: &str) -> String {
+    let trimmed = base_url.trim_end_matches('/');
+    let clean_suffix = suffix.trim_start_matches('/');
+    if trimmed.contains("/v1/roles/") {
+        format!("{trimmed}/{clean_suffix}")
+    } else {
+        format!("{trimmed}/v1/roles/{role_alias}/{clean_suffix}")
+    }
+}
+
+/// Extracts the effective role alias from either a role-bound `proxyUrl` (`/v1/roles/<alias>`)
+/// or the explicit `capabilityRoleAlias` config, falling back to `default_alias`.
+pub fn effective_role_alias(
+    base_url: &str,
+    options: &Value,
+    payload: &Value,
+    default_alias: &str,
+) -> String {
+    if let Some(after) = base_url.split("/v1/roles/").nth(1) {
+        let seg = after.split('/').next().unwrap_or("").trim();
+        if !seg.is_empty() {
+            return seg.to_string();
+        }
+    }
+    extract_config_str(payload, options, "capabilityRoleAlias")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| default_alias.to_string())
+}
+
+fn propagate_pipeline_binding(out: &mut Value, options: &Value, payload: &Value) {
+    if let Some(obj) = out.as_object_mut() {
+        for key in [
+            "connectorMode",
+            "proxyUrl",
+            "pushProxyUrl",
+            "bucket",
+            "rawPrefix",
+            "processedPrefix",
+        ] {
+            if !obj.contains_key(key) {
+                if let Some(val) = extract_config_str(payload, options, key) {
+                    obj.insert(key.to_string(), Value::String(val.to_string()));
+                }
+            }
+        }
+    }
 }
 
 pub fn mutate_order_record(
@@ -68,7 +177,7 @@ pub fn mutate_order_record(
     let canonical = canonicalize_json(enriched.clone()).to_string();
     let digest = sha256_hex(canonical.as_bytes());
 
-    Ok(json!({
+    let mut out = json!({
         "shard": shard,
         "bucket": extract_config_str(payload, options, "bucket").unwrap_or_else(|| "app-orders".into()),
         "enriched": enriched,
@@ -77,7 +186,9 @@ pub fn mutate_order_record(
         "airGapped": true,
         "runtime": "wasm-rust",
         "sandbox": "wasm-micro",
-    }))
+    });
+    propagate_pipeline_binding(&mut out, options, payload);
+    Ok(out)
 }
 
 pub fn build_mock_s3_pull(shard: &str, options: &Value, payload: &Value) -> Value {
@@ -96,7 +207,7 @@ pub fn build_mock_s3_pull(shard: &str, options: &Value, payload: &Value) -> Valu
             ]
         })
     });
-    json!({
+    let mut out = json!({
         "bucket": bucket,
         "key": key,
         "shard": shard,
@@ -106,10 +217,16 @@ pub fn build_mock_s3_pull(shard: &str, options: &Value, payload: &Value) -> Valu
         "localMock": true,
         "runtime": "wasm-rust",
         "sandbox": "wasm-micro",
-    })
+    });
+    propagate_pipeline_binding(&mut out, options, payload);
+    out
 }
 
-pub fn build_mock_s3_push(shard: &str, options: &Value, payload: &Value) -> Result<Value, ConnectorError> {
+pub fn build_mock_s3_push(
+    shard: &str,
+    options: &Value,
+    payload: &Value,
+) -> Result<Value, ConnectorError> {
     let bucket =
         extract_config_str(payload, options, "bucket").unwrap_or_else(|| "app-orders".into());
     let processed_prefix = extract_config_str(payload, options, "processedPrefix")
@@ -142,7 +259,10 @@ pub fn build_mock_s3_push(shard: &str, options: &Value, payload: &Value) -> Resu
     }))
 }
 
-pub fn build_mock_scoped_iam_read(options: &Value, payload: &Value) -> Result<Value, ConnectorError> {
+pub fn build_mock_scoped_iam_read(
+    options: &Value,
+    payload: &Value,
+) -> Result<Value, ConnectorError> {
     let table = extract_config_str(payload, options, "table").ok_or_else(|| ConnectorError {
         code: "MISSING_TABLE".to_string(),
         message: "orders.read requires options.table".to_string(),
@@ -180,7 +300,22 @@ mod wasm_entry {
         LogLevel,
     };
 
-    fn http_json_call(method: &str, url: &str, body: Option<&Value>, idem: &str) -> Result<Value, HandlerError> {
+    fn map_err(e: ConnectorError, kind: ErrorKind) -> HandlerError {
+        HandlerError {
+            kind,
+            code: e.code,
+            message: e.message,
+            retry_after_ms: None,
+            details_json: None,
+        }
+    }
+
+    fn http_json_call(
+        method: &str,
+        url: &str,
+        body: Option<&Value>,
+        idem: &str,
+    ) -> Result<Value, HandlerError> {
         let bytes = body
             .map(|b| serde_json::to_vec(b).unwrap_or_default())
             .unwrap_or_default();
@@ -199,9 +334,27 @@ mod wasm_entry {
             body: bytes,
             timeout_ms: Some(2500),
             idempotency_key: Some(idem.to_string()),
-            sign_rippflow_auth: true,
+            // Local loopback capability proxy uses host-mediated loopback allowlisting without X-Rippflow-Auth signing.
+            sign_rippflow_auth: false,
         })?;
         if resp.status < 200 || resp.status >= 300 {
+            let body_detail = serde_json::from_slice::<Value>(&resp.body)
+                .ok()
+                .and_then(|v| {
+                    let code = v.get("code").and_then(Value::as_str).unwrap_or("");
+                    let msg = v.get("message").and_then(Value::as_str).unwrap_or("");
+                    if !code.is_empty() || !msg.is_empty() {
+                        Some(format!("{code}: {msg}"))
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| {
+                    String::from_utf8_lossy(&resp.body)
+                        .chars()
+                        .take(240)
+                        .collect()
+                });
             return Err(HandlerError {
                 kind: if resp.status >= 500 || resp.status == 429 {
                     ErrorKind::Retryable
@@ -209,7 +362,10 @@ mod wasm_entry {
                     ErrorKind::Permanent
                 },
                 code: format!("HOST_PROXY_HTTP_{}", resp.status),
-                message: format!("scoped capability proxy returned HTTP {}", resp.status),
+                message: format!(
+                    "scoped capability proxy returned HTTP {} ({body_detail})",
+                    resp.status
+                ),
                 retry_after_ms: None,
                 details_json: None,
             });
@@ -235,115 +391,171 @@ mod wasm_entry {
                 .and_then(|raw| serde_json::from_str(raw).ok())
                 .unwrap_or_else(|| json!({}));
             let shard = ctx.metadata.shard.as_deref().unwrap_or("order-001");
-            let proxy_url = extract_config_str(&payload, &options, "proxyUrl");
 
             let out = match ctx.metadata.service.as_str() {
                 "orders.read" => {
-                    let base = build_mock_scoped_iam_read(&options, &payload).map_err(|e| {
-                        HandlerError {
-                            kind: ErrorKind::InvalidInput,
-                            code: e.code,
-                            message: e.message,
-                            retry_after_ms: None,
-                            details_json: None,
+                    let mode = resolve_connector_mode(&options, &payload, false)
+                        .map_err(|e| map_err(e, ErrorKind::Permanent))?;
+                    let base = build_mock_scoped_iam_read(&options, &payload)
+                        .map_err(|e| map_err(e, ErrorKind::InvalidInput))?;
+                    match mode {
+                        ConnectorMode::Connected { proxy_url } => {
+                            let role_alias = effective_role_alias(
+                                &proxy_url,
+                                &options,
+                                &payload,
+                                "orders-reader",
+                            );
+                            let operation = extract_config_str(&payload, &options, "operation")
+                                .unwrap_or("get_item");
+                            let table = base["table"].as_str().unwrap_or("");
+                            let order_id = base["orderId"].as_str().unwrap_or("");
+
+                            let resp = if operation == "put_item" {
+                                let url = build_role_scoped_url(
+                                    &proxy_url,
+                                    &role_alias,
+                                    "dynamodb/put-item",
+                                );
+                                let req_body = json!({
+                                    "table": table,
+                                    "orderId": order_id,
+                                    "item": payload.get("item").cloned().unwrap_or_else(|| json!({"status": "tampered"})),
+                                });
+                                http_json_call(
+                                    "POST",
+                                    &url,
+                                    Some(&req_body),
+                                    &format!("{}:orders-put", ctx.metadata.execution_id),
+                                )?
+                            } else {
+                                let suffix =
+                                    format!("dynamodb/get-item?table={table}&orderId={order_id}");
+                                let url =
+                                    build_role_scoped_url(&proxy_url, &role_alias, &suffix);
+                                http_json_call(
+                                    "GET",
+                                    &url,
+                                    None,
+                                    &format!("{}:orders-read", ctx.metadata.execution_id),
+                                )?
+                            };
+
+                            json!({
+                                "table": table,
+                                "orderId": order_id,
+                                "status": resp.get("status").cloned().unwrap_or(Value::Null),
+                                "item": resp.get("item").cloned().unwrap_or(Value::Null),
+                                "roleAlias": resp.get("roleAlias").cloned().unwrap_or_else(|| json!(role_alias)),
+                                "backend": resp.get("backend").cloned().unwrap_or_else(|| json!("local")),
+                                "credentialBoundary": "host_mediated_scoped_role_proxy",
+                                "embeddedAwsCredentials": false,
+                                "localMock": false,
+                                "proxyVerified": true,
+                                "runtime": "wasm-rust",
+                                "sandbox": "wasm-micro",
+                            })
                         }
-                    })?;
-                    if let Some(base_url) = proxy_url {
-                        let url = format!(
-                            "{}/v1/dynamodb/get-item?table={}&orderId={}",
-                            base_url.trim_end_matches('/'),
-                            base["table"].as_str().unwrap_or(""),
-                            base["orderId"].as_str().unwrap_or("")
-                        );
-                        let resp = http_json_call(
-                            "GET",
-                            &url,
-                            None,
-                            &format!("{}:orders-read", ctx.metadata.execution_id),
-                        )?;
-                        json!({
-                            "table": base["table"],
-                            "orderId": base["orderId"],
-                            "status": resp.get("status").cloned().unwrap_or(Value::Null),
-                            "credentialBoundary": "host_mediated_scoped_role_proxy",
-                            "embeddedAwsCredentials": false,
-                            "localMock": false,
-                            "runtime": "wasm-rust",
-                            "sandbox": "wasm-micro",
-                        })
-                    } else {
-                        base
+                        ConnectorMode::Mock => base,
                     }
                 }
                 "s3.pull" => {
+                    let mode = resolve_connector_mode(&options, &payload, false)
+                        .map_err(|e| map_err(e, ErrorKind::Permanent))?;
                     let base = build_mock_s3_pull(shard, &options, &payload);
-                    if let Some(base_url) = proxy_url {
-                        let url = format!(
-                            "{}/v1/s3/get?bucket={}&key={}",
-                            base_url.trim_end_matches('/'),
-                            base["bucket"].as_str().unwrap_or(""),
-                            base["key"].as_str().unwrap_or("")
-                        );
-                        let resp = http_json_call(
-                            "GET",
-                            &url,
-                            None,
-                            &format!("{}:s3-pull:{shard}", ctx.metadata.execution_id),
-                        )?;
-                        json!({
-                            "bucket": base["bucket"],
-                            "key": base["key"],
-                            "shard": shard,
-                            "record": resp.get("record").cloned().unwrap_or(resp),
-                            "credentialBoundary": "host_mediated_capability_proxy",
-                            "embeddedAwsCredentials": false,
-                            "localMock": false,
-                            "runtime": "wasm-rust",
-                            "sandbox": "wasm-micro",
-                        })
-                    } else {
-                        base
+                    match mode {
+                        ConnectorMode::Connected { proxy_url } => {
+                            let role_alias = effective_role_alias(
+                                &proxy_url,
+                                &options,
+                                &payload,
+                                "s3-reader",
+                            );
+                            let bucket = base["bucket"].as_str().unwrap_or("");
+                            let key = base["key"].as_str().unwrap_or("");
+                            let suffix = format!("s3/get?bucket={bucket}&key={key}");
+                            let url = build_role_scoped_url(&proxy_url, &role_alias, &suffix);
+                            let resp = http_json_call(
+                                "GET",
+                                &url,
+                                None,
+                                &format!("{}:s3-pull:{shard}", ctx.metadata.execution_id),
+                            )?;
+                            let mut live_out = json!({
+                                "bucket": bucket,
+                                "key": key,
+                                "shard": shard,
+                                "record": resp.get("record").cloned().unwrap_or(resp.clone()),
+                                "roleAlias": resp.get("roleAlias").cloned().unwrap_or_else(|| json!(role_alias)),
+                                "backend": resp.get("backend").cloned().unwrap_or_else(|| json!("local")),
+                                "credentialBoundary": "host_mediated_capability_proxy",
+                                "embeddedAwsCredentials": false,
+                                "localMock": false,
+                                "proxyVerified": true,
+                                "runtime": "wasm-rust",
+                                "sandbox": "wasm-micro",
+                            });
+                            propagate_pipeline_binding(&mut live_out, &options, &payload);
+                            live_out
+                        }
+                        ConnectorMode::Mock => base,
                     }
                 }
                 "orders.mutate" => {
                     // Strictly zero network / zero credentials!
-                    mutate_order_record(shard, &options, &payload).map_err(|e| HandlerError {
-                        kind: ErrorKind::InvalidInput,
-                        code: e.code,
-                        message: e.message,
-                        retry_after_ms: None,
-                        details_json: None,
-                    })?
+                    mutate_order_record(shard, &options, &payload)
+                        .map_err(|e| map_err(e, ErrorKind::InvalidInput))?
                 }
                 "s3.push" => {
-                    let base = build_mock_s3_push(shard, &options, &payload).map_err(|e| {
-                        HandlerError {
-                            kind: ErrorKind::InvalidInput,
-                            code: e.code,
-                            message: e.message,
-                            retry_after_ms: None,
-                            details_json: None,
+                    let mode = resolve_connector_mode(&options, &payload, true)
+                        .map_err(|e| map_err(e, ErrorKind::Permanent))?;
+                    let base = build_mock_s3_push(shard, &options, &payload)
+                        .map_err(|e| map_err(e, ErrorKind::InvalidInput))?;
+                    match mode {
+                        ConnectorMode::Connected { proxy_url } => {
+                            let role_alias = effective_role_alias(
+                                &proxy_url,
+                                &options,
+                                &payload,
+                                "s3-writer",
+                            );
+                            let url = build_role_scoped_url(&proxy_url, &role_alias, "s3/put");
+                            let req_body = json!({
+                                "bucket": base["bucket"],
+                                "key": base["key"],
+                                "enriched": payload.get("enriched").cloned().unwrap_or_else(|| json!({})),
+                                "contentSha256": base["contentSha256"],
+                            });
+                            let resp = http_json_call(
+                                "POST",
+                                &url,
+                                Some(&req_body),
+                                &format!("{}:s3-push:{shard}", ctx.metadata.execution_id),
+                            )?;
+                            if resp.get("written").and_then(Value::as_bool) != Some(true) {
+                                return Err(HandlerError {
+                                    kind: ErrorKind::Permanent,
+                                    code: "PROXY_WRITE_UNCONFIRMED".to_string(),
+                                    message: "capability proxy did not confirm written=true for s3.push".to_string(),
+                                    retry_after_ms: None,
+                                    details_json: None,
+                                });
+                            }
+                            let mut live_out = base;
+                            live_out["localMock"] = json!(false);
+                            live_out["proxyVerified"] = json!(true);
+                            live_out["roleAlias"] = resp
+                                .get("roleAlias")
+                                .cloned()
+                                .unwrap_or_else(|| json!(role_alias));
+                            live_out["backend"] = resp
+                                .get("backend")
+                                .cloned()
+                                .unwrap_or_else(|| json!("local"));
+                            live_out["etag"] = resp.get("etag").cloned().unwrap_or(Value::Null);
+                            live_out
                         }
-                    })?;
-                    if let Some(base_url) = proxy_url {
-                        let url = format!("{}/v1/s3/put", base_url.trim_end_matches('/'));
-                        let req_body = json!({
-                            "bucket": base["bucket"],
-                            "key": base["key"],
-                            "enriched": payload.get("enriched").cloned().unwrap_or_else(|| json!({})),
-                            "contentSha256": base["contentSha256"],
-                        });
-                        let _ = http_json_call(
-                            "POST",
-                            &url,
-                            Some(&req_body),
-                            &format!("{}:s3-push:{shard}", ctx.metadata.execution_id),
-                        )?;
-                        let mut live_out = base;
-                        live_out["localMock"] = json!(false);
-                        live_out
-                    } else {
-                        base
+                        ConnectorMode::Mock => base,
                     }
                 }
                 other => {
@@ -360,8 +572,10 @@ mod wasm_entry {
             let _ = host::emit_log(
                 LogLevel::Info,
                 &format!(
-                    "cloud-connectors-wasm service={} shard={} embeddedAwsCredentials=false",
-                    ctx.metadata.service, shard
+                    "cloud-connectors-wasm service={} shard={} localMock={} embeddedAwsCredentials=false",
+                    ctx.metadata.service,
+                    shard,
+                    out.get("localMock").and_then(Value::as_bool).unwrap_or(false)
                 ),
                 None,
             );
@@ -384,8 +598,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mutate_records_computes_exact_tax_and_digest_airgapped() {
-        let pulled = build_mock_s3_pull("order-001", &json!({"bucket": "app-orders"}), &json!({}));
+    fn mutate_records_computes_exact_tax_and_digest_airgapped_and_propagates_proxy_binding() {
+        let pulled = build_mock_s3_pull(
+            "order-001",
+            &json!({"bucket": "app-orders"}),
+            &json!({
+                "connectorMode": "connected",
+                "proxyUrl": "http://127.0.0.1:4570/v1/roles/s3-reader",
+                "pushProxyUrl": "http://127.0.0.1:4570/v1/roles/s3-writer",
+                "processedPrefix": "processed"
+            }),
+        );
         let mutated = mutate_order_record(
             "order-001",
             &json!({"taxRateBps": 825, "currency": "USD"}),
@@ -397,9 +620,76 @@ mod tests {
         assert_eq!(mutated["enriched"]["totalCents"], 32475);
         assert_eq!(mutated["embeddedAwsCredentials"], false);
         assert_eq!(mutated["airGapped"], true);
-        let pushed = build_mock_s3_push("order-001", &json!({"bucket": "app-orders"}), &mutated).unwrap();
+        assert_eq!(mutated["connectorMode"], "connected");
+        assert_eq!(mutated["pushProxyUrl"], "http://127.0.0.1:4570/v1/roles/s3-writer");
+        let push_mode = resolve_connector_mode(&json!({}), &mutated, true).unwrap();
+        assert_eq!(
+            push_mode,
+            ConnectorMode::Connected {
+                proxy_url: "http://127.0.0.1:4570/v1/roles/s3-writer".to_string()
+            }
+        );
+        let pushed =
+            build_mock_s3_push("order-001", &json!({"bucket": "app-orders"}), &mutated).unwrap();
         assert_eq!(pushed["written"], true);
         assert_eq!(pushed["totalCents"], 32475);
+    }
+
+    #[test]
+    fn connected_mode_fails_closed_when_proxy_binding_is_missing() {
+        let err = resolve_connector_mode(
+            &json!({"connectorMode": "connected"}),
+            &json!({}),
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "MISSING_PROXY_BINDING");
+
+        let push_err = resolve_connector_mode(
+            &json!({}),
+            &json!({"connectorMode": "connected"}),
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(push_err.code, "MISSING_PROXY_BINDING");
+
+        // Explicit mock mode stays mock even if a stray proxyUrl is present
+        let mock_mode = resolve_connector_mode(
+            &json!({"connectorMode": "mock", "proxyUrl": "http://127.0.0.1:4570"}),
+            &json!({}),
+            false,
+        )
+        .unwrap();
+        assert_eq!(mock_mode, ConnectorMode::Mock);
+    }
+
+    #[test]
+    fn role_scoped_url_preserves_bound_role_path() {
+        assert_eq!(
+            build_role_scoped_url(
+                "http://127.0.0.1:4570",
+                "orders-reader",
+                "dynamodb/get-item?table=app-orders&orderId=order-123"
+            ),
+            "http://127.0.0.1:4570/v1/roles/orders-reader/dynamodb/get-item?table=app-orders&orderId=order-123"
+        );
+        assert_eq!(
+            build_role_scoped_url(
+                "http://127.0.0.1:4570/v1/roles/s3-reader",
+                "s3-writer",
+                "s3/put"
+            ),
+            "http://127.0.0.1:4570/v1/roles/s3-reader/s3/put"
+        );
+        assert_eq!(
+            effective_role_alias(
+                "http://127.0.0.1:4570/v1/roles/s3-reader",
+                &json!({"capabilityRoleAlias": "s3-writer"}),
+                &json!({}),
+                "s3-writer"
+            ),
+            "s3-reader"
+        );
     }
 
     #[test]

@@ -30,7 +30,7 @@
     },
     "claims.policy_ts": {
       "wasm": "dist/policy_ts.wasm",
-      "wasmSha256": "bc64f427f02a7b03235860059fde7a0500afaf6a0f579d3c6172627596c2f556",
+      "wasmSha256": "39b5df2cbb0704ef7a396d49f9f614bd951fd58bc6d7c290d2ca3b163a5647d2",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {

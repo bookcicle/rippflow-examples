@@ -204,18 +204,17 @@ def test_edge_native(rf: str, tmpdir: Path) -> None:
         print(f"  [PASS] examples/edge-native/{sub} (edge_wasm.wasm on dev + edge SQLite)")
 
 
-def test_cloud_connectors(rf: str) -> None:
-    # 1. scoped-iam
+def test_cloud_connectors(rf: str, tmpdir: Path) -> None:
+    # 1. Mock quick starts still work credential-free with explicit localMock=true
     d_iam = REPO_ROOT / "examples" / "scoped-iam"
     rep_iam = get_report(run_json([rf, "dev", "workflow.json", "--handlers", "handlers.json", "--json"], cwd=d_iam))
     assert rep_iam["status"] == "completed"
     done_iam = handler_completed_payloads(rep_iam)
     assert len(done_iam) == 1
     assert done_iam[0]["payload"]["embeddedAwsCredentials"] is False
+    assert done_iam[0]["payload"]["localMock"] is True
     assert done_iam[0]["payload"]["sandbox"] == "wasm-micro"
-    print("  [PASS] examples/scoped-iam (cloud_connectors.wasm zero embedded creds)")
 
-    # 2. s3-pipeline
     d_s3 = REPO_ROOT / "examples" / "s3-pipeline"
     rep_s3 = get_report(
         run_json(
@@ -226,12 +225,228 @@ def test_cloud_connectors(rf: str) -> None:
     assert rep_s3["status"] == "completed"
     done_s3 = {ev["phase"]: ev["payload"] for ev in handler_completed_payloads(rep_s3)}
     assert done_s3["pull_from_s3"]["embeddedAwsCredentials"] is False
+    assert done_s3["pull_from_s3"]["localMock"] is True
     assert done_s3["mutate_records"]["airGapped"] is True
     assert done_s3["mutate_records"]["enriched"]["taxCents"] == 2475
     assert done_s3["mutate_records"]["enriched"]["totalCents"] == 32475
     assert done_s3["push_to_s3"]["embeddedAwsCredentials"] is False
+    assert done_s3["push_to_s3"]["localMock"] is True
     assert done_s3["push_to_s3"]["totalCents"] == 32475
-    print("  [PASS] examples/s3-pipeline (cloud_connectors.wasm air-gapped mutate total=32475)")
+    print("  [PASS] examples/scoped-iam & examples/s3-pipeline (mock quick start)")
+
+    # 2. Explicit connected mode MUST fail closed when proxyUrl binding is missing
+    missing_proxy_input = tmpdir / "missing_proxy.json"
+    missing_proxy_input.write_text(json.dumps({"connectorMode": "connected"}), encoding="utf-8")
+
+    iam_missing = run_json(
+        [rf, "dev", "workflow.json", "--handlers", "handlers.json", "--input", str(missing_proxy_input), "--json"],
+        cwd=d_iam,
+        expect_ok=False,
+    )
+    assert "MISSING_PROXY_BINDING" in json.dumps(iam_missing), iam_missing
+
+    s3_missing = run_json(
+        [rf, "dev", "workflow.json", "--handlers", "handlers.json", "--shards", "a", "--input", str(missing_proxy_input), "--json"],
+        cwd=d_s3,
+        expect_ok=False,
+    )
+    assert "MISSING_PROXY_BINDING" in json.dumps(s3_missing), s3_missing
+
+    unreachable_proxy_input = tmpdir / "unreachable_proxy.json"
+    unreachable_proxy_input.write_text(
+        json.dumps({"connectorMode": "connected", "proxyUrl": "http://127.0.0.1:1/v1/roles/s3-reader"}),
+        encoding="utf-8",
+    )
+    s3_unreachable = run_json(
+        [rf, "dev", "workflow.json", "--handlers", "handlers.json", "--shards", "a", "--input", str(unreachable_proxy_input), "--json"],
+        cwd=d_s3,
+        expect_ok=False,
+    )
+    assert s3_unreachable.get("ok") is False or get_report(s3_unreachable).get("status") == "failed"
+    print("  [PASS] explicit connectorMode=connected fails closed on missing or unreachable proxyUrl")
+
+    # 3. Start runnable host-side scoped AWS capability proxy on ephemeral loopback port
+    sys.path.insert(0, str(REPO_ROOT / "examples" / "wasm-guests"))
+    import aws_capability_proxy as cap_proxy  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+
+    proxy_dir = tmpdir / "aws-cap-proxy"
+    cfg = cap_proxy.ProxyConfig(backend="local", data_dir=proxy_dir)
+    server, store = cap_proxy.create_server(cfg, host="127.0.0.1", port=0)
+    # Seed distinct non-mock values so mock defaults (32475 / "PAID") cannot masquerade as proxy results
+    store.seed_dynamodb_item("app-orders", "order-123", {"orderId": "order-123", "status": "ready-from-proxy", "amountCents": 47630})
+    store.seed_dynamodb_item("secret-orders", "order-999", {"orderId": "order-999", "status": "TOP-SECRET"})
+    store.seed_s3_object(
+        "app-orders",
+        "raw/a.json",
+        {"orderId": "a", "items": [{"sku": "MS-PROXY-A", "qty": 4, "unitPriceCents": 11000}]},
+    )
+    store.seed_s3_object(
+        "app-orders",
+        "raw/b.json",
+        {"orderId": "b", "items": [{"sku": "MS-PROXY-B", "qty": 1, "unitPriceCents": 20000}]},
+    )
+    store.seed_s3_object(
+        "app-orders",
+        "raw/c.json",
+        {"orderId": "c", "items": [{"sku": "MS-PROXY-C", "qty": 2, "unitPriceCents": 5000}]},
+    )
+    port = server.server_address[1]
+    base_url = f"http://127.0.0.1:{port}"
+    srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    srv_thread.start()
+
+    try:
+        # 3a. S3 connected end-to-end read -> air-gapped mutate -> write through proxy
+        s3_conn_input = tmpdir / "s3_connected.json"
+        s3_conn_input.write_text(
+            json.dumps(
+                {
+                    "connectorMode": "connected",
+                    "proxyUrl": f"{base_url}/v1/roles/s3-reader",
+                    "pushProxyUrl": f"{base_url}/v1/roles/s3-writer",
+                    "bucket": "app-orders",
+                    "rawPrefix": "raw",
+                    "processedPrefix": "processed",
+                }
+            ),
+            encoding="utf-8",
+        )
+        rep_s3_conn = get_report(
+            run_json(
+                [rf, "dev", "workflow.json", "--handlers", "handlers.json", "--shards", "a,b", "--input", str(s3_conn_input), "--json"],
+                cwd=d_s3,
+            )
+        )
+        assert rep_s3_conn["status"] == "completed"
+        by_phase_shard = {(ev["phase"], ev.get("shard")): ev["payload"] for ev in handler_completed_payloads(rep_s3_conn)}
+        assert by_phase_shard[("pull_from_s3", "a")]["localMock"] is False
+        assert by_phase_shard[("pull_from_s3", "a")]["roleAlias"] == "s3-reader"
+        assert by_phase_shard[("mutate_records", "a")]["airGapped"] is True
+        assert by_phase_shard[("push_to_s3", "a")]["localMock"] is False
+        assert by_phase_shard[("push_to_s3", "a")]["proxyVerified"] is True
+        assert by_phase_shard[("push_to_s3", "a")]["roleAlias"] == "s3-writer"
+        assert by_phase_shard[("push_to_s3", "a")]["totalCents"] == 47630
+        assert by_phase_shard[("push_to_s3", "b")]["totalCents"] == 21650
+
+        # Verify actual persisted S3 objects on disk match computed totals & digests
+        out_a = json.loads((proxy_dir / "s3" / "app-orders" / "processed" / "a.json").read_text(encoding="utf-8"))
+        out_b = json.loads((proxy_dir / "s3" / "app-orders" / "processed" / "b.json").read_text(encoding="utf-8"))
+        assert out_a["enriched"]["totalCents"] == 47630
+        assert out_a["enriched"]["taxCents"] == 3630
+        assert out_a["contentSha256"] == by_phase_shard[("push_to_s3", "a")]["contentSha256"]
+        assert out_a["writtenByRoleAlias"] == "s3-writer"
+        assert out_b["enriched"]["totalCents"] == 21650
+        assert out_b["writtenByRoleAlias"] == "s3-writer"
+
+        # 3b. S3 out-of-scope write role denial (binding pushProxyUrl to read-only s3-reader MUST fail closed 403)
+        s3_bad_role = tmpdir / "s3_bad_role.json"
+        s3_bad_role.write_text(
+            json.dumps(
+                {
+                    "connectorMode": "connected",
+                    "proxyUrl": f"{base_url}/v1/roles/s3-reader",
+                    "pushProxyUrl": f"{base_url}/v1/roles/s3-reader",
+                    "bucket": "app-orders",
+                    "rawPrefix": "raw",
+                    "processedPrefix": "processed",
+                }
+            ),
+            encoding="utf-8",
+        )
+        s3_denied = run_json(
+            [rf, "dev", "workflow.json", "--handlers", "handlers.json", "--shards", "c", "--input", str(s3_bad_role), "--json"],
+            cwd=d_s3,
+            expect_ok=False,
+        )
+        assert "HOST_PROXY_HTTP_403" in json.dumps(s3_denied), s3_denied
+        assert not (proxy_dir / "s3" / "app-orders" / "processed" / "c.json").exists()
+        print("  [PASS] examples/s3-pipeline connected proxy read->mutate->write (47630 & 21650) + s3-reader write 403 deny")
+
+        # 3c. Scoped IAM connected allowed read
+        iam_allow_input = tmpdir / "iam_allow.json"
+        iam_allow_input.write_text(
+            json.dumps(
+                {
+                    "connectorMode": "connected",
+                    "proxyUrl": f"{base_url}/v1/roles/orders-reader",
+                    "table": "app-orders",
+                    "orderId": "order-123",
+                }
+            ),
+            encoding="utf-8",
+        )
+        rep_iam_conn = get_report(
+            run_json(
+                [rf, "dev", "workflow.json", "--handlers", "handlers.json", "--input", str(iam_allow_input), "--json"],
+                cwd=d_iam,
+            )
+        )
+        assert rep_iam_conn["status"] == "completed"
+        iam_payload = handler_completed_payloads(rep_iam_conn)[0]["payload"]
+        assert iam_payload["localMock"] is False
+        assert iam_payload["proxyVerified"] is True
+        assert iam_payload["status"] == "ready-from-proxy"
+        assert iam_payload["roleAlias"] == "orders-reader"
+
+        # 3d. Scoped IAM out-of-scope table read MUST be denied 403 without leaking data
+        iam_bad_table = tmpdir / "iam_bad_table.json"
+        iam_bad_table.write_text(
+            json.dumps(
+                {
+                    "connectorMode": "connected",
+                    "proxyUrl": f"{base_url}/v1/roles/orders-reader",
+                    "table": "secret-orders",
+                    "orderId": "order-999",
+                }
+            ),
+            encoding="utf-8",
+        )
+        iam_table_denied = run_json(
+            [rf, "dev", "workflow.json", "--handlers", "handlers.json", "--input", str(iam_bad_table), "--json"],
+            cwd=d_iam,
+            expect_ok=False,
+        )
+        raw_table_denied = json.dumps(iam_table_denied)
+        assert "HOST_PROXY_HTTP_403" in raw_table_denied and "ACCESS_DENIED" in raw_table_denied, raw_table_denied
+        assert "TOP-SECRET" not in raw_table_denied
+
+        # 3e. Scoped IAM out-of-scope write (put_item) MUST be denied 403 and leave item untouched
+        iam_write_input = tmpdir / "iam_write_denied.json"
+        iam_write_input.write_text(
+            json.dumps(
+                {
+                    "connectorMode": "connected",
+                    "proxyUrl": f"{base_url}/v1/roles/orders-reader",
+                    "table": "app-orders",
+                    "orderId": "order-123",
+                    "operation": "put_item",
+                    "item": {"status": "tampered"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        iam_write_denied = run_json(
+            [rf, "dev", "workflow.json", "--handlers", "handlers.json", "--input", str(iam_write_input), "--json"],
+            cwd=d_iam,
+            expect_ok=False,
+        )
+        assert "HOST_PROXY_HTTP_403" in json.dumps(iam_write_denied), iam_write_denied
+        unchanged = json.loads((proxy_dir / "dynamodb" / "app-orders" / "order-123.json").read_text(encoding="utf-8"))
+        assert unchanged["status"] == "ready-from-proxy"
+
+        # 3f. Verify proxy audit trail proves intended roles and denials
+        audit = store.audit_log
+        assert any(e["roleAlias"] == "s3-reader" and e["action"] == "s3:GetObject" and e["allowed"] is True for e in audit)
+        assert any(e["roleAlias"] == "s3-writer" and e["action"] == "s3:PutObject" and e["allowed"] is True for e in audit)
+        assert any(e["roleAlias"] == "s3-reader" and e["action"] == "s3:PutObject" and e["allowed"] is False for e in audit)
+        assert any(e["roleAlias"] == "orders-reader" and e["action"] == "dynamodb:GetItem" and e["allowed"] is True for e in audit)
+        assert any(e["roleAlias"] == "orders-reader" and e["resource"] == "dynamodb://secret-orders" and e["allowed"] is False for e in audit)
+        assert any(e["roleAlias"] == "orders-reader" and e["action"] == "dynamodb:PutItem" and e["allowed"] is False for e in audit)
+        print("  [PASS] examples/scoped-iam connected proxy allow (order-123) + out-of-scope table/write 403 deny + audit verified")
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_async_examples(rf: str, tmpdir: Path) -> None:
@@ -284,7 +499,7 @@ def main() -> int:
         test_failure(rf)
         test_fintech_reconciliation(rf)
         test_edge_native(rf, tmpdir)
-        test_cloud_connectors(rf)
+        test_cloud_connectors(rf, tmpdir)
         test_async_examples(rf, tmpdir)
     print("OK: All converted classic, edge, cloud, and async WASM examples PASSED end-to-end.")
     return 0

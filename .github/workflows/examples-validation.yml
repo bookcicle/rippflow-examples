@@ -106,8 +106,10 @@ jobs:
           print(f"Verified {len(pairs)} JSON/YAML workflow pairs and 100% WASM-only contract across all examples")
           PY
 
-      - name: Run async-callback unit tests
-        run: python3 -m unittest discover -s examples/async-callback -p 'test_*.py'
+      - name: Run async-callback and AWS capability proxy unit tests
+        run: |
+          python3 -m unittest discover -s examples/async-callback -p 'test_*.py'
+          python3 -m unittest discover -s examples/wasm-guests -p 'test_*.py'
 
       - name: Verify public repository hygiene
         run: |
