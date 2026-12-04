@@ -21,7 +21,9 @@ from .phases import (
     handle_benchmark_regression_check_async,
     handle_bind_shard,
     handle_morning_digest_and_notify,
+    handle_morning_digest_and_notify_async,
     handle_reclaim_disk_and_worktrees,
+    handle_reclaim_disk_and_worktrees_async,
     handle_upgrade_and_fix_breaking_apis_async,
     run_detached_async_worker,
 )
@@ -42,7 +44,11 @@ def _apply_fallback_tier_arg(extra_args: list[str]) -> None:
 
 def dispatch_phase_envelope(phase_name: str, envelope: dict[str, Any], *, workflow_dir: Path) -> dict[str, Any]:
     if phase_name == "reclaim_disk_and_worktrees":
-        return handle_reclaim_disk_and_worktrees(envelope, workflow_dir)
+        return (
+            handle_reclaim_disk_and_worktrees_async(envelope, workflow_dir)
+            if "callbackUrl" in envelope
+            else handle_reclaim_disk_and_worktrees(envelope, workflow_dir)
+        )
     if phase_name == "bind_shard":
         return handle_bind_shard(envelope, workflow_dir)
     if phase_name == "audit_deps_and_warnings":
@@ -52,7 +58,11 @@ def dispatch_phase_envelope(phase_name: str, envelope: dict[str, Any], *, workfl
     if phase_name == "benchmark_regression_check":
         return handle_benchmark_regression_check_async(envelope, workflow_dir)
     if phase_name == "morning_digest_and_notify":
-        return handle_morning_digest_and_notify(envelope, workflow_dir)
+        return (
+            handle_morning_digest_and_notify_async(envelope, workflow_dir)
+            if "callbackUrl" in envelope
+            else handle_morning_digest_and_notify(envelope, workflow_dir)
+        )
     raise ValueError(f"Unknown handler phase '{phase_name}'")
 
 
@@ -123,12 +133,19 @@ def lambda_handler(event: dict[str, Any], _context: Any = None, *, workflow_dir:
         shard = str((inp or {}).get("shard") or event.get("shard") or "")
 
         try:
-            if phase_id == "audit_deps_and_warnings":
+            if phase_id == "reclaim_disk_and_worktrees":
+                res = handle_reclaim_disk_and_worktrees(
+                    {"requestId": request_id, "payload": inp or {}},
+                    root,
+                )["payload"]
+            elif phase_id == "audit_deps_and_warnings":
                 res = _execute_audit_job(request_id=request_id, shard=shard, workflow_dir=root, rippflow_env="cloud")
             elif phase_id == "upgrade_and_fix_breaking_apis":
                 res = _execute_upgrade_job(request_id=request_id, shard=shard, workflow_dir=root, rippflow_env="cloud")
             elif phase_id == "benchmark_regression_check":
                 res = _execute_benchmark_job(request_id=request_id, shard=shard, workflow_dir=root, rippflow_env="cloud")
+            elif phase_id == "morning_digest_and_notify":
+                res = handle_morning_digest_and_notify({"requestId": request_id}, root)["payload"]
             else:
                 raise ValueError(f"Unsupported cloud async adapter phase '{phase_id}'")
             return deliver_cloud_lambda_callback(cb_fn, cb_env, status="COMPLETED", result_payload=res)

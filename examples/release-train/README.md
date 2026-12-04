@@ -20,14 +20,14 @@ This workflow runs identically in **local developer workstations** (`--rippflow-
 
 ```mermaid
 flowchart LR
-    P1["1. detect_drift<br/>(root, inline, 60s)"] --> P2["2. bind_shard<br/>(per_shard, inline, 30s)"]
+    P1["1. detect_drift<br/>(root, async_tool, 5m cb)"] --> P2["2. bind_shard<br/>(per_shard, wasm-micro, dev_automation.wasm)"]
     P2 --> P3["3. bump_and_changelog<br/>(per_shard, async_tool, 30m cb)<br/>Local: Gemini/Codex | Cloud: Deterministic"]
     P3 --> P4["4. verify_build_and_checksums<br/>(per_shard, async_tool, 30m cb)<br/>Build + SHA-256 + Benchmark"]
     P4 --> P5["5. release_signoff_gate<br/>(fan_in_all, async_tool, 24h cb)<br/>OS Banner (local) + Slack/Email Webhooks"]
-    P5 --> P6["6. publish_and_sync_docs<br/>(root, terminal, 60s)<br/>Ordered git tag + RELEASE_NOTES.md"]
+    P5 --> P6["6. publish_and_sync_docs<br/>(root, terminal, async_tool, 5m cb)<br/>Ordered git tag + RELEASE_NOTES.md"]
 ```
 
-All handler slices execute in **`30s`–`60s`** (`python-light` / `python-standard`), releasing Rippflow worker capacity (`workerCapacityReleased: true`) while builds or human release approvals are in flight.
+Inline shard binding (`bind_shard`) runs strictly inside air-gapped **`wasm-micro`** (`../wasm-guests/dist/dev_automation.wasm`, `5s` cap), while all git/filesystem/notification host operations run out-of-band via authenticated **`type: async_tool`** workers releasing Rippflow worker capacity (`workerCapacityReleased: true`).
 
 ---
 
@@ -106,7 +106,7 @@ rippflow deploy --server --logs --follow
 
 ## AWS Cloud Lambda Entrypoint
 
-For deployed Rippflow Cloud cells, point your Lambda handler at `release_train.cli_entry.lambda_handler`. It automatically defaults `RIPPFLOW_ENV=cloud`, handles both synchronous inline phases (`detect_drift`, `bind_shard`, `publish_and_sync_docs`) and `aws_lambda` `async_tool` Event adapters, and posts `SUCCEEDED` / `FAILED` callbacks via `boto3.client("lambda").invoke` with `InvocationType="RequestResponse"`.
+For deployed Rippflow Cloud cells, point your external `async_tool` Lambda workers at `release_train.cli_entry.lambda_handler` (while `bind_shard` executes in `dev_automation.wasm` under `wasm-micro`). It automatically defaults `RIPPFLOW_ENV=cloud`, handles all `aws_lambda` `async_tool` Event adapters (`detect_drift`, `bump_and_changelog`, `verify_build_and_checksums`, `release_signoff_gate`, `publish_and_sync_docs`), and posts `SUCCEEDED` / `FAILED` callbacks via `boto3.client("lambda").invoke` with `InvocationType="RequestResponse"`.
 
 ---
 

@@ -1,6 +1,6 @@
 name: resume-analysis
 version: 2.0.0
-default_group: python-standard
+default_group: wasm-micro
 phases:
   resume-analysis:
     requires: []
@@ -13,7 +13,7 @@ phases:
       documentKind: resume
   resume-scope-runner:
     requires:
-      - resume-analysis
+    - resume-analysis
     service: resume-scope
     scope: root
     inputs:
@@ -22,7 +22,7 @@ phases:
       documentKind: resume
   resume-compensation-runner:
     requires:
-      - resume-scope-runner
+    - resume-scope-runner
     service: resume-compensation
     scope: root
     inputs:
@@ -32,7 +32,7 @@ phases:
       documentKind: resume
   resume-role-modeling-runner:
     requires:
-      - resume-compensation-runner
+    - resume-compensation-runner
     service: resume-role-modeling
     scope: root
     inputs:
@@ -42,7 +42,7 @@ phases:
       documentKind: resume
   resume-editor-runner:
     requires:
-      - resume-role-modeling-runner
+    - resume-role-modeling-runner
     service: resume-editor
     scope: root
     inputs:
@@ -52,7 +52,7 @@ phases:
       documentKind: resume
   resume-talking-points-runner:
     requires:
-      - resume-editor-runner
+    - resume-editor-runner
     service: resume-talking-points
     scope: root
     inputs:
@@ -62,7 +62,7 @@ phases:
       documentKind: resume
   resume-issue-review-runner:
     requires:
-      - resume-scope-runner
+    - resume-scope-runner
     service: resume-issue-review
     scope: root
     inputs:
@@ -72,8 +72,8 @@ phases:
       documentKind: resume
   finalize-resume-analysis:
     requires:
-      - resume-talking-points-runner
-      - resume-issue-review-runner
+    - resume-talking-points-runner
+    - resume-issue-review-runner
     service: finalize
     scope: root
     mode: sync_lambda

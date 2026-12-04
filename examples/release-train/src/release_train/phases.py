@@ -321,8 +321,33 @@ def handle_detect_drift(ctx: dict[str, Any], workflow_dir: Path) -> dict[str, An
             "rippflowEnv": cfg.rippflow_env,
             "aiChangelogEnabled": cfg.ai_changelog_enabled,
             "driftSummary": drift_summary,
+            "shards": {
+                name: {
+                    "worktreePath": str(store.worktrees_dir / name),
+                    "headSha": head_shas[name],
+                }
+                for name in cfg.repos
+            },
         },
     }
+
+
+def handle_detect_drift_async(request_envelope: dict[str, Any], workflow_dir: Path) -> dict[str, Any]:
+    return _spawn_detached_worker(
+        worker_kind="detect_drift",
+        request_envelope=request_envelope,
+        workflow_dir=workflow_dir,
+        shard="root",
+    )
+
+
+def handle_publish_and_sync_docs_async(request_envelope: dict[str, Any], workflow_dir: Path) -> dict[str, Any]:
+    return _spawn_detached_worker(
+        worker_kind="publish_and_sync_docs",
+        request_envelope=request_envelope,
+        workflow_dir=workflow_dir,
+        shard="root",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -666,7 +691,12 @@ def run_detached_async_worker(worker_kind: str, job_path: Path, workflow_dir: Pa
     request_id = str(request_envelope["workflowId"])
 
     try:
-        if worker_kind == "bump_and_changelog":
+        if worker_kind == "detect_drift":
+            inputs = request_envelope.get("inputs") or {}
+            raw_payload = inputs.get("input") if isinstance(inputs, dict) else {}
+            out = handle_detect_drift({"requestId": request_id, "payload": raw_payload or {}}, workflow_dir)
+            result_payload = out["payload"]
+        elif worker_kind == "bump_and_changelog":
             assert shard is not None
             result_payload = _execute_bump_and_changelog_job(
                 request_id=request_id, shard=shard, workflow_dir=workflow_dir, rippflow_env=rt_env
@@ -682,6 +712,9 @@ def run_detached_async_worker(worker_kind: str, job_path: Path, workflow_dir: Pa
                 "approvedBy": "policy:autoApproveGate",
                 "rippflowEnv": rt_env,
             }
+        elif worker_kind == "publish_and_sync_docs":
+            out = handle_publish_and_sync_docs({"requestId": request_id}, workflow_dir)
+            result_payload = out["payload"]
         else:
             raise ValueError(f"Unknown async worker kind '{worker_kind}'")
 

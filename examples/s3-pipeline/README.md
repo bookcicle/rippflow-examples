@@ -1,22 +1,17 @@
-# Rippflow S3 pull → mutate → push pipeline example
+# Rippflow S3 Pull -> Air-Gapped Mutate -> S3 Push WASM Pipeline (`examples/s3-pipeline`)
 
-Demonstrates local and `--docker` execution of a 3-phase S3 workflow with per-phase IAM role assumption (`sts:AssumeRole` + Rippflow session-policy guardrails) against an S3/STS Testcontainer (such as LocalStack):
+Demonstrates a 3-phase WASI 0.2 WASM pipeline (`../wasm-guests/dist/cloud_connectors.wasm`, `default_group: wasm-micro`) with strict per-phase network & credential separation — **zero embedded AWS credentials or SDKs inside the WASM guest**:
 
-1. `pull_from_s3` (`s3.pull`, `role: s3-reader`, `hardened_subprocess_with_scoped_session`): assumes `arn:aws:iam::111122223333:role/s3-reader` via STS and reads `s3://app-orders/raw/<shard>.json` using `boto3`.
-2. `mutate_records` (`orders.mutate`, `shared_runner_no_aws_credentials`, no `role`): runs with all AWS credentials scrubbed (`RIPPFLOW_EFFECTIVE_ROLE_ARN=minimal-default-role`), normalizes line items, computes tax/totals and a SHA-256 digest, and emits the mutated record.
-3. `push_to_s3` (`s3.push`, `role: s3-writer`, `hardened_subprocess_with_scoped_session`): assumes `arn:aws:iam::111122223333:role/s3-writer` via STS and writes `s3://app-orders/processed/<shard>.json` back to S3 using `boto3`.
+1. `pull_from_s3` (`s3.pull`, `capabilityRoleAlias: s3-reader`): fetches `s3://app-orders/raw/<shard>.json` via an allowlisted host capability proxy (`host::http_invoke`) or deterministic local mock fixture when no proxy URL is bound.
+2. `mutate_records` (`orders.mutate`, **`httpOutbound.enabled: false`**): executes **100% air-gapped** inside `wasm-micro`, normalizes line items, computes integer tax/totals (`taxRateBps: 825`), and produces a canonical SHA-256 content digest.
+3. `push_to_s3` (`s3.push`, `capabilityRoleAlias: s3-writer`): writes `s3://app-orders/processed/<shard>.json` through the host capability proxy (or deterministic local mock receipt).
 
-## Validate and run with Docker + Testcontainer
+## Build, Validate & Run Locally
 
 ```sh
-rippflow validate examples/s3-pipeline/workflow.yaml --handlers examples/s3-pipeline/handlers.json
-AWS_ENDPOINT_URL=http://127.0.0.1:4566 \
-  rippflow dev examples/s3-pipeline/workflow.yaml \
-  --handlers examples/s3-pipeline/handlers.json \
-  --input examples/s3-pipeline/input.json \
-  --shards a,b \
-  --docker \
-  --report report.json
+scripts/rf-examples build --app examples-wasm --verify-certified-digests
+(cd examples/s3-pipeline && rippflow validate workflow.yaml --handlers handlers.json)
+(cd examples/s3-pipeline && rippflow dev workflow.json --handlers handlers.json --shards a,b --json)
 ```
 
-When `--docker` and `AWS_ENDPOINT_URL*` are used, `rippflow` assumes each phase's declared role on the host with Rippflow's least-privilege session policy, adds `--add-host=host.docker.internal:host-gateway`, rewrites loopback `AWS_ENDPOINT_URL*` to `host.docker.internal`, and injects only that phase's short-lived STS credentials into the Lambda container (`public.ecr.aws/lambda/python:3.13`). Phases without a `role` receive zero AWS credentials.
+Expected: `pull_from_s3` (`embeddedAwsCredentials: false`) -> `mutate_records` (`airGapped: true`, `taxCents: 2475`, `totalCents: 32475`) -> `push_to_s3` (`written: true`, `embeddedAwsCredentials: false`).

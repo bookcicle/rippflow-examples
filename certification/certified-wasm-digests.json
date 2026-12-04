@@ -6,7 +6,7 @@
     "node": "v24.14.1",
     "rippflowCli": "rippflow 0.1.4",
     "witAbiSha256": "7b0463d433a06b6f4265c5d0fc21fe70f893b0a895299a2f4fce026b1c0349e8",
-    "workspaceCargoLockSha256": "eb7f2d923988a0bed83968fed19fc9781797654ef0f8d1ffd0c8d4f826d70e15",
+    "workspaceCargoLockSha256": "f9d1190d99dece2f07d4f9f19da47fad7217cf27d5edf728dcb85285e12b89e7",
     "sharedCargoLockSha256": "80fb8bad0f69bb3793f5e94fd20b219378bcfa474b877c067d260e0acedfdd33"
   },
   "artifacts": {
@@ -40,10 +40,10 @@
       "language": "typescript-componentize-js",
       "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
       "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
-      "bytes": 11493007,
+      "bytes": 11492951,
       "packageLockSha256": "92dcf04a472d275db8ce09285688f15ca5cc5a3f49e65b50ff6ccee5a794ac34",
       "certifiedSourceBundleSha256": "73267b34f70624703a79d05e79dd601123b2410dc90460475b5059a043d5fd8e",
-      "lastValidatedWasmSha256": "081668120046670296e3fcef073629e2f24bbaa8a717be76e339bd52f6ff1a23"
+      "lastValidatedWasmSha256": "f679b22943bc5b7d25056c802c3decfc362e78da84da3d2ea3d2b7a93214ba11"
     },
     "software-engineering-agent:dist/handler.wasm": {
       "app": "software-engineering-agent",
@@ -67,10 +67,10 @@
       "language": "typescript-componentize-js",
       "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
       "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
-      "bytes": 11481436,
+      "bytes": 11481388,
       "packageLockSha256": "f5a9969a9801533001d415a001bd5049dbd217281fdd7ba62f403728032fdbe5",
       "certifiedSourceBundleSha256": "a05cf5880d663c3997ddbcda5b7d5b3c5b632164b5063728ba3c1c5b2ae2bbdc",
-      "lastValidatedWasmSha256": "2a13d7fca0b7ec077350988aa6ea635381220efc8be80c74e794a31c94d19a43"
+      "lastValidatedWasmSha256": "bc64f427f02a7b03235860059fde7a0500afaf6a0f579d3c6172627596c2f556"
     },
     "equipment-diagnostics:dist/offline_diag.wasm": {
       "app": "equipment-diagnostics",
@@ -102,10 +102,53 @@
       "language": "typescript-componentize-js",
       "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
       "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
-      "bytes": 11543148,
+      "bytes": 11543137,
       "packageLockSha256": "e99a6dbf5a1deef828d4a7a21a24fe10192747e441918bd493c7a19e082aa0f5",
       "certifiedSourceBundleSha256": "46ae054bdaa162ace5bbbb76fde199955df94de4e859c03591dace0feb008976",
-      "lastValidatedWasmSha256": "2a8ca9f6aff0eac76f7a8c18f7613c9c21e76d9f33b8057f098a3526d4220182"
+      "lastValidatedWasmSha256": "539460cdb575cfcce483a03ee1d554ef88f3780774ebe5354fca4128b461fa2c"
+    },
+    "examples-wasm:dist/classic_rust.wasm": {
+      "app": "examples-wasm",
+      "artifact": "dist/classic_rust.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 136508,
+      "certifiedWasmSha256": "d3629902b87187774b6a463299eb0398b94ccdcafbcc175adc2bc9a342bad08f"
+    },
+    "examples-wasm:dist/edge_wasm.wasm": {
+      "app": "examples-wasm",
+      "artifact": "dist/edge_wasm.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 130724,
+      "certifiedWasmSha256": "7f11bf15523a771b9c5b3ca46f055ff0a0988bb8bd90d62fe55cf30a65f63539"
+    },
+    "examples-wasm:dist/cloud_connectors.wasm": {
+      "app": "examples-wasm",
+      "artifact": "dist/cloud_connectors.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 163815,
+      "certifiedWasmSha256": "e76e39970bb1402dd20f270a716631e4e33d06fa042154a471ef428372435dbc"
+    },
+    "examples-wasm:dist/dev_automation.wasm": {
+      "app": "examples-wasm",
+      "artifact": "dist/dev_automation.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 115303,
+      "certifiedWasmSha256": "bb58ec8ade9c95d50b3fb31042b04048c58e91dee16bd46eaa98edd98137b9e0"
+    },
+    "examples-wasm:dist/classic_ts.wasm": {
+      "app": "examples-wasm",
+      "artifact": "dist/classic_ts.wasm",
+      "language": "typescript-componentize-js",
+      "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
+      "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
+      "bytes": 11465098,
+      "packageLockSha256": "82a1399a122a3953568f07a3058b083c7fd28da7b0750e096f614d41723d9d8e",
+      "certifiedSourceBundleSha256": "aa40bcc1e8c19dd5dde99bbbecf90a5099e0cdb345cb2dc1844d6ec603d28a91",
+      "lastValidatedWasmSha256": "e64fd012cf3ecdfeb0b77a78504d0ef82cbca234b984917e4960e128e52e39b9"
     }
   }
 }

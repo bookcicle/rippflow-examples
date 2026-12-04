@@ -30,7 +30,7 @@
     },
     "eval.scorer_ts": {
       "wasm": "dist/scorer_ts.wasm",
-      "wasmSha256": "081668120046670296e3fcef073629e2f24bbaa8a717be76e339bd52f6ff1a23",
+      "wasmSha256": "f679b22943bc5b7d25056c802c3decfc362e78da84da3d2ea3d2b7a93214ba11",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {

@@ -1,30 +1,69 @@
 {
   "version": 1,
-  "roles": {
-    "s3-reader": "arn:aws:iam::111122223333:role/s3-reader",
-    "s3-writer": "arn:aws:iam::111122223333:role/s3-writer"
-  },
   "handlers": {
     "s3.pull": {
-      "command": [
-        "python3",
-        "handlers/s3_pipeline.py"
-      ],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/cloud_connectors.wasm",
+      "wasmSha256": "e76e39970bb1402dd20f270a716631e4e33d06fa042154a471ef428372435dbc",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
+          "allowLoopbackForLocalDev": true,
+          "maxCalls": 4,
+          "maxRequestBytes": 65536,
+          "maxResponseBytes": 262144,
+          "timeoutMs": 3000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "orders.mutate": {
-      "command": [
-        "python3",
-        "handlers/s3_pipeline.py"
-      ],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/cloud_connectors.wasm",
+      "wasmSha256": "e76e39970bb1402dd20f270a716631e4e33d06fa042154a471ef428372435dbc",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "s3.push": {
-      "command": [
-        "python3",
-        "handlers/s3_pipeline.py"
-      ],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/cloud_connectors.wasm",
+      "wasmSha256": "e76e39970bb1402dd20f270a716631e4e33d06fa042154a471ef428372435dbc",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
+          "allowLoopbackForLocalDev": true,
+          "maxCalls": 4,
+          "maxRequestBytes": 65536,
+          "maxResponseBytes": 262144,
+          "timeoutMs": 3000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     }
   }
 }

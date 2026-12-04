@@ -30,7 +30,7 @@
     },
     "sc.reporter_ts": {
       "wasm": "dist/reporter_ts.wasm",
-      "wasmSha256": "2a8ca9f6aff0eac76f7a8c18f7613c9c21e76d9f33b8057f098a3526d4220182",
+      "wasmSha256": "539460cdb575cfcce483a03ee1d554ef88f3780774ebe5354fca4128b461fa2c",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {

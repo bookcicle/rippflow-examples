@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "handlers": {
+    "orders.read": {
+      "wasm": "../wasm-guests/dist/cloud_connectors.wasm",
+      "wasmSha256": "e76e39970bb1402dd20f270a716631e4e33d06fa042154a471ef428372435dbc",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
+          "allowLoopbackForLocalDev": true,
+          "maxCalls": 4,
+          "maxRequestBytes": 65536,
+          "maxResponseBytes": 262144,
+          "timeoutMs": 3000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
+    }
+  }
+}

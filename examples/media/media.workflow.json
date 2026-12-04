@@ -1,7 +1,7 @@
 {
   "name": "media-segment-transcoder",
   "version": "1.0.0",
-  "default_group": "python-standard",
+  "default_group": "wasm-micro",
   "phases": {
     "transcode-segment": {
       "requires": [],

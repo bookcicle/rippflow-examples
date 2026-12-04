@@ -1,10 +1,10 @@
 name: multi-repo-feature-pr-pipeline
-version: "1.1.0"
+version: "2.0.0"
 
-default_group: python-light
+default_group: wasm-micro
 
 defaults:
-  phaseTimeout: 30s
+  phaseTimeout: 5s
 
 lanes:
   inline:
@@ -28,11 +28,26 @@ controls:
 phases:
   prepare_workspace:
     requires: []
+    type: async_tool
+    tool: workspace-git-prep
     service: prepare_workspace
-    lane: inline
+    lane: workers
     scope: root
-    group: python-standard
     timeout: 60s
+    callback:
+      required: true
+      authenticated: true
+      authMode: scoped_token_hmac
+      timeout: 5m
+    retry:
+      maxAttempts: 1
+      backoff: exponential
+      initialInterval: 5s
+      maxInterval: 30s
+    adapter:
+      kind: aws_lambda
+      target: local-process
+      idempotentDispatch: true
     inputs:
       maxTurns: 15
 
@@ -42,7 +57,8 @@ phases:
     service: bind_shard
     lane: inline
     scope: per_shard
-    timeout: 30s
+    group: wasm-micro
+    timeout: 5s
 
   author_pr:
     type: async_tool
@@ -100,7 +116,8 @@ phases:
     service: route_test_outcome
     lane: inline
     scope: per_shard
-    timeout: 30s
+    group: wasm-micro
+    timeout: 5s
     outcomes:
       completed:
         advance_barrier: true
@@ -140,7 +157,8 @@ phases:
     service: route_review_outcome
     lane: inline
     scope: per_shard
-    timeout: 30s
+    group: wasm-micro
+    timeout: 5s
     outcomes:
       completed:
         advance_barrier: true
@@ -177,8 +195,24 @@ phases:
   publish_summary:
     requires:
       - human_gate
+    type: async_tool
+    tool: run-summary-publisher
     service: publish_summary
-    lane: inline
+    lane: workers
     scope: fan_in_all
     timeout: 30s
+    callback:
+      required: true
+      authenticated: true
+      authMode: scoped_token_hmac
+      timeout: 5m
+    retry:
+      maxAttempts: 1
+      backoff: exponential
+      initialInterval: 5s
+      maxInterval: 30s
+    adapter:
+      kind: aws_lambda
+      target: local-process
+      idempotentDispatch: true
     terminal: true

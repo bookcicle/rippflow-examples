@@ -1,7 +1,7 @@
 {
   "name": "mixed-polyglot-pipeline",
   "version": "2.0.0",
-  "default_group": "python-standard",
+  "default_group": "wasm-micro",
   "phases": {
     "ingest-packet": {
       "requires": [],
@@ -10,7 +10,7 @@
       "inputs": {
         "simulated": true
       },
-      "group": "rust-light"
+      "group": "wasm-micro"
     },
     "parse-statement": {
       "requires": [
@@ -22,7 +22,7 @@
         "dpi": 300,
         "simulated": true
       },
-      "group": "python-standard"
+      "group": "wasm-micro"
     },
     "verify-balance": {
       "requires": [
@@ -43,7 +43,7 @@
           }
         }
       },
-      "group": "node-standard"
+      "group": "wasm-micro"
     },
     "emit-underwriting-summary": {
       "requires": [
@@ -52,7 +52,7 @@
       "service": "simulated.underwriter_summary",
       "scope": "fan_in_all",
       "terminal": true,
-      "group": "java-standard"
+      "group": "wasm-micro"
     }
   }
 }
