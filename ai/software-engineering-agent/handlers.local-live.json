@@ -3,7 +3,7 @@
   "handlers": {
     "swe-agent-wasm": {
       "wasm": "dist/handler.wasm",
-      "wasmSha256": "67e242db3005e2b604e40e93b90f6c74fee347c73b7658f48e95796d1bf28610",
+      "wasmSha256": "0a645ac522d3b8183afdfdf02d112c57208af53fe31cac040bb4b752e4ceec36",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 10,
       "wasmCapabilities": {

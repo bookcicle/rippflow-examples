@@ -3,7 +3,7 @@
   "handlers": {
     "million-file-handler": {
       "wasm": "dist/handler.wasm",
-      "wasmSha256": "7ea04a17c016e4ab0829c562415397662efaaba7628bc5b0e0def6d811d0faeb",
+      "wasmSha256": "841b9d269fc0e441574d9c08063c3f3de2614890f03853b6561e746bed380bee",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {

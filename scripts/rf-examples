@@ -176,7 +176,25 @@ def run_cmd(cmd, cwd=None, env=None, capture=False, require_rippflow: bool = Tru
 
 def reproducible_rustflags() -> str:
     cargo_home = os.environ.get("CARGO_HOME", str(Path.home() / ".cargo"))
-    base = f"--remap-path-prefix={REPO_ROOT}=/rf-src --remap-path-prefix={cargo_home}=/cargo"
+    remaps = [
+        f"--remap-path-prefix={REPO_ROOT}=/rf-src",
+        f"--remap-path-prefix={cargo_home}=/cargo",
+    ]
+    try:
+        sysroot = subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip()
+        verbose = subprocess.check_output(["rustc", "--version", "--verbose"], text=True)
+        commit_hash = ""
+        for line in verbose.splitlines():
+            if line.startswith("commit-hash:"):
+                commit_hash = line.split(":", 1)[1].strip()
+                break
+        if sysroot:
+            if commit_hash:
+                remaps.append(f"--remap-path-prefix={sysroot}/lib/rustlib/src/rust=/rustc/{commit_hash}")
+            remaps.append(f"--remap-path-prefix={sysroot}=/rust-sysroot")
+    except Exception:
+        pass
+    base = " ".join(remaps)
     existing = os.environ.get("RUSTFLAGS", "").strip()
     return f"{existing} {base}".strip() if existing else base
 

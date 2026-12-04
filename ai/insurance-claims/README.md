@@ -54,7 +54,7 @@ assemble-audit-package [Rust WASM: claims_rust.wasm, scope: root, terminal: true
 
 | Service | Component | Language / Toolchain | Size | Pinned SHA-256 |
 |---|---|---|---|---|
-| `claims.rust` | [dist/claims_rust.wasm](dist/claims_rust.wasm) | Rust `wasm32-wasip2` (`wit-bindgen 0.57.1`) | 287,178 bytes | `dcdfe07ea1a82e3885a143b9b396212c9d083ec28b9e4f79f59660c99cf45f86` |
+| `claims.rust` | [dist/claims_rust.wasm](dist/claims_rust.wasm) | Rust `wasm32-wasip2` (`wit-bindgen 0.57.1`) | 286,634 bytes | `fcac10404e6f49fad8945d517950af0e6082f06112d98a4c3b0dc9e042e99513` |
 | `claims.policy_ts` | [dist/policy_ts.wasm](dist/policy_ts.wasm) | TypeScript (Node 24 `stripTypeScriptTypes` + `@bytecodealliance/componentize-js`, `disableFeatures: ['http', 'fetch-event']`) | 11,481,486 bytes | Source+WIT bundle `a05cf5880d663c39...`, lockfile `f5a9969a98015330...` (see `certification/certified-wasm-digests.json`) |
 | `llm_inference` | [../../scripts/llm_async_launcher.py](../../scripts/llm_async_launcher.py) | External `async_tool` LLM worker binding (`handlers.json` local mock / `handlers.local-live.json` external live) | — | *(stable logical worker binding)* |
 | `claims.adjuster_gate` | [scripts/adjuster_gate_adapter.py](scripts/adjuster_gate_adapter.py) | External `async_tool` callback launcher | — | *(external process callback adapter)* |

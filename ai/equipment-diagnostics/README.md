@@ -69,8 +69,8 @@
 
 | Path | Role |
 |---|---|
-| `guest-offline/` -> `dist/offline_diag.wasm` | Air-gapped Rust `wasm32-wasip2` guest (`153,681` bytes, `httpOutbound.enabled: false`; emits `local_resolved` or `needs_cloud` outcomes) |
-| `guest-cloud/` -> `dist/cloud_diag.wasm` | Connectivity-gated Rust `wasm32-wasip2` guest (`203,502` bytes, `allowedHosts: ["127.0.0.1"]`; prepares/validates `llm_inference` payloads & publishes records) |
+| `guest-offline/` -> `dist/offline_diag.wasm` | Air-gapped Rust `wasm32-wasip2` guest (`153,265` bytes, `httpOutbound.enabled: false`; emits `local_resolved` or `needs_cloud` outcomes) |
+| `guest-cloud/` -> `dist/cloud_diag.wasm` | Connectivity-gated Rust `wasm32-wasip2` guest (`203,086` bytes, `allowedHosts: ["127.0.0.1"]`; prepares/validates `llm_inference` payloads & publishes records) |
 | `workflow.yaml` | Canonical 5-phase Studio-compatible YAML with `controls:`, outcome branching (`local_resolved` skips `llm_inference` completely -> `verify-and-publish`), and `tool: llm_inference` (`llm-cloud-diagnosis`) |
 | `workflow.json` | 3-phase inline DAG compatible with BOTH `rippflow dev` and `rippflow edge run --db` / `edge recover --db` |
 | `workflow.async.yaml` | 4-phase workflow with authenticated `async_tool` `technician-ack-gate` callback |
@@ -93,8 +93,8 @@
 ```
 
 Expected pinned artifacts (`wasm-micro` strict envelope):
-- `dist/offline_diag.wasm`: `153,681` bytes — SHA-256 `89ccc8a7b85ee4229b67e8ac87c1922fb4b4207369627773f0a688c821da3197`
-- `dist/cloud_diag.wasm`: `203,502` bytes — SHA-256 `a42a001c57806a816a8eba67b6866c803aa7e606e799f02f34296462a8cc6999`
+- `dist/offline_diag.wasm`: `153,265` bytes — SHA-256 `557d4beff05279d1fdcf5815ca801908ed34ffc05b4bb125adc69af18e27ae4d`
+- `dist/cloud_diag.wasm`: `203,086` bytes — SHA-256 `149c7d45e4443c11ae7164c964b004e8de7309b56215ba89024cb98056615fbf`
 
 ### 2. Validate Workflows, Controls Policies & Handler Manifests
 

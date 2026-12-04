@@ -3,7 +3,7 @@
   "handlers": {
     "etl-worker": {
       "wasm": "dist/handler.wasm",
-      "wasmSha256": "d9fcea7faf2f5da5d389c39713263e9e7a9858a193b137da24c3bed54de4ab50",
+      "wasmSha256": "2195bc1a3aa0ab5bbedc82fb2938a7890e63283195148d4d975d9a73e4dd9ae0",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {

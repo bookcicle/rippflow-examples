@@ -20,7 +20,7 @@ flowchart LR
 
 | Service | Component Path | Language & Toolchain | Size | Pinned SHA-256 | Max HTTP Calls / Invocation |
 |---|---|---|---|---|---|
-| `eval.rust` | `dist/evaluator_rust.wasm` | Rust (`wasm32-wasip2`, `wit-bindgen 0.57.1`) | 226,012 bytes (~221 KiB) | `a11cc0996b504469fbf58537d13c2d53238b3ce8d22e328bdc3959ee381a4252` | 2 (`load-matrix`), 1 (`prepare-cell`), 2 (`record-cell`) |
+| `eval.rust` | `dist/evaluator_rust.wasm` | Rust (`wasm32-wasip2`, `wit-bindgen 0.57.1`) | 225,516 bytes (~220 KiB) | `566040a3d8706c4b6f4e273b78db140f38171e059dc62e785380f31291b4f8f8` | 2 (`load-matrix`), 1 (`prepare-cell`), 2 (`record-cell`) |
 | `eval.scorer_ts` | `dist/scorer_ts.wasm` | TypeScript (Node 24 + `@bytecodealliance/componentize-js ^0.24.0`, `disableFeatures: ['http', 'fetch-event']`) | 11,492,891 bytes (~11.0 MiB) | Source+WIT bundle `73267b34f7062470...`, lockfile `92dcf04a472d275d...` (see `certification/certified-wasm-digests.json`) | 3 (`score-and-report`) |
 | `llm_inference` | `../../scripts/llm_async_launcher.py` | External `async_tool` binding (`handlers.json` local mock / `handlers.local-live.json` external live worker) | — | *(stable logical worker binding; zero workflow/WASM edits across providers)* | — |
 
@@ -72,7 +72,7 @@ $RIPPFLOW controls validate workflow.yaml --json
 $RIPPFLOW doctor --handlers handlers.json
 $RIPPFLOW doctor --handlers handlers.local-live.json
 $RIPPFLOW edge validate --workflow-def workflow.json --handlers handlers.json --json
-$RIPPFLOW wasm validate dist/evaluator_rust.wasm --sha256 a11cc0996b504469fbf58537d13c2d53238b3ce8d22e328bdc3959ee381a4252 --json
+$RIPPFLOW wasm validate dist/evaluator_rust.wasm --sha256 566040a3d8706c4b6f4e273b78db140f38171e059dc62e785380f31291b4f8f8 --json
 $RIPPFLOW wasm validate dist/scorer_ts.wasm --json
 ```
 

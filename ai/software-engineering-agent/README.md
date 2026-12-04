@@ -23,7 +23,7 @@ flowchart LR
 ```
 
 ### Strict `wasm-micro` Isolation & External `llm_inference` Async Worker
-- **Artifact:** `dist/handler.wasm` (`222,804` bytes), pinned in `handlers.json` and `handlers.local-live.json` via `wasmSha256: 67e242db3005e2b604e40e93b90f6c74fee347c73b7658f48e95796d1bf28610`.
+- **Artifact:** `dist/handler.wasm` (`222,324` bytes), pinned in `handlers.json` and `handlers.local-live.json` via `wasmSha256: 0a645ac522d3b8183afdfdf02d112c57208af53fe31cac040bb4b752e4ceec36`.
 - **Hard Sandbox Limits:** 32 MiB linear memory, 50M fuel, 5,000 ms timeout, 64 host calls, 256 KiB I/O, **max 4 outbound HTTP calls per invocation** (each phase issues strictly 1–3 calls), 64 KiB request / 256 KiB response body, 3,000 ms HTTP timeout, **0 filesystem preopens**, **0 env vars**.
 - **External `async_tool` (`tool: llm_inference`, `service: llm_inference`):** All three LLM inference stages (`llm-plan`, `llm-patch`, `llm-review`) declare the stable logical `llm_inference` async tool in canonical [`workflow.yaml`](workflow.yaml). Switching between deterministic local mock (`handlers.json`), local live (`handlers.local-live.json` + `rf-llm-worker`), and Cloud binding templates (`../../bindings/cloud/`, **UNVERIFIED**) requires **zero edits** to `workflow.yaml` or `dist/handler.wasm`. Because the external worker runs provider HTTP calls off-guest and resumes via Rippflow's authenticated `scoped_token_hmac` callback (`workerCapacityReleased: true`), long live code-generation calls (e.g., OpenAI `gpt-4o-mini` `llm-patch` at `3,356 ms`) complete cleanly without colliding with `wasm-micro`'s 3,000 ms outbound HTTP cap.
 - **Authorized Host Capability Broker (`rf-broker`):** Every non-LLM external interaction (repository inspection, patching, test execution, artifact persistence, approval status) flows exclusively through `rippflow:handler/host@1.0.0::http-invoke` to `127.0.0.1` (`allowedHosts: ["127.0.0.1"]`).
@@ -40,7 +40,7 @@ flowchart LR
 | Path | Purpose |
 |---|---|
 | `guest/` | Rust `wasm32-wasip2` guest crate (`wit/rippflow-handler-1.0.0.wit`, `src/lib.rs`, native unit tests incl. fail-closed LLM callback validation) |
-| `dist/handler.wasm` | Compiled & validated WASI 0.2 component artifact (`222,804` bytes) |
+| `dist/handler.wasm` | Compiled & validated WASI 0.2 component artifact (`222,324` bytes) |
 | `workflow.yaml` | Canonical Studio-compatible 9-phase workflow with `controls:`, `rerun_phase` rework loop, `tool: llm_inference` (`llm-plan`, `llm-patch`, `llm-review`), and `human-approval-gate` |
 | `workflow.json` | Legacy inline-broker variant retained for embedded broker-fault injection scenarios (S3/S4) |
 | `workflow.edge.json` | Embedded Edge DAG variant (no `controls`/`rerun_phase`/`async_tool`) for SQLite WAL crash-recovery (`edge run/recover --db`) |
