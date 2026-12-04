@@ -238,10 +238,11 @@ def build_app(
     refresh_pins: bool = False,
     sync_wizer_pins: bool = False,
     clean_npm: bool = False,
+    skip_cli_validate: bool = False,
 ) -> list[dict]:
     spec = APPS[name]
     app_dir = spec["dir"]
-    rippflow = find_rippflow()
+    rippflow = None if skip_cli_validate else find_rippflow()
     pinned_handlers = get_pinned_handler_digests(app_dir)
     rust_env = {"RUSTFLAGS": reproducible_rustflags()}
     artifacts_built: list[dict] = []
@@ -272,7 +273,8 @@ def build_app(
             raise RuntimeError(f"Expected compiled Rust WASM artifact missing: {built_wasm}")
         shutil.copy2(built_wasm, out_path)
         digest = sha256_file(out_path)
-        run_cmd([rippflow, "wasm", "validate", str(out_path), "--sha256", digest, "--json"], capture=True)
+        if rippflow is not None:
+            run_cmd([rippflow, "wasm", "validate", str(out_path), "--sha256", digest, "--json"], capture=True)
 
         artifact_key = f"{name}:{out_rel}"
         cert_entry = (certified_map.get("artifacts") or {}).get(artifact_key)
@@ -324,7 +326,8 @@ def build_app(
             if alt.is_file():
                 shutil.copy2(alt, out_path)
         digest = sha256_file(out_path)
-        run_cmd([rippflow, "wasm", "validate", str(out_path), "--sha256", digest, "--json"], capture=True)
+        if rippflow is not None:
+            run_cmd([rippflow, "wasm", "validate", str(out_path), "--sha256", digest, "--json"], capture=True)
 
         artifact_key = f"{name}:{out_rel}"
         cert_entry = (certified_map.get("artifacts") or {}).get(artifact_key)
@@ -413,6 +416,8 @@ def write_certified_digests_manifest(all_built: list[dict]):
 def cmd_build(args):
     if args.refresh_pins and args.verify_certified_digests:
         raise SystemExit("ERROR: --refresh-pins and --verify-certified-digests are mutually exclusive.")
+    if args.refresh_pins and args.skip_cli_validate:
+        raise SystemExit("ERROR: --refresh-pins requires rippflow CLI validation (cannot combine with --skip-cli-validate).")
     build_shared()
     certified_map = load_certified_digests()
     targets = list(APPS.keys()) if args.app == "all" else [args.app]
@@ -427,6 +432,7 @@ def cmd_build(args):
                 refresh_pins=args.refresh_pins,
                 sync_wizer_pins=args.sync_wizer_pins,
                 clean_npm=args.clean_npm,
+                skip_cli_validate=args.skip_cli_validate,
             )
         )
     if args.refresh_pins and args.app == "all":
@@ -635,6 +641,11 @@ def main():
         "--clean-npm",
         action="store_true",
         help="Force fresh `npm ci` install for all TypeScript WASM guests",
+    )
+    pb.add_argument(
+        "--skip-cli-validate",
+        action="store_true",
+        help="Skip `rippflow wasm validate` when running in credential-free public CI without the companion CLI binary; still enforces locked builds and strict certified digest checks",
     )
     pb.set_defaults(func=cmd_build)
 

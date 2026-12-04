@@ -95,45 +95,20 @@ jobs:
             exit 1
           fi
 
-  validate-wasm-portfolio:
-    name: Clean-Checkout WASM Portfolio Build, Digest Verification & Certification
+  validate-wasm-guests-public:
+    name: Clean-Checkout WASM Build, Digest Verification & Shared Tests (Public)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       PINNED_RUST_TOOLCHAIN: "1.100.1"
       PINNED_NODE_VERSION: "24.14.1"
-      PINNED_CORE_SHA: "989aa0f9c4eeef4c41b0224bd7b2aabbff5e1c0b"
-      PINNED_CLI_SHA: "471d20536303ad6bf72dc6088f8112d7cc2049a1"
-      PINNED_DOCS_SHA: "95e3afb99eb44426d8ee3fa91ebce606f76b4d91"
     steps:
+      # Public PR checks remain strictly credential-free: zero private companion checkouts or tokens.
+      # Full end-to-end certification against the private `rippflow` CLI (`scripts/rf-examples validate`,
+      # `scripts/test_async_llm_worker.py`, and `certification/run_certification_matrix.py`) runs from
+      # trusted private companion workflows and local clean-checkout certification runs.
       - name: Checkout rippflow-examples (clean checkout, zero prebuilt .wasm or node_modules)
         uses: actions/checkout@v4
-        with:
-          path: rippflow-examples
-
-      - name: Checkout pinned companion rippflow-core (release/wasm companion)
-        uses: actions/checkout@v4
-        with:
-          repository: bookcicle/rippflow-core
-          ref: ${{ vars.RIPPFLOW_CORE_REF || env.PINNED_CORE_SHA }}
-          token: ${{ secrets.RIPPFLOW_COMPANION_TOKEN || github.token }}
-          path: rippflow-core
-
-      - name: Checkout pinned companion rippflow-cli (release/wasm companion)
-        uses: actions/checkout@v4
-        with:
-          repository: bookcicle/rippflow-cli
-          ref: ${{ vars.RIPPFLOW_CLI_REF || env.PINNED_CLI_SHA }}
-          token: ${{ secrets.RIPPFLOW_COMPANION_TOKEN || github.token }}
-          path: rippflow-cli
-
-      - name: Checkout pinned companion rippflow-docs (release/wasm companion)
-        uses: actions/checkout@v4
-        with:
-          repository: bookcicle/rippflow-docs
-          ref: ${{ vars.RIPPFLOW_DOCS_REF || env.PINNED_DOCS_SHA }}
-          token: ${{ secrets.RIPPFLOW_COMPANION_TOKEN || github.token }}
-          path: rippflow-docs
 
       - name: Set up locked Rust toolchain (${{ env.PINNED_RUST_TOOLCHAIN }} + wasm32-wasip2)
         uses: dtolnay/rust-toolchain@master
@@ -155,50 +130,53 @@ jobs:
         run: pip install pyyaml
 
       - name: Verify clean checkout has zero prebuilt portfolio .wasm artifacts or node_modules
-        working-directory: rippflow-examples
         run: |
           test -z "$(find ai deterministic -name '*.wasm' -o -name 'node_modules')"
 
-      - name: Build pinned companion rippflow CLI (--locked)
+      - name: Clean-checkout locked build & fail-closed certified digest verification (credential-free)
         run: |
-          cargo build --locked --release --manifest-path rippflow-cli/Cargo.toml --bin rippflow
-          ./rippflow-cli/target/release/rippflow --version
-
-      - name: Clean-checkout locked build & pre-refresh certified digest verification (fail-closed)
-        working-directory: rippflow-examples
-        env:
-          RIPPFLOW_BIN: ${{ github.workspace }}/rippflow-cli/target/release/rippflow
-          RIPPFLOW_WORKTREE_ROOT: ${{ github.workspace }}
-        run: |
-          # Compiles all 8 Rust wasm32-wasip2 components (--locked) and all 3 TS components (npm ci)
-          # and compares digests against committed handlers*.json & certification/certified-wasm-digests.json
-          # BEFORE any refresh. Fails closed on any single-bit Rust mismatch or TS source/lockfile drift.
-          scripts/rf-examples build --clean-npm --verify-certified-digests
+          # Compiles shared host binaries, all 8 Rust wasm32-wasip2 components (--locked with
+          # canonical path remapping), and all 3 TS components (npm ci) and verifies digests against
+          # committed handlers*.json & certification/certified-wasm-digests.json BEFORE any refresh.
+          scripts/rf-examples build --clean-npm --verify-certified-digests --skip-cli-validate
           git diff --exit-code
 
-      - name: Sync non-deterministic TS Wizer runtime pins (strictly after pre-refresh verification passed)
-        working-directory: rippflow-examples
-        env:
-          RIPPFLOW_BIN: ${{ github.workspace }}/rippflow-cli/target/release/rippflow
-          RIPPFLOW_WORKTREE_ROOT: ${{ github.workspace }}
-        run: |
-          scripts/rf-examples build --sync-wizer-pins
-
-      - name: Validate all 7 WASM reference apps, controls, handlers, doctor & shared unit tests
-        working-directory: rippflow-examples
-        env:
-          RIPPFLOW_BIN: ${{ github.workspace }}/rippflow-cli/target/release/rippflow
-          RIPPFLOW_WORKTREE_ROOT: ${{ github.workspace }}
+      - name: Run shared Rust unit & concurrency tests (--locked --release)
         run: |
           cargo test --locked --release --manifest-path shared/Cargo.toml
-          scripts/rf-examples validate
 
-      - name: Run all 7 WASM reference application E2E suites (76 scenarios), async LLM worker CI suite & hardened certification matrix
-        working-directory: rippflow-examples
-        env:
-          RIPPFLOW_BIN: ${{ github.workspace }}/rippflow-cli/target/release/rippflow
-          RIPPFLOW_WORKTREE_ROOT: ${{ github.workspace }}
-          RIPPFLOW_CORE_DIR: ${{ github.workspace }}/rippflow-core
+      - name: Run TypeScript WASM guest unit tests (all 3 polyglot apps)
         run: |
-          python3 scripts/test_async_llm_worker.py
-          python3 certification/run_certification_matrix.py
+          for dir in \
+            ai/model-evaluation/guest-ts \
+            ai/insurance-claims/guest-ts \
+            ai/software-supply-chain-security/guest-ts; do
+            echo "==> npm test in $dir"
+            (cd "$dir" && npm test)
+          done
+
+      - name: Validate portfolio JSON/YAML manifests, bindings & public secret hygiene
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, yaml
+
+          json_count = 0
+          yaml_count = 0
+          for root in ("ai", "deterministic", "bindings", "certification"):
+              for p in sorted(pathlib.Path(root).rglob("*")):
+                  if not p.is_file() or "node_modules" in p.parts or "target" in p.parts:
+                      continue
+                  if p.suffix == ".json":
+                      json.loads(p.read_text(encoding="utf-8"))
+                      json_count += 1
+                  elif p.suffix in (".yaml", ".yml"):
+                      yaml.safe_load(p.read_text(encoding="utf-8"))
+                      yaml_count += 1
+          assert json_count >= 25 and yaml_count >= 5, (json_count, yaml_count)
+          print(f"Validated {json_count} JSON and {yaml_count} YAML portfolio manifests")
+          PY
+          if grep -rnE '343016231641|rfacb_v1_[A-Za-z0-9._-]{16,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|ASIA[0-9A-Z]{16}|AKIA[0-9A-Z]{16}|Bearer [A-Za-z0-9._-]{16,}' \
+            README.md ai/*/README.md docs/ASYNC-LLM-*.md bindings/ certification/async-llm-live-evidence.json scripts/rf-examples scripts/live_runner.py scripts/llm_async_launcher.py; then
+            echo "Forbidden secret or internal account ID found in public portfolio files"
+            exit 1
+          fi
