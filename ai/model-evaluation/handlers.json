@@ -3,7 +3,7 @@
   "handlers": {
     "eval.rust": {
       "wasm": "dist/evaluator_rust.wasm",
-      "wasmSha256": "5daf886d19e6e25e6ad8bf577213b68def52dea998b637fcc5f0f765b2ba68c8",
+      "wasmSha256": "a11cc0996b504469fbf58537d13c2d53238b3ce8d22e328bdc3959ee381a4252",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
@@ -30,7 +30,7 @@
     },
     "eval.scorer_ts": {
       "wasm": "dist/scorer_ts.wasm",
-      "wasmSha256": "f08c6604fb430138043bfa7fb7f4e8e058daf6028047b336b7c22eae0e2595fa",
+      "wasmSha256": "f5c8eeef92fb082bc154ae31f4488be464cf05d6505b898cd57cad7219c7a7ef",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
@@ -53,6 +53,16 @@
           "suppressDuplicateLogsOnReplay": true,
           "classifyMetadataReadsAsNondeterministic": false
         }
+      }
+    },
+    "llm_inference": {
+      "command": [
+        "python3",
+        "../../scripts/llm_async_launcher.py"
+      ],
+      "timeoutSeconds": 10,
+      "env": {
+        "RF_LLM_BINDING_MODE": "local_mock"
       }
     }
   }

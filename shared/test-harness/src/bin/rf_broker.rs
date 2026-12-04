@@ -66,8 +66,9 @@ struct Args {
     /// Conservative per-request output token limit in live mode.
     #[arg(long, default_value_t = DEFAULT_MAX_OUTPUT_TOKENS)]
     max_output_tokens: u64,
-    /// Hard USD spending ceiling in live mode (synced with budget_micro_usd). Required > 0 in live mode.
-    #[arg(long, default_value_t = 0.0)]
+    /// Estimated USD spend guardrail using a uniform reference rate ($0.50/1M in, $1.50/1M out) per attempt.
+    /// NOT a model-specific or verified provider dollar ceiling; hard limits are --max-live-requests and token caps.
+    #[arg(long = "estimated-spend-guardrail-usd", visible_alias = "max-spend-usd", default_value_t = 0.0)]
     max_spend_usd: f64,
     /// Per-request upstream HTTPS timeout in milliseconds in live mode.
     #[arg(long, default_value_t = DEFAULT_LIVE_HTTP_TIMEOUT_MS)]
@@ -116,7 +117,7 @@ async fn main() -> Result<()> {
 
     let summary = ctx.llm.config_summary();
     eprintln!(
-        "[rf-broker] mode={} provider={} model={}{}{} credentialSource={} maxLiveRequests={}",
+        "[rf-broker] mode={} provider={} model={}{}{} credentialSource={} hardMaxLiveRequests={} estSpendGuardrailUsd={:.2}",
         summary.mode,
         summary.provider,
         summary.model,
@@ -132,6 +133,7 @@ async fn main() -> Result<()> {
             .unwrap_or_default(),
         summary.credential_source,
         summary.max_live_requests,
+        summary.estimated_spend_guardrail_usd,
     );
 
     let base_url = format!("http://{addr}");

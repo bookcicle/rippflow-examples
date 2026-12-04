@@ -6,8 +6,8 @@ controls:
   policyVersion: 1
   limits:
     maxIterations: 6
-    maxPhaseExecutions: 64
-    maxHandlerInvocations: 128
+    maxPhaseExecutions: 128
+    maxHandlerInvocations: 256
     maxToolCalls: 64
     maxConcurrentOperations: 8
     maxDuration: 30m
@@ -44,9 +44,9 @@ phases:
     outcomes:
       completed:
         next:
-          - investigate-finding
+          - prepare-investigation
 
-  investigate-finding:
+  prepare-investigation:
     service: sc.rust
     scope: per_shard
     group: wasm-micro
@@ -54,11 +54,87 @@ phases:
       - collect-and-normalize
     sla:
       timeoutSecs: 30
-      maxAttempts: 6
+      maxAttempts: 4
+    inputs:
+      stage: prepare-investigation
+    outcomes:
+      deterministic_done:
+        next:
+          - record-finding
+      needs_llm:
+        next:
+          - llm-investigate
+
+  llm-investigate:
+    type: async_tool
+    tool: llm_inference
+    service: llm_inference
+    scope: per_shard
+    requires:
+      - prepare-investigation
+    timeout: 15s
     controls:
       budget: sc-nightly-llm-budget
+    callback:
+      required: true
+      authenticated: true
+      timeout: 120s
+      authMode: scoped_token_hmac
     inputs:
-      stage: investigate-finding
+      role: primary
+    outcomes:
+      completed:
+        next:
+          - prepare-review
+
+  prepare-review:
+    service: sc.rust
+    scope: per_shard
+    group: wasm-micro
+    requires:
+      - llm-investigate
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 3
+    inputs:
+      stage: prepare-review
+    outcomes:
+      completed:
+        next:
+          - llm-review
+
+  llm-review:
+    type: async_tool
+    tool: llm_inference
+    service: llm_inference
+    scope: per_shard
+    requires:
+      - prepare-review
+    timeout: 15s
+    controls:
+      budget: sc-nightly-llm-budget
+    callback:
+      required: true
+      authenticated: true
+      timeout: 120s
+      authMode: scoped_token_hmac
+    inputs:
+      role: reviewer
+    outcomes:
+      completed:
+        next:
+          - record-finding
+
+  record-finding:
+    service: sc.rust
+    scope: per_shard
+    group: wasm-micro
+    requires: []
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 4
+    inputs:
+      stage: record-finding
     outcomes:
       completed:
         next:
@@ -69,7 +145,7 @@ phases:
     scope: fan_in_all
     group: wasm-micro
     requires:
-      - investigate-finding
+      - record-finding
     sla:
       timeoutSecs: 30
       maxAttempts: 4

@@ -50,6 +50,12 @@ impl Guest for SweAgentGuest {
             .map_err(|msg| permanent_error(ErrorKind::InvalidInput, "INVALID_WORKFLOW_INPUT", msg))?;
 
         match stage.as_str() {
+            // Canonical external async_tool (`tool: llm_inference`) stages (workflow.yaml)
+            "prepare-plan" => handle_prepare_plan(&ctx, &cfg, &payload, &options),
+            "prepare-patch" => handle_prepare_patch(&ctx, &cfg, &payload, &options),
+            "apply-and-test" => handle_apply_and_test(&ctx, &cfg, &payload, &options),
+            "publish-review-draft" => handle_publish_review_draft(&ctx, &cfg, &payload),
+            // Legacy inline broker stages preserved for workflow.json & workflow.edge.json
             "analyze-and-plan" => handle_analyze_and_plan(&ctx, &cfg, &payload, &options),
             "generate-and-patch" => handle_generate_and_patch(&ctx, &cfg, &payload),
             "execute-tests-and-verify" => handle_execute_tests_and_verify(&ctx, &cfg, &payload),
@@ -65,6 +71,379 @@ impl Guest for SweAgentGuest {
 }
 
 export!(SweAgentGuest);
+
+fn resolve_mock_fault_for_phase(payload: &Value, options: &Value, phase_name: &str) -> Option<Value> {
+    if let Some(by_phase) = extract_config_val(payload, options, "mockFaultByPhase")
+        .and_then(Value::as_object)
+    {
+        if let Some(fault) = by_phase.get(phase_name) {
+            if !fault.is_null() {
+                return Some(fault.clone());
+            }
+        }
+    }
+    extract_config_val(payload, options, "mockFault")
+        .filter(|v| !v.is_null())
+        .cloned()
+}
+
+fn attach_mock_fault_propagation(out: &mut Map<String, Value>, payload: &Value, options: &Value) {
+    if let Some(by_phase) = extract_config_val(payload, options, "mockFaultByPhase") {
+        if !by_phase.is_null() {
+            out.insert("mockFaultByPhase".into(), by_phase.clone());
+        }
+    }
+}
+
+fn handle_prepare_plan(
+    ctx: &InvocationContext,
+    cfg: &logic::RunConfig,
+    payload: &Value,
+    options: &Value,
+) -> Result<HandlerOutcome, HandlerError> {
+    let inspect_files = logic::resolve_inspect_files(payload, options);
+
+    // Call 1: Inspect isolated synthetic repository files via authorized broker endpoint
+    let inspect_url = format!("{}/v1/swe/inspect", cfg.broker_url);
+    let inspect_resp = broker_post(&inspect_url, &json!({ "files": inspect_files }), None)?;
+    let inspect_json = parse_swe_tool_response("swe_inspect", inspect_resp)?;
+
+    let swe_fixture_files = inspect_json
+        .get("files")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let task: Value = swe_fixture_files
+        .get("task.json")
+        .and_then(Value::as_str)
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_else(|| {
+            json!({
+                "taskId": "ENG-4021",
+                "targetFile": "src/calibrator.py",
+                "title": "Fix cryogenic drift compensation sign error and floor clamp"
+            })
+        });
+
+    let task_id = task["taskId"].as_str().unwrap_or("ENG-4021");
+    let target_file = task["targetFile"].as_str().unwrap_or("src/calibrator.py");
+    let job_key = format!("{}:swe-plan", cfg.run_id);
+
+    let mut llm_job = json!({
+        "jobKey": job_key,
+        "role": "primary",
+        "taskDomain": "swe_plan",
+        "prompt": format!("Analyze synthetic task {task_id} and plan minimal fix for {target_file}"),
+        "iteration": 0,
+        "correlationId": ctx.metadata.correlation_id,
+        "maxOutputTokens": 256,
+        "context": {
+            "task": task,
+            "inspectedFiles": inspect_files,
+            "sweFixtureFiles": swe_fixture_files,
+        }
+    });
+    if let Some(mf) = resolve_mock_fault_for_phase(payload, options, "llm-plan") {
+        llm_job["mockFault"] = mf;
+    }
+
+    let mut out = cfg.base_propagation_map();
+    attach_mock_fault_propagation(&mut out, payload, options);
+    out.insert("task".into(), task);
+    out.insert("sweFixtureFiles".into(), swe_fixture_files);
+    out.insert("llmJobRequest".into(), llm_job);
+    Ok(completed_outcome(Value::Object(out)))
+}
+
+fn handle_prepare_patch(
+    ctx: &InvocationContext,
+    cfg: &logic::RunConfig,
+    payload: &Value,
+    options: &Value,
+) -> Result<HandlerOutcome, HandlerError> {
+    let iteration = ctx.metadata.loop_count;
+    let task = payload.get("task").cloned().unwrap_or_else(|| json!({}));
+    let swe_fixture_files = payload
+        .get("sweFixtureFiles")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let prior_test_failure = payload
+        .get("priorTestFailure")
+        .cloned()
+        .unwrap_or(Value::Null);
+
+    // On iteration 0 we arrive directly from `llm-plan`; validate the async callback result strictly.
+    // On rework iterations (loop_count > 0) we arrive from `apply-and-test`, carrying the validated `plan`.
+    let (plan, plan_llm_meta) = if iteration == 0 {
+        let validated = logic::validate_llm_result(payload, "swe_plan")
+            .map_err(|(code, msg)| permanent_error(ErrorKind::Permanent, code, msg))?;
+        let plan_obj = validated["structuredOutput"].clone();
+        let meta = json!({
+            "provider": validated["provider"],
+            "model": validated["model"],
+            "mode": validated["mode"],
+            "responseId": validated["responseId"],
+            "inferenceLatencyMs": validated["inferenceLatencyMs"],
+            "usage": validated["usage"],
+        });
+        (plan_obj, meta)
+    } else {
+        (
+            payload.get("plan").cloned().unwrap_or_else(|| json!({})),
+            payload
+                .get("planLlmMeta")
+                .cloned()
+                .unwrap_or_else(|| json!({})),
+        )
+    };
+
+    let job_key = format!("{}:swe-patch:{}", cfg.run_id, iteration);
+    let mut llm_job = json!({
+        "jobKey": job_key,
+        "role": "primary",
+        "taskDomain": "swe_patch",
+        "prompt": format!(
+            "Generate deterministic minimal patch for iteration {} addressing task {}",
+            iteration,
+            task["taskId"].as_str().unwrap_or("ENG-4021")
+        ),
+        "iteration": iteration,
+        "correlationId": ctx.metadata.correlation_id,
+        "maxOutputTokens": 1024,
+        "context": {
+            "simulatePartialFirstAttempt": cfg.simulate_partial_first_attempt,
+            "priorTestFailure": prior_test_failure,
+            "plan": plan,
+            "sweFixtureFiles": swe_fixture_files,
+        }
+    });
+    if let Some(mf) = resolve_mock_fault_for_phase(payload, options, "llm-patch") {
+        llm_job["mockFault"] = mf;
+    }
+
+    let mut out = cfg.base_propagation_map();
+    attach_mock_fault_propagation(&mut out, payload, options);
+    out.insert("task".into(), task);
+    out.insert("plan".into(), plan);
+    out.insert("planLlmMeta".into(), plan_llm_meta);
+    out.insert("sweFixtureFiles".into(), swe_fixture_files);
+    out.insert("iteration".into(), json!(iteration));
+    out.insert("llmJobRequest".into(), llm_job);
+    Ok(completed_outcome(Value::Object(out)))
+}
+
+fn handle_apply_and_test(
+    ctx: &InvocationContext,
+    cfg: &logic::RunConfig,
+    payload: &Value,
+    options: &Value,
+) -> Result<HandlerOutcome, HandlerError> {
+    let iteration = ctx.metadata.loop_count;
+    let task = payload.get("task").cloned().unwrap_or_else(|| json!({}));
+    let plan = payload.get("plan").cloned().unwrap_or_else(|| json!({}));
+    let swe_fixture_files = payload
+        .get("sweFixtureFiles")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+
+    let validated = logic::validate_llm_result(payload, "swe_patch")
+        .map_err(|(code, msg)| permanent_error(ErrorKind::Permanent, code, msg))?;
+    let structured = &validated["structuredOutput"];
+    let target_file = cfg
+        .target_file_override
+        .as_deref()
+        .or_else(|| structured.get("targetFile").and_then(Value::as_str))
+        .unwrap_or("src/calibrator.py");
+    let patched_content = structured
+        .get("patchedContent")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| {
+            permanent_error(
+                ErrorKind::Permanent,
+                "MISSING_PATCH_CONTENT",
+                "async LLM swe_patch result omitted non-empty patchedContent".into(),
+            )
+        })?;
+
+    // Call 1: Apply patch inside isolated synthetic workspace via authorized broker endpoint
+    let patch_url = format!("{}/v1/swe/apply-patch", cfg.broker_url);
+    let patch_resp = broker_post(
+        &patch_url,
+        &json!({
+            "targetFile": target_file,
+            "patchedContent": patched_content,
+        }),
+        Some(format!("{}:apply-patch:{}", cfg.run_id, iteration)),
+    )?;
+    let patch_result = parse_swe_tool_response("swe_apply_patch", patch_resp)?;
+
+    // Call 2: Execute authorized test suite inside isolated synthetic workspace
+    let tests_url = format!("{}/v1/swe/run-tests", cfg.broker_url);
+    let test_resp = broker_post(&tests_url, &json!({ "tool": cfg.test_tool }), None)?;
+    let test_json = parse_swe_tool_response("swe_run_tests", test_resp)?;
+
+    let passed = test_json
+        .get("passed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let exit_code = test_json
+        .get("exitCode")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    let stdout = logic::truncate_utf8(
+        test_json.get("stdout").and_then(Value::as_str).unwrap_or(""),
+        MAX_TEST_STREAM_BYTES,
+    );
+    let stderr = logic::truncate_utf8(
+        test_json.get("stderr").and_then(Value::as_str).unwrap_or(""),
+        MAX_TEST_STREAM_BYTES,
+    );
+
+    let test_result = json!({
+        "tool": cfg.test_tool,
+        "iteration": iteration,
+        "passed": passed,
+        "exitCode": exit_code,
+        "stdout": stdout,
+        "stderr": stderr,
+    });
+
+    let mut out = cfg.base_propagation_map();
+    attach_mock_fault_propagation(&mut out, payload, options);
+    out.insert("task".into(), task.clone());
+    out.insert("plan".into(), plan);
+    if let Some(m) = payload.get("planLlmMeta") {
+        out.insert("planLlmMeta".into(), m.clone());
+    }
+    out.insert("sweFixtureFiles".into(), swe_fixture_files);
+    out.insert("iteration".into(), json!(iteration));
+    out.insert("patchResult".into(), patch_result.clone());
+    out.insert(
+        "patchLlmMeta".into(),
+        json!({
+            "provider": validated["provider"],
+            "model": validated["model"],
+            "mode": validated["mode"],
+            "responseId": validated["responseId"],
+            "inferenceLatencyMs": validated["inferenceLatencyMs"],
+            "usage": validated["usage"],
+        }),
+    );
+    out.insert("testsPassed".into(), json!(passed));
+    out.insert("testResult".into(), test_result.clone());
+
+    if !passed {
+        emit_info(
+            "unit tests failed; requesting rework loop back to prepare-patch",
+            json!({
+                "iteration": iteration,
+                "exitCode": exit_code,
+            }),
+        );
+        out.insert("priorTestFailure".into(), test_result);
+        return Ok(HandlerOutcome {
+            outcome: "rework".into(),
+            output_pointer: None,
+            payload_json: Some(Value::Object(out).to_string()),
+            context_mutations_json: None,
+            async_continuation: None,
+        });
+    }
+
+    let task_id = task["taskId"].as_str().unwrap_or("ENG-4021");
+    let mut review_job = json!({
+        "jobKey": format!("{}:swe-review", cfg.run_id),
+        "role": "primary",
+        "taskDomain": "swe_review",
+        "prompt": format!("Review verified patch and passing unit tests for task {task_id}"),
+        "iteration": iteration,
+        "correlationId": ctx.metadata.correlation_id,
+        "maxOutputTokens": 512,
+        "context": {
+            "task": task,
+            "patchResult": patch_result,
+            "testResult": test_result,
+        }
+    });
+    if let Some(mf) = resolve_mock_fault_for_phase(payload, options, "llm-review") {
+        review_job["mockFault"] = mf;
+    }
+    out.insert("llmJobRequest".into(), review_job);
+
+    emit_info(
+        "authorized unit test suite passed; dispatching async code review",
+        json!({
+            "iteration": iteration,
+            "exitCode": exit_code,
+        }),
+    );
+    Ok(completed_outcome(Value::Object(out)))
+}
+
+fn handle_publish_review_draft(
+    _ctx: &InvocationContext,
+    cfg: &logic::RunConfig,
+    payload: &Value,
+) -> Result<HandlerOutcome, HandlerError> {
+    let validated = logic::validate_llm_result(payload, "swe_review")
+        .map_err(|(code, msg)| permanent_error(ErrorKind::Permanent, code, msg))?;
+    let code_review = validated["structuredOutput"].clone();
+
+    let task = payload.get("task").cloned().unwrap_or_else(|| json!({}));
+    let task_id = task["taskId"].as_str().unwrap_or("ENG-4021");
+    let patch_result = payload
+        .get("patchResult")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let test_result = payload
+        .get("testResult")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+
+    let draft_payload = json!({
+        "runId": cfg.run_id,
+        "taskId": task_id,
+        "approvalGateId": cfg.approval_gate_id,
+        "codeReview": code_review,
+        "patchResult": patch_result,
+        "testResult": test_result,
+        "llmExecution": {
+            "transport": "async_tool:llm_inference",
+            "plan": payload.get("planLlmMeta").cloned().unwrap_or(Value::Null),
+            "patch": payload.get("patchLlmMeta").cloned().unwrap_or(Value::Null),
+            "review": {
+                "provider": validated["provider"],
+                "model": validated["model"],
+                "mode": validated["mode"],
+                "responseId": validated["responseId"],
+                "inferenceLatencyMs": validated["inferenceLatencyMs"],
+                "usage": validated["usage"],
+            }
+        }
+    });
+    let write_url = format!("{}/v1/artifacts/write-json", cfg.broker_url);
+    let write_resp = broker_post(
+        &write_url,
+        &json!({
+            "relPath": "swe-review-draft.json",
+            "data": draft_payload,
+        }),
+        Some(format!("{}:write-review-draft", cfg.run_id)),
+    )?;
+    let write_json = parse_json_200("write_review_draft", write_resp)?;
+
+    let mut out = cfg.base_propagation_map();
+    out.insert("task".into(), task);
+    if let Some(plan) = payload.get("plan") {
+        out.insert("plan".into(), plan.clone());
+    }
+    out.insert("patchResult".into(), patch_result);
+    out.insert("testResult".into(), test_result);
+    out.insert("testsPassed".into(), json!(true));
+    out.insert("codeReview".into(), code_review);
+    out.insert("reviewDraftArtifact".into(), write_json);
+    Ok(completed_outcome(Value::Object(out)))
+}
 
 fn handle_analyze_and_plan(
     ctx: &InvocationContext,
@@ -1007,6 +1386,53 @@ pub mod logic {
         format!("{}...[truncated]", &input[..end])
     }
 
+    pub fn validate_llm_result(
+        payload: &Value,
+        expected_domain: &str,
+    ) -> Result<Value, (&'static str, String)> {
+        let Some(res) = payload.get("llmResult").filter(|v| v.is_object()) else {
+            return Err((
+                "INVALID_LLM_RESULT",
+                format!(
+                    "missing required object 'llmResult' in async callback payload for '{expected_domain}'"
+                ),
+            ));
+        };
+        if res
+            .get("malformedOutput")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            return Err((
+                "MALFORMED_LLM_OUTPUT",
+                format!("external LLM worker flagged malformed output for '{expected_domain}'"),
+            ));
+        }
+        let Some(structured) = res.get("structuredOutput").filter(|v| v.is_object()) else {
+            return Err((
+                "INVALID_LLM_RESULT",
+                format!(
+                    "async LLM callback for '{expected_domain}' omitted object 'structuredOutput'"
+                ),
+            ));
+        };
+        if expected_domain == "swe_patch" {
+            let content = structured
+                .get("patchedContent")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            if content.is_empty() {
+                return Err((
+                    "MISSING_PATCH_CONTENT",
+                    "async LLM callback for 'swe_patch' omitted non-empty 'patchedContent'"
+                        .to_string(),
+                ));
+            }
+        }
+        Ok(res.clone())
+    }
+
     pub fn encode_query_component(raw: &str) -> String {
         let mut out = String::with_capacity(raw.len());
         for b in raw.bytes() {
@@ -1140,5 +1566,37 @@ mod tests {
         assert_eq!(encode_query_component("gate-run 01/a&b"), "gate-run%2001%2Fa%26b");
         let s = truncate_utf8("hello✓world", 7);
         assert!(s.ends_with("...[truncated]"));
+    }
+
+    #[test]
+    fn async_llm_result_validation_fails_closed_on_missing_or_malformed() {
+        assert_eq!(
+            validate_llm_result(&json!({}), "swe_plan").unwrap_err().0,
+            "INVALID_LLM_RESULT"
+        );
+        assert_eq!(
+            validate_llm_result(
+                &json!({"llmResult": {"malformedOutput": true, "structuredOutput": {}}}),
+                "swe_plan"
+            )
+            .unwrap_err()
+            .0,
+            "MALFORMED_LLM_OUTPUT"
+        );
+        assert_eq!(
+            validate_llm_result(
+                &json!({"llmResult": {"structuredOutput": {"targetFile": "src/calibrator.py"}}}),
+                "swe_patch"
+            )
+            .unwrap_err()
+            .0,
+            "MISSING_PATCH_CONTENT"
+        );
+        let ok = validate_llm_result(
+            &json!({"llmResult": {"provider": "openai", "model": "gpt-4o-mini", "structuredOutput": {"targetFile": "src/calibrator.py", "patchedContent": "def x(): return 1\n"}}}),
+            "swe_patch",
+        )
+        .unwrap();
+        assert_eq!(ok["provider"], "openai");
     }
 }

@@ -25,9 +25,16 @@ Enterprise insurance claims adjudication reference workflow for synthetic **Meri
 intake-and-validate [Rust WASM: claims_rust.wasm, scope: root]
    │  Reads claims.jsonl + policies.json, validates required fields, writes intake.json (3 HTTP calls)
    ▼
-extract-documents [Rust WASM: claims_rust.wasm, scope: per_shard, sla.maxAttempts: 3]
-   │  Reads intake.json + optional repair_invoice.json, calls advisory LLM extraction
-   │  (enforces budget + retry on 503/429), writes extracted/{claimId}.json (3-4 HTTP calls)
+prepare-extraction [Rust WASM: claims_rust.wasm, scope: per_shard]
+   │  Reads intake.json + optional repair_invoice.json, builds advisory llm_inference envelope (2 HTTP calls)
+   ▼
+llm-extract-documents [External async_tool: tool=llm_inference, service=llm_inference, scope: per_shard]
+   │  Dispatches to rf-llm-worker (bundled mock in handlers.json, external live in handlers.local-live.json);
+   │  suspends worker capacity and resumes via HMAC-authenticated scoped_token_hmac callback
+   ▼
+record-extraction [Rust WASM: claims_rust.wasm, scope: per_shard]
+   │  Validates callback JSON fail-closed, enforces advisoryOnly=true & llmMadeBindingDecision=false,
+   │  writes extracted/{claimId}.json (1-2 HTTP calls)
    ▼
 evaluate-policy-rules [TypeScript WASM: policy_ts.wasm, scope: fan_in_all]
    │  Lists extracted claims, checks supplemental evidence gate if missing docs,
@@ -47,18 +54,20 @@ assemble-audit-package [Rust WASM: claims_rust.wasm, scope: root, terminal: true
 
 | Service | Component | Language / Toolchain | Size | Pinned SHA-256 |
 |---|---|---|---|---|
-| `claims.rust` | [dist/claims_rust.wasm](dist/claims_rust.wasm) | Rust `wasm32-wasip2` (`wit-bindgen 0.57.1`) | 250,678 bytes | `7df562ecc8780b21108d2a7289a1a75c3ce2169f09d01af3e5a94d3706dbaeb3` |
-| `claims.policy_ts` | [dist/policy_ts.wasm](dist/policy_ts.wasm) | TypeScript (Node 24 `stripTypeScriptTypes` + `@bytecodealliance/componentize-js`, `disableFeatures: ['http', 'fetch-event']`) | 11,481,455 bytes | `77962a74ebeed78bd051df482bef5ac4cab44d5bfd522ed195c190b95ccf5ba8` |
+| `claims.rust` | [dist/claims_rust.wasm](dist/claims_rust.wasm) | Rust `wasm32-wasip2` (`wit-bindgen 0.57.1`) | 287,178 bytes | `dcdfe07ea1a82e3885a143b9b396212c9d083ec28b9e4f79f59660c99cf45f86` |
+| `claims.policy_ts` | [dist/policy_ts.wasm](dist/policy_ts.wasm) | TypeScript (Node 24 `stripTypeScriptTypes` + `@bytecodealliance/componentize-js`, `disableFeatures: ['http', 'fetch-event']`) | 11,481,486 bytes | Source+WIT bundle `a05cf5880d663c39...`, lockfile `f5a9969a98015330...` (see `certification/certified-wasm-digests.json`) |
+| `llm_inference` | [../../scripts/llm_async_launcher.py](../../scripts/llm_async_launcher.py) | External `async_tool` LLM worker binding (`handlers.json` local mock / `handlers.local-live.json` external live) | — | *(stable logical worker binding)* |
 | `claims.adjuster_gate` | [scripts/adjuster_gate_adapter.py](scripts/adjuster_gate_adapter.py) | External `async_tool` callback launcher | — | *(external process callback adapter)* |
 
 ---
 
 ## Workflow Manifests
 
-- [workflow.yaml](workflow.yaml) — Studio-compatible workflow definition with declarative Rippflow `controls:` policy (per-workflow USD budget, per-phase token budget, human adjuster approval gate) validated by `rippflow controls validate`.
-- [workflow.json](workflow.json) — Local `rippflow dev` execution graph featuring the authenticated `async_tool` `adjuster-approval-gate`.
+- [workflow.yaml](workflow.yaml) — Canonical 7-phase Studio-compatible workflow definition with declarative Rippflow `controls:` policy, `tool: llm_inference` (`llm-extract-documents`), and `adjuster-approval-gate`.
+- [workflow.json](workflow.json) — Legacy inline-broker execution graph retained for embedded fault-injection and 10-scenario suite parity.
 - [workflow.edge.json](workflow.edge.json) — Embedded deterministic DAG for durable SQLite execution (`rippflow edge run --db` + `rippflow edge recover --db`).
-- [handlers.json](handlers.json) — Least-privilege handler bindings with exact pinned `wasmSha256` digests and strict `wasm-micro` capability grants.
+- [handlers.json](handlers.json) — Default local mock bindings with exact pinned `wasmSha256` digests, strict `wasm-micro` capability grants, and bundled mock `llm_inference` launcher.
+- [handlers.local-live.json](handlers.local-live.json) — Local live bindings using the exact same pinned WASM digests and `external_worker` `llm_inference` transport (`RF_LLM_WORKER_URL`).
 
 ---
 
@@ -67,7 +76,7 @@ assemble-audit-package [Rust WASM: claims_rust.wasm, scope: root, terminal: true
 Set paths to the locally built `rippflow` CLI and shared tools (from `ai/insurance-claims/`):
 
 ```bash
-export RIPPFLOW=/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-cli/target/release/rippflow
+export RIPPFLOW=../../../rippflow-cli/target/release/rippflow
 ```
 
 ### 1. Unit Tests & WASM Builds
@@ -107,25 +116,34 @@ All temporary datasets, SQLite databases, and outputs are created inside `/tmp` 
 
 ### 4. Run with a real model
 
-Mock mode is strictly the default (`0` outbound provider calls even when credentials exist). To run `CLM-2026-00001` with live advisory document extraction — while keeping `dist/policy_ts.wasm` deterministic policy rules and human adjuster approval strictly authoritative (`llmMadeBindingDecision: false`) — pass `--mode live` from the repository root:
+Mock mode is strictly the default (`handlers.json`, `0` outbound provider calls even when credentials exist). Live mode runs canonical [`workflow.yaml`](workflow.yaml) with [`handlers.local-live.json`](handlers.local-live.json) so `llm-extract-documents` executes in an external `rf-llm-worker` process and resumes via authenticated HMAC callback — while keeping `dist/policy_ts.wasm` deterministic policy rules and human adjuster approval strictly authoritative (`advisoryOnly: true`, `llmMadeBindingDecision: false`):
 
 ```bash
-# Google Gemini (verified PASS: extracted 4,625,000 cents -> policy_ts.wasm computed 4,125,000 cents, verify-claims PASS)
-# Requires GEMINI_API_KEY or GOOGLE_GEMINI_API_KEY
+# Option A — Two-terminal independent worker (verified PASS with Gemini gemini-2.5-flash-lite)
+# Terminal 1 (requires GEMINI_API_KEY or GOOGLE_GEMINI_API_KEY):
+./shared/target/release/rf-llm-worker \
+  --listen 127.0.0.1:49200 --mode live \
+  --provider gemini --model gemini-2.5-flash-lite \
+  --max-requests 2 --max-retries 1 --max-output-tokens 384 \
+  --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.10
+
+# Terminal 2:
 scripts/rf-examples run insurance-claims --mode live \
   --provider gemini --model gemini-2.5-flash-lite \
-  --max-requests 2 --max-retries 1 --max-output-tokens 384 --max-spend-usd 0.10
+  --worker-url http://127.0.0.1:49200
 
-# AWS Bedrock / OpenAI (supported by adapter; not yet exercised on this app — pass --provider bedrock or --provider openai)
+# Option B — Single-command managed local live worker (Gemini / Bedrock / OpenAI):
 scripts/rf-examples run insurance-claims --mode live \
-  --provider bedrock --model us.amazon.nova-micro-v1:0 \
-  --aws-profile <your-sso-profile> --aws-region us-east-1 \
-  --max-requests 2 --max-retries 1 --max-output-tokens 384 --max-spend-usd 0.10
+  --provider gemini --model gemini-2.5-flash-lite \
+  --max-requests 2 --max-retries 1 --max-output-tokens 384 \
+  --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.10
 ```
 
-- **Expected startup output:** prints sanitized `Mode: LIVE`, target model, `Credential Source`, and limits; finishes with `verifyClaimsPassed: true`, `llmMadeBindingDecision: false`, measured provider tokens, and `costMeasurement: "unknown"`.
+- **Verified result:** Independent external `rf-llm-worker` (`--worker-url`) with Google Gemini (`gemini-2.5-flash-lite`) verified PASS (`552 ms` inference, `604 ms` callback wait, `policy_ts.wasm` authoritative payout `4,125,000` cents, `llmMadeBindingDecision: false`, `verify-claims` PASS). Bedrock and OpenAI are supported via the same binding without editing `workflow.yaml` or WASM guests (not yet live-exercised on this app).
+- **Hard ceilings vs. estimated spend guardrail:** `--max-requests` (per upstream attempt), `--max-retries` (`<= 1`, pre-acceptance only; HTTP `5xx` and timeouts halt without retry), `--max-input-tokens`, `--max-output-tokens`, and `--upstream-timeout-ms` are hard enforced ceilings; `--estimated-spend-guardrail-usd` (alias `--max-spend-usd`) is an estimated uniform reference guardrail (`costMeasurement: "unknown"`, `billedCostUsd: null`).
+- **Target support:** Local live `rf-llm-worker` verified PASS; Edge `async_tool` fails closed (`EDGE_ASYNC_TOOL_UNSUPPORTED`); Cloud (`../../bindings/cloud/`) is **UNVERIFIED** (`wasm-runtime-v1`).
 - **Return to mock mode:** omit `--mode live` (or pass `--mode mock --representative`).
-- **Troubleshooting:** missing credentials fail closed pre-run (`LIVE_LLM_MISSING_CREDENTIALS`); unavailable models return `LIVE_MODEL_ACCESS_ERROR`; quota/throttling errors return `LIVE_QUOTA_OR_RATE_LIMIT`.
+- **Troubleshooting:** `LIVE_LLM_MISSING_CREDENTIALS` (missing key/SSO), `LIVE_MODEL_ACCESS_ERROR` (unavailable model), `LIVE_QUOTA_OR_RATE_LIMIT` (throttling), `LIVE_LLM_WORKER_REQUIRED` / `LIVE_LLM_WORKER_UNAVAILABLE` (missing/unreachable worker), `LIVE_LLM_HALTED` (5xx/timeout unknown billing outcome).
 
 ---
 

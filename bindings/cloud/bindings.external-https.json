@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "verificationStatus": "UNVERIFIED_CLOUD_TEMPLATE",
+  "requiredInstallationCapabilities": [
+    "scoped-deployments-v1",
+    "scoped-workflow-executions-v1",
+    "wasm-runtime-v1",
+    "async-tool-external-https-v1"
+  ],
+  "notes": "Illustrative Rippflow Cloud binding template for dispatching `tool: llm_inference` via signed HTTPS (`external_https`) to a customer-hosted LLM worker. Unverified until a separately authorized acceptance run succeeds against a Cloud installation advertising `wasm-runtime-v1`.",
+  "deploymentCommand": "rippflow deploy workflow.yaml --tenant <tenant> --namespace <namespace> --bindings bindings/cloud/bindings.external-https.json --json",
+  "bindings": {
+    "llm_inference": {
+      "type": "async_tool_adapter",
+      "adapter": {
+        "kind": "external_https",
+        "target": "https://llm-worker.example.internal/v1/jobs/submit",
+        "idempotentDispatch": true,
+        "supportsStatusLookup": true,
+        "supportsRemoteCancel": true,
+        "auth": {
+          "signingScheme": "aws_sigv4_or_hmac_sha256",
+          "signingSecretRef": "arn:aws:secretsmanager:us-east-1:123456789012:secret:rippflow/llm-worker-dispatch-signing-key"
+        }
+      },
+      "callbackIngress": {
+        "endpoint": "https://<installation-api-host>/v1/callbacks",
+        "authMode": "dual_token_and_iam",
+        "allowedPrincipalArn": "arn:aws:iam::123456789012:role/rippflow-llm-worker-callback-role"
+      }
+    }
+  }
+}

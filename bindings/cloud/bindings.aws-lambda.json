@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "verificationStatus": "UNVERIFIED_CLOUD_TEMPLATE",
+  "requiredInstallationCapabilities": [
+    "scoped-deployments-v1",
+    "scoped-workflow-executions-v1",
+    "wasm-runtime-v1"
+  ],
+  "notes": "Illustrative Rippflow Cloud binding template for dispatching `tool: llm_inference` via asynchronous AWS Lambda (`InvocationType: Event`, pinned numeric function version, least-privilege STS invocation role + workload execution role). Uses the pinned `rippflow deploy --bindings` schema. Unverified until a separately authorized acceptance run succeeds on a Cloud installation advertising `wasm-runtime-v1`.",
+  "deploymentCommand": "rippflow deploy workflow.yaml --tenant <tenant> --namespace <namespace> --bindings bindings/cloud/bindings.aws-lambda.json --json",
+  "bindings": {
+    "llm_inference": {
+      "type": "lambda",
+      "invocationType": "Event",
+      "adapterKind": "aws_lambda",
+      "functionArn": "arn:aws:lambda:us-east-1:123456789012:function:rippflow-llm-inference-worker:1",
+      "invocationRoleArn": "arn:aws:iam::123456789012:role/rippflow-invoke-llm-worker",
+      "executionRoleArn": "arn:aws:iam::123456789012:role/rippflow-llm-worker-execution",
+      "idempotentDispatch": true,
+      "callbackIngress": {
+        "endpoint": "https://<installation-api-host>/v1/callbacks",
+        "authMode": "dual_token_and_iam",
+        "allowedPrincipalArn": "arn:aws:iam::123456789012:role/rippflow-llm-worker-execution"
+      }
+    }
+  }
+}

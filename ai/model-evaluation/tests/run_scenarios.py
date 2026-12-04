@@ -39,6 +39,7 @@ RIPPFLOW_BIN = Path(
 SHARED_RELEASE = REPO_ROOT / "shared/target/release"
 MERIDIAN_GEN_BIN = SHARED_RELEASE / "meridian-gen"
 RF_BROKER_BIN = SHARED_RELEASE / "rf-broker"
+RF_LLM_WORKER_BIN = SHARED_RELEASE / "rf-llm-worker"
 RF_CERT_HARNESS_BIN = SHARED_RELEASE / "rf-cert-harness"
 
 DEFAULT_MODELS = [
@@ -61,13 +62,18 @@ def run_cmd(
     cwd: Path = APP_DIR,
     check: bool = True,
     timeout: int = 120,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    merged_env = os.environ.copy()
+    if env:
+        merged_env.update(env)
     proc = subprocess.run(
         cmd,
         cwd=str(cwd),
         capture_output=True,
         text=True,
         timeout=timeout,
+        env=merged_env,
     )
     if check and proc.returncode != 0:
         raise RuntimeError(
@@ -167,6 +173,68 @@ class BrokerHandle:
                 self.proc.wait()
         if self.addr_file.exists():
             self.addr_file.unlink()
+
+
+class MockLlmWorkerHandle:
+    def __init__(self, scratch: Path) -> None:
+        self.scratch = scratch
+        self.jobs_db = scratch / "llm-worker-jobs.sqlite"
+        self.addr_file = scratch / f"llm-worker-{time.time_ns()}.addr"
+        self.proc: subprocess.Popen[str] | None = None
+        self.url: str = ""
+
+    def __enter__(self) -> MockLlmWorkerHandle:
+        self.scratch.mkdir(parents=True, exist_ok=True)
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if not (k.startswith("AWS_") or k in ("OPENAI_API_KEY", "GOOGLE_GEMINI_API_KEY", "GEMINI_API_KEY"))
+        }
+        cmd = [
+            str(RF_LLM_WORKER_BIN),
+            "--bind",
+            "127.0.0.1:0",
+            "--mode",
+            "mock",
+            "--jobs-db",
+            str(self.jobs_db),
+            "--addr-file",
+            str(self.addr_file),
+        ]
+        self.proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=clean_env
+        )
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            if self.proc.poll() is not None:
+                out, err = self.proc.communicate()
+                raise RuntimeError(f"rf-llm-worker exited early:\n{out}\n{err}")
+            if self.addr_file.is_file():
+                url = self.addr_file.read_text().strip()
+                if url.startswith("http://127.0.0.1:"):
+                    try:
+                        status, body = http_json(f"{url}/health", timeout=1.0)
+                        if status == 200 and body.get("ok") and body.get("mode") == "mock":
+                            self.url = url
+                            return self
+                    except Exception:
+                        pass
+            time.sleep(0.03)
+        raise RuntimeError("timed out waiting for rf-llm-worker")
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self.proc is not None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        if self.addr_file.exists():
+            self.addr_file.unlink()
+
+    def env(self) -> dict[str, str]:
+        return {"RF_MOCK_LLM_WORKER_URL": self.url}
 
 
 def load_eval_tasks(dataset_root: Path) -> list[dict[str, Any]]:
@@ -300,7 +368,7 @@ def scenario_01_multi_provider_all_7_categories(
     all_shards = shards_for(tasks, DEFAULT_MODELS)
     assert len(all_shards) == 21
 
-    with BrokerHandle(dataset_root, out_dir, work_dir / "scen01/etl.db") as broker:
+    with BrokerHandle(dataset_root, out_dir, work_dir / "scen01/etl.db") as broker, MockLlmWorkerHandle(work_dir / "scen01") as worker:
         inp = write_json(
             work_dir / "scen01/input.json",
             {
@@ -324,7 +392,8 @@ def scenario_01_multi_provider_all_7_categories(
                 ",".join(all_shards),
                 "--report",
                 str(work_dir / "scen01/dev-report.json"),
-            ]
+            ],
+            env=worker.env(),
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         _ = proc
@@ -348,9 +417,9 @@ def scenario_01_multi_provider_all_7_categories(
             assert ms["totalCostMicroUsd"] > 0
 
         cert = verify_model_eval(dataset_root, out_dir)
-        _, stats = http_json(f"{broker.url}/v1/llm/stats")
-        assert stats["totalFreshCalls"] == 21, (
-            f"expected 21 fresh calls, got stats={stats}, fallbackCells={report['fallbackCells']}"
+        _, stats = http_json(f"{worker.url}/v1/worker/stats")
+        assert stats["providerSubmissions"] == 21, (
+            f"expected 21 async worker submissions, got stats={stats}"
         )
 
         return {
@@ -359,6 +428,7 @@ def scenario_01_multi_provider_all_7_categories(
             "cellsEvaluated": report["totalCells"],
             "categoriesCovered": len(report["categorySummaries"]),
             "modelsEvaluated": len(report["modelSummaries"]),
+            "freshLlmCalls": stats["providerSubmissions"],
             "certPassed": cert["passed"],
         }
 
@@ -466,7 +536,7 @@ def scenario_03_provider_outage_503_fallback(
             [
                 str(RIPPFLOW_BIN),
                 "dev",
-                "workflow.yaml",
+                "workflow.json",
                 "--handlers",
                 "handlers.json",
                 "--input",
@@ -617,7 +687,7 @@ def scenario_05_budget_exhaustion_partial_results(
             [
                 str(RIPPFLOW_BIN),
                 "dev",
-                "workflow.yaml",
+                "workflow.json",
                 "--handlers",
                 "handlers.json",
                 "--input",

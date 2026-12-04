@@ -22,15 +22,17 @@ import urllib.error
 import urllib.request
 
 APP_DIR = Path(__file__).resolve().parent.parent
-WORKTREE_ROOT = APP_DIR.parent.parent.parent
+REPO_ROOT = APP_DIR.parent.parent
+WORKTREE_ROOT = Path(os.environ.get("RIPPFLOW_WORKTREE_ROOT") or str(REPO_ROOT.parent))
 RIPPFLOW = Path(
     os.environ.get("RIPPFLOW_BIN")
     or os.environ.get("RIPPFLOW")
     or str(WORKTREE_ROOT / "rippflow-cli/target/release/rippflow")
 )
-SHARED_BIN = WORKTREE_ROOT / "rippflow-examples/shared/target/release"
+SHARED_BIN = REPO_ROOT / "shared/target/release"
 MERIDIAN_GEN = SHARED_BIN / "meridian-gen"
 RF_BROKER = SHARED_BIN / "rf-broker"
+RF_LLM_WORKER = SHARED_BIN / "rf-llm-worker"
 RF_CERT_HARNESS = SHARED_BIN / "rf-cert-harness"
 
 
@@ -40,13 +42,18 @@ def run_cmd(
     cwd: Path = APP_DIR,
     check: bool = True,
     timeout: int = 60,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    merged_env = os.environ.copy()
+    if env:
+        merged_env.update(env)
     proc = subprocess.run(
         cmd,
         cwd=str(cwd),
         capture_output=True,
         text=True,
         timeout=timeout,
+        env=merged_env,
     )
     if check and proc.returncode != 0:
         raise RuntimeError(
@@ -491,64 +498,109 @@ def main() -> int:
         # ── Scenario 3: Cloud-assisted diagnosis (MS-DEV-00002 / E-VAC-204, online) ──
         print("==> [3/9] Scenario 3: Cloud-assisted diagnosis (MS-DEV-00002 / E-VAC-204, online)")
         s3_out = scratch / "s3-out"
-        with BrokerHandle(dataset_root, s3_out, scratch / "s3-etl.db") as broker:
-            gate_id = "tech-gate-s3-cloud"
-            submit_tech_ack(broker.base_url, gate_id, "MS-DEV-00002")
-            inp = load_device_input(
-                dataset_root,
-                "MS-DEV-00002",
-                broker_url=broker.base_url,
-                run_id="run-s3-cloud",
-                online=True,
-                technician_gate_id=gate_id,
-            )
-            f = scratch / "s3-input.json"
-            f.write_text(json.dumps(inp))
-            t0 = time.perf_counter()
-            rep = parse_json_output(
-                run_cmd(
-                    [
-                        str(RIPPFLOW),
-                        "dev",
-                        "workflow.yaml",
-                        "--handlers",
-                        "handlers.json",
-                        "--input",
-                        str(f),
-                        "--json",
-                    ]
-                ).stdout
-            )
-            s3_ms = round((time.perf_counter() - t0) * 1000, 2)
-            assert rep["status"] == "completed"
-            rec = read_service_record(s3_out)
-            assert rec["deviceId"] == "MS-DEV-00002"
-            assert rec["faultCode"] == "E-VAC-204"
-            assert rec["resolutionRoute"] == "cloud_assisted"
-            assert rec["cloudAnalysisUsed"] is True
-            assert rec["deferredSyncQueued"] is False
-            assert rec["finalStatus"] == "resolved"
-            assert rec["escalated"] is False
-            assert rec["llmProviderMode"] == "deterministic_mock"
-            _, llm_stats = http_json("GET", f"{broker.base_url}/v1/llm/stats")
-            _, budget_snap = http_json("GET", f"{broker.base_url}/v1/budget/snapshot")
-            assert llm_stats["totalFreshCalls"] == 1
-            assert budget_snap["committedMicroUsd"] > 0
-            assert budget_snap["outstandingReservedMicroUsd"] == 0
-            harness = verify_diagnostics_harness(s3_out)
-            results["scenario3_cloud_assisted_diagnosis"] = {
-                "passed": True,
-                "elapsedMs": s3_ms,
-                "cloudAnalysisUsed": True,
-                "llmFreshCalls": llm_stats["totalFreshCalls"],
-                "budgetCommittedMicroUsd": budget_snap["committedMicroUsd"],
-                "budgetEnforcementScope": budget_snap["enforcementScope"],
-                "finalStatus": rec["finalStatus"],
-                "harnessPassed": harness["passed"],
-            }
-            print(
-                f"    PASS ({s3_ms} ms): cloud LLM invoked (cost={budget_snap['committedMicroUsd']} micro-USD), verified & resolved"
-            )
+        s3_worker_addr = scratch / "s3-worker.addr"
+        s3_worker_db = scratch / "s3-worker.sqlite"
+        clean_worker_env = {
+            k: v
+            for k, v in os.environ.items()
+            if not (k.startswith("AWS_") or k in ("OPENAI_API_KEY", "GOOGLE_GEMINI_API_KEY", "GEMINI_API_KEY"))
+        }
+        worker_proc = subprocess.Popen(
+            [
+                str(RF_LLM_WORKER),
+                "--bind",
+                "127.0.0.1:0",
+                "--mode",
+                "mock",
+                "--jobs-db",
+                str(s3_worker_db),
+                "--addr-file",
+                str(s3_worker_addr),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=clean_worker_env,
+        )
+        worker_url = ""
+        try:
+            deadline = time.time() + 10.0
+            while time.time() < deadline:
+                if s3_worker_addr.is_file():
+                    candidate = s3_worker_addr.read_text().strip()
+                    if candidate:
+                        st_h, body_h = http_json("GET", f"{candidate}/health")
+                        if st_h == 200 and body_h.get("ok"):
+                            worker_url = candidate
+                            break
+                time.sleep(0.03)
+            assert worker_url, "timed out starting mock rf-llm-worker for Scenario 3"
+            with BrokerHandle(dataset_root, s3_out, scratch / "s3-etl.db") as broker:
+                gate_id = "tech-gate-s3-cloud"
+                submit_tech_ack(broker.base_url, gate_id, "MS-DEV-00002")
+                inp = load_device_input(
+                    dataset_root,
+                    "MS-DEV-00002",
+                    broker_url=broker.base_url,
+                    run_id="run-s3-cloud",
+                    online=True,
+                    technician_gate_id=gate_id,
+                )
+                f = scratch / "s3-input.json"
+                f.write_text(json.dumps(inp))
+                t0 = time.perf_counter()
+                rep = parse_json_output(
+                    run_cmd(
+                        [
+                            str(RIPPFLOW),
+                            "dev",
+                            "workflow.yaml",
+                            "--handlers",
+                            "handlers.json",
+                            "--input",
+                            str(f),
+                            "--json",
+                        ],
+                        env={"RF_MOCK_LLM_WORKER_URL": worker_url},
+                    ).stdout
+                )
+                s3_ms = round((time.perf_counter() - t0) * 1000, 2)
+                assert rep["status"] == "completed"
+                rec = read_service_record(s3_out)
+                assert rec["deviceId"] == "MS-DEV-00002"
+                assert rec["faultCode"] == "E-VAC-204"
+                assert rec["resolutionRoute"] == "cloud_assisted"
+                assert rec["cloudAnalysisUsed"] is True
+                assert rec["deferredSyncQueued"] is False
+                assert rec["finalStatus"] == "resolved"
+                assert rec["escalated"] is False
+                assert rec["llmProviderMode"] == "deterministic_mock"
+                _, w_stats = http_json("GET", f"{worker_url}/v1/worker/stats")
+                budget_snap = w_stats["budgetSnapshot"]
+                assert w_stats["providerSubmissions"] == 1
+                assert budget_snap["committedMicroUsd"] > 0
+                assert budget_snap["outstandingReservedMicroUsd"] == 0
+                harness = verify_diagnostics_harness(s3_out)
+                results["scenario3_cloud_assisted_diagnosis"] = {
+                    "passed": True,
+                    "elapsedMs": s3_ms,
+                    "cloudAnalysisUsed": True,
+                    "llmFreshCalls": w_stats["providerSubmissions"],
+                    "budgetCommittedMicroUsd": budget_snap["committedMicroUsd"],
+                    "budgetEnforcementScope": budget_snap["enforcementScope"],
+                    "finalStatus": rec["finalStatus"],
+                    "harnessPassed": harness["passed"],
+                }
+                print(
+                    f"    PASS ({s3_ms} ms): cloud async LLM invoked (cost={budget_snap['committedMicroUsd']} micro-USD), verified & resolved"
+                )
+        finally:
+            worker_proc.terminate()
+            try:
+                worker_proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                worker_proc.kill()
+                worker_proc.wait(timeout=3)
 
         # ── Scenario 4: Network outage before cloud analysis (online: false -> deferredSyncQueued) ──
         print("==> [4/9] Scenario 4: Network outage before cloud analysis (graceful offline degradation)")

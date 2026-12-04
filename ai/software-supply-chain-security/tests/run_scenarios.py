@@ -31,7 +31,7 @@ from typing import Any
 
 APP_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = APP_DIR.parent.parent
-WORKTREE_ROOT = REPO_ROOT.parent
+WORKTREE_ROOT = Path(os.environ.get("RIPPFLOW_WORKTREE_ROOT") or str(REPO_ROOT.parent))
 
 sys.path.insert(0, str(APP_DIR))
 from collectors.advisory_collectors import build_combined_snapshot  # noqa: E402
@@ -188,7 +188,7 @@ def run_dev_workflow(
     input_path: Path,
     report_path: Path,
     shards: list[str] = DEFAULT_SHARDS,
-    workflow: str = "workflow.yaml",
+    workflow: str = "workflow.json",
     check: bool = True,
 ) -> tuple[subprocess.CompletedProcess[str], float]:
     t0 = time.perf_counter()

@@ -126,3 +126,26 @@ This register records genuine runtime, CLI, SDK, and product capability gaps sur
 - **Expected behavior:** Structured JSON output for `--handlers` validation.
 - **Actual behavior:** Succeeds in human mode (`rippflow doctor --handlers handlers.json`) but rejects `--json` unless `--project` is supplied.
 
+---
+
+## GAP-11 — Embedded Edge Runtime Rejects `type: async_tool` (`tool: llm_inference`)
+
+- **Owning repository:** `bookcicle/rippflow-core` (`src/edge/executor.rs:260`) & `bookcicle/rippflow-cli` (`src/edge.rs`)
+- **Classification:** Target capability boundary (embedded Edge is deterministic DAG-only without authenticated async callback ingress)
+- **Severity:** High for connected-device external-worker LLM workflows
+- **Reproduction:** Run `rippflow edge validate --workflow-def ai/model-evaluation/workflow.yaml --handlers ai/model-evaluation/handlers.json --json`.
+- **Expected behavior:** Connected edge devices that support authenticated callback delivery and durable resume can execute `type: async_tool` (`tool: llm_inference`) workflows against a device-local or remote worker.
+- **Actual behavior:** Fails closed with `"phase '...' uses cloud tool/agent execution constructs (type: Some(\"async_tool\")), which are not supported in the embedded edge runtime"`.
+- **Mitigation:** `scripts/rf-examples run <app> --target edge` fails closed with `EDGE_ASYNC_TOOL_UNSUPPORTED` on canonical `workflow.yaml` workflows, while air-gapped `equipment-diagnostics --target edge --control-offline --mode mock` remains verified end-to-end on `workflow.offline.json` (zero network, zero LLM) and `workflow.edge.json` / `workflow.json` preserve local SQLite crash-recovery certification.
+
+---
+
+## GAP-12 — Local `local_async` Callback Listener Is Ephemeral (`restartDurable: false`)
+
+- **Owning repository:** `bookcicle/rippflow-cli` (`src/local_async.rs`, `src/engine.rs`)
+- **Classification:** Local-dev capability boundary (`restartDurable: false`, `retry.maxAttempts <= 1` on `type: async_tool`)
+- **Severity:** Medium
+- **Observed behavior:** `rippflow run` / `rippflow dev` releases active handler capacity (`workerCapacityReleased: true`) while awaiting `scoped_token_hmac` callbacks and rejects forged (`403`), duplicate (`200 duplicate:true`), mutated (`409`), and late callbacks cleanly, but its in-process callback HTTP listener does not persist across a CLI process restart (`restartDurable: false`).
+- **Mitigation:** `rf-llm-worker` persists completed jobs in a durable SQLite WAL `worker_jobs` ledger (never storing `callbackToken` or credentials). When a workflow restarts and re-submits the same stable `jobKey`, `rf-llm-worker` replays the persisted `llmResult` via the new authenticated callback without resubmitting the provider request (`providerSubmissions == 1`, `deduplicatedFromDurableStore: true`). Full native durable callback resume across engine restarts awaits Rippflow Cloud (`wasm-runtime-v1`).
+
+

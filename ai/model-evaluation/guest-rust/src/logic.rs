@@ -41,7 +41,8 @@ pub fn parse_model_spec(spec: &str) -> Result<(String, String), String> {
 }
 
 pub fn is_live_provider(provider: &str) -> bool {
-    !provider.trim().starts_with("mock-")
+    let p = provider.trim();
+    !p.starts_with("mock-") && p != "async"
 }
 
 /// Fail-closed gate for paid/live LLM execution.
@@ -249,7 +250,18 @@ pub fn resolve_shard_cell(shard: &str, matrix: &Value) -> Result<ResolvedCell, S
                 provider,
                 model,
             ))
-        // 3. Indexed shard `cell-<n>` or `<n>` or `default`
+        // 3. Provider-agnostic `<taskId>` shard matching the first cell for that task in matrix.cells
+        } else if let Some(c) = cells
+            .iter()
+            .find(|c| c.get("taskId").and_then(Value::as_str) == Some(base))
+        {
+            Some((
+                c["cellId"].as_str().unwrap_or(base).to_string(),
+                c["taskId"].as_str().unwrap_or("").to_string(),
+                c["provider"].as_str().unwrap_or("").to_string(),
+                c["model"].as_str().unwrap_or("").to_string(),
+            ))
+        // 4. Indexed shard `cell-<n>` or `<n>` or `default`
         } else {
             let maybe_idx: Option<usize> = if base == "default" || base.is_empty() {
                 Some(0)
@@ -359,7 +371,16 @@ pub fn build_completed_cell_artifact(
         .get("mode")
         .and_then(Value::as_str)
         .unwrap_or(DEFAULT_PROVIDER_MODE);
-    let latency_ms = llm_resp.get("latencyMs").and_then(Value::as_u64).unwrap_or(0);
+    let latency_ms = llm_resp
+        .get("inferenceLatencyMs")
+        .or_else(|| llm_resp.get("latencyMs"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let effective_cell_id = if cell.provider == "async" {
+        canonical_cell_id(&cell.task_id, actual_provider, actual_model)
+    } else {
+        cell.cell_id.clone()
+    };
     let usage = llm_resp.get("usage").cloned().unwrap_or_else(|| {
         json!({
             "promptTokens": 0,
@@ -370,14 +391,14 @@ pub fn build_completed_cell_artifact(
     });
 
     json!({
-        "cellId": cell.cell_id,
+        "cellId": effective_cell_id,
         "shardId": cell.shard_id,
         "runId": run_id,
         "datasetId": dataset_id,
         "taskId": cell.task_id,
         "category": cell.category,
-        "requestedProvider": cell.provider,
-        "requestedModel": cell.model,
+        "requestedProvider": if cell.provider == "async" { actual_provider } else { &cell.provider },
+        "requestedModel": if cell.provider == "async" { actual_model } else { &cell.model },
         "provider": actual_provider,
         "model": actual_model,
         "fallbackUsed": fallback_used,

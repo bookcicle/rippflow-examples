@@ -413,6 +413,260 @@ mod wasm_entry {
         Ok((resp.status, val))
     }
 
+    fn handle_prepare_cloud_diagnosis(
+        ctx: &InvocationContext,
+        payload: &Value,
+        options: &Value,
+    ) -> Result<HandlerOutcome, HandlerError> {
+        let device_id = extract_config_str(payload, options, "deviceId")
+            .filter(|s| is_safe_query_token(s))
+            .ok_or_else(|| err_invalid("MISSING_DEVICE_ID", "valid 'deviceId' is required"))?;
+        let run_id = extract_config_str(payload, options, "runId")
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&ctx.metadata.execution_id);
+        let fault_code = extract_config_str(payload, options, "faultCode").unwrap_or("UNKNOWN");
+        let requires_cloud_llm = extract_config_val(payload, options, "requiresCloudLlm")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let online = extract_config_val(payload, options, "online")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let strict_cloud_required = extract_config_val(payload, options, "strictCloudRequired")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let degrade_immediately_on_outage =
+            extract_config_val(payload, options, "degradeImmediatelyOnOutage")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+
+        if !requires_cloud_llm {
+            let out = build_degraded_cloud_payload(payload, "offline_resolved", false, None, 0);
+            return Ok(HandlerOutcome {
+                outcome: "degraded_offline".to_string(),
+                output_pointer: None,
+                payload_json: Some(out.to_string()),
+                context_mutations_json: None,
+                async_continuation: None,
+            });
+        }
+
+        if !online {
+            if strict_cloud_required {
+                return Err(err_retryable(
+                    "OFFLINE_CLOUD_REQUIRED",
+                    format!("device '{device_id}' is offline and strictCloudRequired=true"),
+                    Some(150),
+                ));
+            }
+            let out = build_degraded_cloud_payload(
+                payload,
+                "degraded_offline_interim",
+                true,
+                Some("network_offline_before_cloud_analysis"),
+                0,
+            );
+            return Ok(HandlerOutcome {
+                outcome: "degraded_offline".to_string(),
+                output_pointer: None,
+                payload_json: Some(out.to_string()),
+                context_mutations_json: None,
+                async_continuation: None,
+            });
+        }
+
+        let broker_url = extract_config_str(payload, options, "brokerUrl")
+            .map(|s| s.trim_end_matches('/'))
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                err_invalid(
+                    "MISSING_BROKER_URL",
+                    "prepare-cloud-diagnosis requires 'brokerUrl' in payload",
+                )
+            })?;
+
+        let telemetry_url = format!("{broker_url}/v1/devices/telemetry?deviceId={device_id}");
+        match http_get_json(&telemetry_url, None) {
+            Ok((200, tele_resp)) => {
+                let broker_online = tele_resp
+                    .get("online")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if !broker_online {
+                    if strict_cloud_required {
+                        return Err(err_retryable(
+                            "BROKER_DEVICE_OFFLINE",
+                            format!("instrument simulator reports '{device_id}' offline"),
+                            Some(150),
+                        ));
+                    }
+                    let out = build_degraded_cloud_payload(
+                        payload,
+                        "degraded_offline_interim",
+                        true,
+                        Some("broker_reported_offline"),
+                        1,
+                    );
+                    return Ok(HandlerOutcome {
+                        outcome: "degraded_offline".to_string(),
+                        output_pointer: None,
+                        payload_json: Some(out.to_string()),
+                        context_mutations_json: None,
+                        async_continuation: None,
+                    });
+                }
+            }
+            Ok((status, body)) if status == 503 || status == 504 => {
+                if strict_cloud_required
+                    || (ctx.metadata.attempt <= 1 && !degrade_immediately_on_outage)
+                {
+                    return Err(err_retryable(
+                        "TELEMETRY_UNAVAILABLE",
+                        format!("telemetry connectivity check returned HTTP {status}: {body}"),
+                        Some(100),
+                    ));
+                }
+                let out = build_degraded_cloud_payload(
+                    payload,
+                    "degraded_offline_interim",
+                    true,
+                    Some("telemetry_outage_degraded"),
+                    1,
+                );
+                return Ok(HandlerOutcome {
+                    outcome: "degraded_offline".to_string(),
+                    output_pointer: None,
+                    payload_json: Some(out.to_string()),
+                    context_mutations_json: None,
+                    async_continuation: None,
+                });
+            }
+            Ok((status, body)) => {
+                return Err(err_permanent(
+                    "TELEMETRY_ERROR",
+                    format!("telemetry check failed with HTTP {status}: {body}"),
+                ));
+            }
+            Err(http_err) => {
+                if strict_cloud_required
+                    || (ctx.metadata.attempt <= 1 && !degrade_immediately_on_outage)
+                {
+                    return Err(err_retryable(
+                        "CONNECTIVITY_CHECK_FAILED",
+                        format!("broker unreachable during connectivity check: {}", http_err.message),
+                        Some(100),
+                    ));
+                }
+                let out = build_degraded_cloud_payload(
+                    payload,
+                    "degraded_offline_interim",
+                    true,
+                    Some("broker_unreachable_degraded"),
+                    1,
+                );
+                return Ok(HandlerOutcome {
+                    outcome: "degraded_offline".to_string(),
+                    output_pointer: None,
+                    payload_json: Some(out.to_string()),
+                    context_mutations_json: None,
+                    async_continuation: None,
+                });
+            }
+        }
+
+        let severity = payload
+            .get("severity")
+            .and_then(Value::as_str)
+            .unwrap_or("high");
+        let breaches = payload
+            .get("thresholdBreaches")
+            .cloned()
+            .unwrap_or_else(|| json!([]));
+        let job_key = format!("{run_id}:{device_id}:diag");
+        let mut llm_job = json!({
+            "jobKey": job_key,
+            "role": "primary",
+            "taskDomain": "equipment_diagnose",
+            "prompt": format!(
+                "Analyze Meridian Scientific instrument fault {fault_code} on {device_id} (severity={severity}). Provide advisory-only technician service steps with zero autonomous physical actuation."
+            ),
+            "iteration": ctx.metadata.attempt.max(1),
+            "correlationId": run_id,
+            "maxOutputTokens": 300,
+            "context": {
+                "deviceId": device_id,
+                "faultCode": fault_code,
+                "severity": severity,
+                "thresholdBreaches": breaches
+            }
+        });
+        if let Some(mf) = extract_config_val(payload, options, "mockFaultByPhase")
+            .and_then(Value::as_object)
+            .and_then(|m| m.get("llm-diagnose"))
+            .or_else(|| extract_config_val(payload, options, "mockFault"))
+        {
+            if !mf.is_null() {
+                llm_job["mockFault"] = mf.clone();
+            }
+        }
+
+        let mut out = payload.clone();
+        if !out.is_object() {
+            out = json!({});
+        }
+        out["llmJobRequest"] = llm_job;
+        out["cloudStageHttpCallsMade"] = json!(1);
+
+        Ok(HandlerOutcome {
+            outcome: "needs_llm".to_string(),
+            output_pointer: None,
+            payload_json: Some(out.to_string()),
+            context_mutations_json: None,
+            async_continuation: None,
+        })
+    }
+
+    fn handle_validate_cloud_diagnosis(
+        _ctx: &InvocationContext,
+        payload: &Value,
+        _options: &Value,
+    ) -> Result<HandlerOutcome, HandlerError> {
+        let llm_result = payload
+            .get("llmResult")
+            .filter(|v| v.is_object())
+            .ok_or_else(|| {
+                err_permanent(
+                    "INVALID_LLM_RESULT",
+                    "validate-cloud-diagnosis missing object 'llmResult' from async callback",
+                )
+            })?;
+        if llm_result
+            .get("malformedOutput")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            return Err(err_permanent(
+                "MALFORMED_LLM_OUTPUT",
+                "external LLM worker flagged malformed equipment_diagnose output",
+            ));
+        }
+        let mut out = build_completed_cloud_payload(payload, llm_result, 1)
+            .map_err(|e| err_permanent("SAFETY_INVARIANT_VIOLATION", e))?;
+        out["llmTransport"] = json!("async_tool:llm_inference");
+        out["llmInferenceLatencyMs"] = llm_result
+            .get("inferenceLatencyMs")
+            .cloned()
+            .unwrap_or(json!(0));
+        out["llmAttemptsUsed"] = llm_result.get("attemptsUsed").cloned().unwrap_or(json!(1));
+
+        Ok(HandlerOutcome {
+            outcome: "completed".to_string(),
+            output_pointer: None,
+            payload_json: Some(out.to_string()),
+            context_mutations_json: None,
+            async_continuation: None,
+        })
+    }
+
     fn handle_cloud_assisted_analysis(
         ctx: &InvocationContext,
         payload: &Value,
@@ -964,6 +1218,8 @@ mod wasm_entry {
                 .unwrap_or_else(|| json!({}));
 
             let stage = match ctx.metadata.phase.as_str() {
+                "prepare-cloud-diagnosis" | "prepare_cloud_diagnosis" => "prepare-cloud-diagnosis",
+                "validate-cloud-diagnosis" | "validate_cloud_diagnosis" => "validate-cloud-diagnosis",
                 "cloud-assisted-analysis" | "cloud_assisted_analysis" => "cloud-assisted-analysis",
                 "verify-and-publish" | "verify_and_publish" => "verify-and-publish",
                 _ => options
@@ -974,6 +1230,12 @@ mod wasm_entry {
             };
 
             match stage {
+                "prepare-cloud-diagnosis" | "prepare_cloud_diagnosis" => {
+                    handle_prepare_cloud_diagnosis(&ctx, &payload, &options)
+                }
+                "validate-cloud-diagnosis" | "validate_cloud_diagnosis" => {
+                    handle_validate_cloud_diagnosis(&ctx, &payload, &options)
+                }
                 "cloud-assisted-analysis" | "cloud_assisted_analysis" => {
                     handle_cloud_assisted_analysis(&ctx, &payload, &options)
                 }

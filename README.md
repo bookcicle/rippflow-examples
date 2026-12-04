@@ -26,66 +26,96 @@ scripts/rf-examples data --profile smoke
 # 5. Run all 7 reference application end-to-end & failure-injection suites (76 scenarios + independent verifiers)
 scripts/rf-examples smoke
 
-# 6. Run the hardened 17-capability WASM certification matrix (14 positive-control + exact-diagnostic probes) & benchmarks
+# 6. Run the deterministic external async_tool (`llm_inference`) mock-worker verification suite (0 live calls)
+python3 scripts/test_async_llm_worker.py
+
+# 7. Run the hardened 17-capability WASM certification matrix (14 positive-control + exact-diagnostic probes) & benchmarks
 python3 certification/run_certification_matrix.py
 python3 benchmarks/run_benchmarks.py
 
-# 7. Safely remove generated datasets and temporary artifacts
+# 8. Safely remove generated datasets and temporary artifacts
 scripts/rf-examples clean
 ```
 
-### Run with a real model (Explicit Live LLM Opt-In)
+### Run with a real model (External `async_tool` Worker Architecture)
 
-**Mock mode is always the default** (`scripts/rf-examples run <app>` and `scripts/rf-examples smoke`). Presence of AWS SSO sessions or API keys in your shell **never** auto-enables live provider calls. To run one of the 5 AI reference applications against a real LLM, explicitly pass `--mode live`, `--provider`, `--model`, and safety limits. Outbound HTTPS calls are brokered exclusively on the host by `rf-broker`, so WASM guest sandboxes remain confined to `127.0.0.1` inside `wasm-micro` (32 MiB memory, 50M fuel, 3,000 ms outbound HTTP timeout). Live mode never falls back silently to mock and fails closed before workflow execution on missing credentials or invalid limits.
+**Mock mode is always the strict default** (`scripts/rf-examples run <app>` and `scripts/rf-examples smoke`). Credentials in your shell **never** activate live provider calls.
+
+All five AI reference applications declare a **stable logical async tool** (`type: async_tool`, `tool: llm_inference`, `service: llm_inference`) in their canonical `workflow.yaml`. Model mode (`mock` vs `live`), provider/model (`bedrock`, `gemini`, `openai`), and execution target (`local`, `edge`, `cloud`) are **independent configuration axes** resolved purely through deployment bindings (`handlers.json` for local mock vs `handlers.local-live.json` + `RF_LLM_WORKER_URL` for local live) — **zero edits to `workflow.yaml` or WASM guests**. Because real LLM inference runs outside `wasm-micro` inside the standalone `rf-llm-worker` process and resumes via authenticated `scoped_token_hmac` callbacks (`workerCapacityReleased: true`), long-running model responses (such as OpenAI `gpt-4o-mini` code patching at >3 s) complete cleanly without relaxing `wasm-micro`'s strict 3,000 ms outbound HTTP cap.
+
+#### Option A — Run an independent `rf-llm-worker` process (two-terminal local live journey)
+
+```sh
+# Terminal 1: Start rf-llm-worker independently with explicit live provider, model, and safety limits
+# (Credentials stay strictly inside this worker process; never passed to WASM guests or workflow payloads.)
+./shared/target/release/rf-llm-worker \
+  --bind 127.0.0.1:8787 \
+  --mode live \
+  --provider gemini --model gemini-2.5-flash-lite \
+  --max-requests 4 --max-retries 1 \
+  --max-input-tokens 4000 --max-output-tokens 1024 \
+  --estimated-spend-guardrail-usd 0.15 \
+  --upstream-timeout-ms 30000 \
+  --jobs-db /tmp/rf-llm-worker.sqlite
+
+# Terminal 2: Run any AI reference app against the running worker (same workflow.yaml & WASM digests!)
+scripts/rf-examples run insurance-claims --mode live \
+  --worker-url http://127.0.0.1:8787 \
+  --provider gemini --model gemini-2.5-flash-lite
+```
+
+#### Option B — One-command managed local live runs (Bedrock, Gemini, OpenAI)
 
 ```sh
 # AWS Bedrock (requires active AWS SSO session: `aws sso login --profile <profile>`)
 scripts/rf-examples run model-evaluation --mode live \
   --provider bedrock --model us.amazon.nova-micro-v1:0 \
   --aws-profile <your-sso-profile> --aws-region us-east-1 \
-  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
+  --max-requests 2 --max-retries 1 --max-output-tokens 512 --estimated-spend-guardrail-usd 0.10
 
-# Google Gemini (requires GEMINI_API_KEY, GOOGLE_GEMINI_API_KEY, or GOOGLE_API_KEY)
-scripts/rf-examples run insurance-claims --mode live \
-  --provider gemini --model gemini-2.5-flash-lite \
-  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
-
-# OpenAI (requires OPENAI_API_KEY)
+# Google Gemini (requires GOOGLE_GEMINI_API_KEY, GEMINI_API_KEY, or GOOGLE_API_KEY)
 scripts/rf-examples run model-evaluation --mode live \
+  --provider gemini --model gemini-2.5-flash-lite \
+  --max-requests 2 --max-retries 1 --max-output-tokens 512 --estimated-spend-guardrail-usd 0.10
+
+# OpenAI (requires OPENAI_API_KEY) — SWE Agent unblocked via async_tool callback (>3s patch inference!)
+scripts/rf-examples run software-engineering-agent --mode live \
   --provider openai --model gpt-4o-mini \
-  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
+  --max-requests 6 --max-retries 1 --max-output-tokens 1024 \
+  --estimated-spend-guardrail-usd 0.25 --upstream-timeout-ms 45000
 
 # Dual-model supply-chain scan (distinct primary + reviewer models; email & repo mutations stay disabled)
 scripts/rf-examples run software-supply-chain-security --mode live \
   --provider bedrock --model us.amazon.nova-micro-v1:0 \
   --reviewer-provider gemini --reviewer-model gemini-2.5-flash-lite \
   --aws-profile <your-sso-profile> --aws-region us-east-1 \
-  --max-requests 3 --max-retries 1 --max-output-tokens 768 --max-spend-usd 0.15
+  --max-requests 4 --max-retries 1 --max-output-tokens 1024 --estimated-spend-guardrail-usd 0.15
 
 # Return to deterministic mock mode (0 live calls, even with credentials present)
 scripts/rf-examples run model-evaluation
 scripts/rf-examples run model-evaluation --representative
 ```
 
-**Expected startup output (sanitized, no secrets printed):** the runner prints the resolved `Mode: LIVE`, `Primary Target`, `Reviewer Target` (if set), `AWS Config` (for Bedrock), `Credential Source` (e.g. `aws_sso_profile:<profile>`, `env:GOOGLE_GEMINI_API_KEY`, `env:OPENAI_API_KEY`), and active `Safety Limits`, followed by a JSON summary reporting measured provider-reported tokens, latency, and `costMeasurement: "unknown"` (`billedCostUsd: null`).
+**Limits & accounting honesty:** `--max-requests` (counts every submitted upstream attempt including retries), `--max-retries` (`0` or `1`, strictly pre-acceptance connect/transient-429 only), `--max-input-tokens`, `--max-output-tokens`, and `--upstream-timeout-ms` are **hard enforced ceilings**. `--estimated-spend-guardrail-usd` (legacy alias `--max-spend-usd`) is an **estimated uniform reference-rate guardrail**, **not** a verified provider-specific dollar billing cap; live runs report provider-reported tokens and `costMeasurement: "unknown"` (`billedCostUsd: null`). Every upstream HTTP `5xx` or post-submission timeout is treated as an unknown billing outcome — the worker never auto-retries, retains the reservation conservatively, and halts further submissions (`LIVE_LLM_HALTED`).
 
-#### Verified App-by-Provider Live Support Matrix
+#### Verified App × Provider × Target Support Matrix
 
-| Application | Default Mode | AWS Bedrock (`us.amazon.nova-micro-v1:0`) | Google Gemini (`gemini-2.5-flash-lite`) | OpenAI (`gpt-4o-mini`) |
+| Application | Local Mock (`handlers.json`) | Local Live (`handlers.local-live.json` + `rf-llm-worker`) | Edge (`--target edge`) | Rippflow Cloud (`--target cloud`) |
 |---|---|---|---|---|
-| `deterministic/million-file-processing` | Offline / Deterministic | Not applicable (fails closed: `LIVE_LLM_NOT_APPLICABLE`) | Not applicable | Not applicable |
-| `deterministic/enterprise-etl` | Offline / Deterministic | Not applicable (fails closed: `LIVE_LLM_NOT_APPLICABLE`) | Not applicable | Not applicable |
-| `ai/model-evaluation` (`EVAL-EXT-01`) | `mock` | **Verified PASS** | **Verified PASS** | **Verified PASS** |
-| `ai/software-engineering-agent` (`ENG-4021`) | `mock` | Not exercised | **Verified PASS** (plan -> patch -> unittest -> HMAC approval) | **Observed timeout** (`swe_patch` > 2,850 ms inside `wasm-micro` 3 s cap; halt latch verified) |
-| `ai/insurance-claims` (`CLM-2026-00001`) | `mock` | Not exercised | **Verified PASS** (`policy_ts.wasm` authoritative) | Not exercised |
-| `ai/equipment-diagnostics` (`MS-DEV-00001` / `MS-DEV-00002`) | `mock` / offline | **Verified PASS** (offline control = 0 calls; cloud-assisted PASS) | Not exercised | Not exercised |
-| `ai/software-supply-chain-security` (`CVE-2026-9001`) | `mock` | **Verified PASS** (Primary Analyst, paired with Gemini reviewer) | **Verified PASS** (Independent Reviewer, paired with Bedrock analyst) | Not exercised |
+| `deterministic/million-file-processing` | **Verified PASS** (offline) | Not applicable (`LIVE_LLM_NOT_APPLICABLE`) | **Verified PASS** (SQLite DAG) | **UNVERIFIED** (`wasm-runtime-v1`) |
+| `deterministic/enterprise-etl` | **Verified PASS** (offline) | Not applicable (`LIVE_LLM_NOT_APPLICABLE`) | **Verified PASS** (SQLite DAG) | **UNVERIFIED** (`wasm-runtime-v1`) |
+| `ai/model-evaluation` (`EVAL-EXT-01`) | **Verified PASS** | **Verified PASS**: Bedrock (`us.amazon.nova-micro-v1:0`), Gemini (`gemini-2.5-flash-lite`), OpenAI (`gpt-4o-mini`) — identical `workflow.yaml`, WASM & input | **Unsupported** for `async_tool` (`EDGE_ASYNC_TOOL_UNSUPPORTED`); inline `workflow.json` Edge DAG verified | **UNVERIFIED** (`bindings/cloud/` templates) |
+| `ai/software-engineering-agent` (`ENG-4021`) | **Verified PASS** | **Verified PASS**: OpenAI (`gpt-4o-mini`, `3,356 ms` async `swe_patch` + `unittest` + HMAC approval + `verify-swe`) | **Unsupported** for `async_tool` / `rerun_phase`; `workflow.edge.json` SQLite DAG verified | **UNVERIFIED** (`bindings/cloud/` templates) |
+| `ai/insurance-claims` (`CLM-2026-00001`) | **Verified PASS** | **Verified PASS**: Gemini (`gemini-2.5-flash-lite`, independent `--worker-url`, `policy_ts.wasm` authoritative) | **Unsupported** for `async_tool`; `workflow.edge.json` SQLite DAG verified | **UNVERIFIED** (`bindings/cloud/` templates) |
+| `ai/equipment-diagnostics` (`MS-DEV-00001` / `00002`) | **Verified PASS** | **Verified PASS**: Bedrock (`us.amazon.nova-micro-v1:0` — offline control = `0` calls / `0` dispatches; cloud-assisted PASS, advisory-only) | **Verified PASS (air-gapped offline only)**: `--target edge --control-offline --mode mock` (`workflow.offline.json`, `0` network); `async_tool` unsupported | **UNVERIFIED** (`bindings/cloud/` templates) |
+| `ai/software-supply-chain-security` (`CVE-2026-9001`) | **Verified PASS** | **Verified PASS**: Bedrock primary (`us.amazon.nova-micro-v1:0`) + Gemini distinct reviewer (`gemini-2.5-flash-lite`), synthetic fixtures, email & repo mutations disabled | **Unsupported** for `async_tool`; `workflow.json` SQLite DAG verified | **UNVERIFIED** (`bindings/cloud/` templates) |
 
-**Troubleshooting live mode:**
-- `LIVE_LLM_MISSING_CREDENTIALS`: Run `aws sso login --profile <profile>` for Bedrock, or export `GEMINI_API_KEY` / `GOOGLE_GEMINI_API_KEY` (Gemini) or `OPENAI_API_KEY` (OpenAI).
-- `LIVE_MODEL_ACCESS_ERROR` / `LIVE_REGION_ERROR`: Confirm the Bedrock inference profile ID (e.g. `us.amazon.nova-micro-v1:0`) is `ACTIVE` in `--aws-region`, or verify model access on your API key.
-- `LIVE_QUOTA_OR_RATE_LIMIT`: Wait for rate limits to reset or check provider billing quota; live mode performs at most 1 retry per logical call.
-- `LLM_TIMEOUT_UNKNOWN_OUTCOME`: The provider exceeded `--live-http-timeout-ms` (<= 2,900 ms inside `wasm-micro`'s 3 s outbound HTTP cap); the broker retains budget conservatively and halts further live calls to prevent unbudgeted blind retries. Use a faster model for `wasm-micro` phases or return to default mock mode.
+**Failure diagnostics & recovery:**
+- `EXTERNAL_LLM_WORKER_UNAVAILABLE` / `LIVE_WORKER_MODE_MISMATCH`: Start `rf-llm-worker --mode live` and set `RF_LLM_WORKER_URL` / `--worker-url` (live bindings never fall back silently to mock).
+- `LIVE_LLM_MISSING_CREDENTIALS`: Run `aws sso login --profile <profile>` for Bedrock, or export `GOOGLE_GEMINI_API_KEY` / `GEMINI_API_KEY` (Gemini) or `OPENAI_API_KEY` (OpenAI).
+- `LIVE_UPSTREAM_5XX_UNKNOWN_OUTCOME` / `LLM_TIMEOUT_UNKNOWN_OUTCOME`: Provider returned HTTP `5xx` or exceeded `--upstream-timeout-ms`; worker retains the attempt reservation without auto-retrying and halts further submissions to prevent unbudgeted duplicate charges. Inspect `GET /v1/worker/stats` before restarting a fresh worker.
+- `EDGE_ASYNC_TOOL_UNSUPPORTED`: Embedded Edge does not support `type: async_tool` (`rippflow-core/src/edge/executor.rs`); use `--target local` for external-worker LLM execution or `--target edge --control-offline --mode mock` for air-gapped `equipment-diagnostics`.
+- `CLOUD_WASM_RUNTIME_UNVERIFIED`: Rippflow Cloud WASM requires Controller capability `wasm-runtime-v1` and a separately authorized Cloud acceptance run; see unverified binding examples in [`bindings/cloud/`](bindings/cloud/) and [`docs/ASYNC-LLM-WORKER-CONTRACT.md`](docs/ASYNC-LLM-WORKER-CONTRACT.md).
 
 > **Local & App 07 Execution Boundaries:** All seven reference applications run locally (`rippflow dev`) and on SQLite WAL edge (`rippflow edge run` / `edge recover`) using deterministic synthetic datasets and mock LLM providers by default. **App 07 (`ai/software-supply-chain-security`)** executes exclusively against **synthetic advisory fixtures**, **simulated local email delivery** (`realEmailDeliveryEnabled: false`), **disabled live nightly scheduling** (`realNightlyEnabled: false`), and **disabled repository mutations** (`realRepoMutationsEnabled: false`), with execution-bound lease ownership (`owner_execution_id` = `ctx.metadata.execution_id`, rejecting active same-slot/same-`runId` duplicates as `DUPLICATE_SCHEDULE_SLOT_RUNNING`), fenced lease-expiry reclaim (always issuing a new `leaseEpoch` on expired reacquisition), lease-fenced `sc-runs/<runId>/` archives + published reports, delivery-scoped `sc-skips/<runId>/<executionId>/` skip records, and same-transaction `(scheduleSlotId, runId, executionId, leaseEpoch)` + mutation-time TTL-expiry verification across finding upserts, notifications, published reports, and schedule completion. Live Cloud WASM execution remains deferred pending Controller capability `wasm-runtime-v1`.
 
@@ -109,6 +139,8 @@ scripts/rf-examples run model-evaluation --representative
   - [WASM Runtime Certification Matrix](certification/WASM-CERTIFICATION-MATRIX.md) ([JSON](certification/wasm-certification-matrix.json))
   - [Reproducible Local Benchmark Report](benchmarks/BENCHMARK-REPORT.md) ([JSON](benchmarks/benchmark-results.json))
   - [Runtime Dependency Manifest](docs/runtime-dependency-manifest.json)
+  - [External `async_tool` (`llm_inference`) Worker Contract](docs/ASYNC-LLM-WORKER-CONTRACT.md)
+  - [External Async LLM Worker Verification Report](docs/ASYNC-LLM-VERIFICATION-REPORT.md) ([JSON](certification/async-llm-live-evidence.json))
   - [Defect & Product Capability Gap Register](docs/DEFECT-AND-CAPABILITY-GAP-REGISTER.md)
   - [Cloud IAM Connection Compatibility & Staged Readiness](docs/CLOUD-IAM-COMPATIBILITY.md)
   - [Local Release-Readiness Report](docs/LOCAL-RELEASE-READINESS-REPORT.md)

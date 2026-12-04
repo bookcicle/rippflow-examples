@@ -7,9 +7,9 @@ controls:
   scope: workflow_run
   limits:
     maxIterations: 4
-    maxPhaseExecutions: 16
-    maxToolCalls: 12
-    maxExternalRequests: 24
+    maxPhaseExecutions: 24
+    maxToolCalls: 16
+    maxExternalRequests: 32
     maxDuration: 15m
     maxRetries: 3
     violation: terminate
@@ -35,7 +35,7 @@ controls:
       timeout: 1h
       onTimeout: terminate
 phases:
-  analyze-and-plan:
+  prepare-plan:
     service: swe-agent-wasm
     group: wasm-micro
     scope: root
@@ -43,11 +43,27 @@ phases:
       timeout_secs: 15
       max_attempts: 3
     inputs:
-      stage: analyze-and-plan
+      stage: prepare-plan
 
-  generate-and-patch:
+  llm-plan:
     requires:
-      - analyze-and-plan
+      - prepare-plan
+    type: async_tool
+    tool: llm_inference
+    service: llm_inference
+    scope: root
+    timeout: 15s
+    callback:
+      required: true
+      authenticated: true
+      timeout: 120s
+      authMode: scoped_token_hmac
+    inputs:
+      role: primary
+
+  prepare-patch:
+    requires:
+      - llm-plan
     service: swe-agent-wasm
     group: wasm-micro
     scope: root
@@ -55,11 +71,27 @@ phases:
       timeout_secs: 15
       max_attempts: 3
     inputs:
-      stage: generate-and-patch
+      stage: prepare-patch
 
-  execute-tests-and-verify:
+  llm-patch:
     requires:
-      - generate-and-patch
+      - prepare-patch
+    type: async_tool
+    tool: llm_inference
+    service: llm_inference
+    scope: root
+    timeout: 15s
+    callback:
+      required: true
+      authenticated: true
+      timeout: 120s
+      authMode: scoped_token_hmac
+    inputs:
+      role: primary
+
+  apply-and-test:
+    requires:
+      - llm-patch
     service: swe-agent-wasm
     group: wasm-micro
     scope: root
@@ -67,18 +99,34 @@ phases:
       timeout_secs: 15
       max_attempts: 2
     inputs:
-      stage: execute-tests-and-verify
+      stage: apply-and-test
     outcomes:
       completed:
         next:
-          - generate-code-review
+          - llm-review
       rework:
-        rerun_phase: generate-and-patch
+        rerun_phase: prepare-patch
         max_loops: 3
 
-  generate-code-review:
+  llm-review:
     requires:
-      - execute-tests-and-verify
+      - apply-and-test
+    type: async_tool
+    tool: llm_inference
+    service: llm_inference
+    scope: root
+    timeout: 15s
+    callback:
+      required: true
+      authenticated: true
+      timeout: 120s
+      authMode: scoped_token_hmac
+    inputs:
+      role: primary
+
+  publish-review-draft:
+    requires:
+      - llm-review
     service: swe-agent-wasm
     group: wasm-micro
     scope: root
@@ -86,11 +134,11 @@ phases:
       timeout_secs: 15
       max_attempts: 3
     inputs:
-      stage: generate-code-review
+      stage: publish-review-draft
 
   human-approval-gate:
     requires:
-      - generate-code-review
+      - publish-review-draft
     type: async_tool
     tool: human_approval_gate
     service: swe-approval-gate

@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "handlers": {
+    "swe-agent-wasm": {
+      "wasm": "dist/handler.wasm",
+      "wasmSha256": "67e242db3005e2b604e40e93b90f6c74fee347c73b7658f48e95796d1bf28610",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
+          "allowedPorts": [],
+          "requireHttps": false,
+          "allowLoopbackForLocalDev": true
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    },
+    "swe-approval-gate": {
+      "command": [
+        "python3",
+        "scripts/approval_gate_adapter.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "llm_inference": {
+      "command": [
+        "python3",
+        "../../scripts/llm_async_launcher.py"
+      ],
+      "timeoutSeconds": 10,
+      "env": {
+        "RF_LLM_BINDING_MODE": "external_worker"
+      }
+    }
+  }
+}

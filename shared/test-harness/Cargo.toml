@@ -14,15 +14,21 @@ crc32fast.workspace = true
 failure-injection = { path = "../failure-injection" }
 hex.workspace = true
 llm-providers = { path = "../llm-providers" }
+reqwest.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
+urlencoding.workspace = true
 
 [[bin]]
 name = "rf-broker"
 path = "src/bin/rf_broker.rs"
+
+[[bin]]
+name = "rf-llm-worker"
+path = "src/bin/rf_llm_worker.rs"
 
 [[bin]]
 name = "rf-cert-harness"

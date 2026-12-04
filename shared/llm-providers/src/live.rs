@@ -12,6 +12,7 @@
 
 use crate::{LlmErrorResponse, LlmRequest};
 use anyhow::{anyhow, bail, Context, Result};
+use budget_accounting::{AtomicBudgetLedger, ReconcileRequest, ReleaseRequest, ReserveRequest};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use hmac::{Hmac, Mac};
 use reqwest::Client;
@@ -19,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -30,6 +32,29 @@ pub const DEFAULT_MAX_LIVE_RETRIES: u32 = 1;
 pub const DEFAULT_MAX_INPUT_TOKENS: u64 = 2_048;
 pub const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 384;
 pub const DEFAULT_LIVE_HTTP_TIMEOUT_MS: u64 = 2_700;
+pub const DEFAULT_WORKER_UPSTREAM_TIMEOUT_MS: u64 = 30_000;
+
+/// Uniform heuristic reference rates strictly for the local estimated spend guardrail
+/// ($0.50 / 1M input tokens, $1.50 / 1M output tokens). These are NOT provider-verified
+/// billing rates and do NOT enforce a model-specific dollar ceiling across arbitrary models.
+pub const GUARDRAIL_REF_INPUT_MICRO_USD_PER_1K: u64 = 500;
+pub const GUARDRAIL_REF_OUTPUT_MICRO_USD_PER_1K: u64 = 1_500;
+
+pub fn guardrail_estimate_micro_usd(input_tokens: u64, output_tokens: u64) -> u64 {
+    (input_tokens
+        .saturating_mul(GUARDRAIL_REF_INPUT_MICRO_USD_PER_1K)
+        .saturating_add(output_tokens.saturating_mul(GUARDRAIL_REF_OUTPUT_MICRO_USD_PER_1K)))
+    .div_ceil(1_000)
+    .max(50)
+}
+
+pub fn guardrail_actual_micro_usd(input_tokens: u64, output_tokens: u64) -> u64 {
+    (input_tokens
+        .saturating_mul(GUARDRAIL_REF_INPUT_MICRO_USD_PER_1K)
+        .saturating_add(output_tokens.saturating_mul(GUARDRAIL_REF_OUTPUT_MICRO_USD_PER_1K)))
+    .div_ceil(1_000)
+    .max(1)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -160,7 +185,13 @@ pub struct ResolvedLlmSummary {
     pub max_retries_per_call: u32,
     pub max_input_tokens: u64,
     pub max_output_tokens: u64,
+    /// Backwards-compatible alias for `estimated_spend_guardrail_usd`.
     pub max_spend_usd: f64,
+    /// Heuristic spend guardrail (NOT a verified provider dollar ceiling).
+    pub estimated_spend_guardrail_usd: f64,
+    pub spend_guardrail_kind: String,
+    pub spend_guardrail_disclaimer: String,
+    pub hard_enforced_ceilings: Vec<String>,
     pub http_timeout_ms: u64,
 }
 
@@ -182,6 +213,12 @@ impl ResolvedLlmSummary {
             max_input_tokens: 0,
             max_output_tokens: 0,
             max_spend_usd: 0.0,
+            estimated_spend_guardrail_usd: 0.0,
+            spend_guardrail_kind: "simulated_mock_rate_card".to_string(),
+            spend_guardrail_disclaimer:
+                "Deterministic mock mode uses a simulated local rate card with zero real billing."
+                    .to_string(),
+            hard_enforced_ceilings: vec![],
             http_timeout_ms: 0,
         }
     }
@@ -333,9 +370,9 @@ impl LiveLlmRuntime {
                 "LIVE_LLM_BUDGET_REQUIRED: live mode requires positive --max-spend-usd > 0"
             );
         }
-        if cfg.http_timeout_ms < 500 || cfg.http_timeout_ms > 30_000 {
+        if cfg.http_timeout_ms < 500 || cfg.http_timeout_ms > 120_000 {
             bail!(
-                "LIVE_LLM_INVALID_LIMITS: --live-http-timeout-ms must be between 500 and 30000"
+                "LIVE_LLM_INVALID_LIMITS: --upstream-timeout-ms / --live-http-timeout-ms must be between 500 and 120000"
             );
         }
 
@@ -430,6 +467,19 @@ impl LiveLlmRuntime {
             max_input_tokens: cfg.max_input_tokens,
             max_output_tokens: cfg.max_output_tokens,
             max_spend_usd: cfg.max_spend_usd,
+            estimated_spend_guardrail_usd: cfg.max_spend_usd,
+            spend_guardrail_kind: "estimated_uniform_reference_rate_not_verified_billing_cap"
+                .to_string(),
+            spend_guardrail_disclaimer:
+                "Estimated spend guardrail uses a single uniform reference rate ($0.50/1M in, $1.50/1M out) per upstream attempt and does NOT enforce a model-specific or provider-verified dollar ceiling. Hard enforced limits are maxLiveRequests, maxRetriesPerCall (pre-acceptance only), maxInputTokens, maxOutputTokens, and httpTimeoutMs."
+                    .to_string(),
+            hard_enforced_ceilings: vec![
+                "maxLiveRequests".to_string(),
+                "maxRetriesPerCall".to_string(),
+                "maxInputTokens".to_string(),
+                "maxOutputTokens".to_string(),
+                "httpTimeoutMs".to_string(),
+            ],
             http_timeout_ms: cfg.http_timeout_ms,
         };
 
@@ -515,8 +565,55 @@ impl LiveLlmRuntime {
         req: &LlmRequest,
         provider: LiveProviderKind,
         model: &str,
+        op_id: &str,
+        budget: Option<&AtomicBudgetLedger>,
         attempt_counter: &Arc<Mutex<u64>>,
     ) -> Result<LiveInvocationOutput, LlmErrorResponse> {
+        self.execute_live_request_with_dispatch(
+            req,
+            provider,
+            model,
+            op_id,
+            budget,
+            attempt_counter,
+            |system_prompt, user_prompt, max_output_tokens, _attempt| {
+                let model_owned = model.to_string();
+                async move {
+                    match provider {
+                        LiveProviderKind::Bedrock => {
+                            self.call_bedrock(&model_owned, &system_prompt, &user_prompt, max_output_tokens)
+                                .await
+                        }
+                        LiveProviderKind::Gemini => {
+                            self.call_gemini(&model_owned, &system_prompt, &user_prompt, max_output_tokens)
+                                .await
+                        }
+                        LiveProviderKind::OpenAI => {
+                            self.call_openai(&model_owned, &system_prompt, &user_prompt, max_output_tokens)
+                                .await
+                        }
+                    }
+                }
+            },
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn execute_live_request_with_dispatch<F, Fut>(
+        &self,
+        req: &LlmRequest,
+        provider: LiveProviderKind,
+        model: &str,
+        op_id: &str,
+        budget: Option<&AtomicBudgetLedger>,
+        attempt_counter: &Arc<Mutex<u64>>,
+        mut dispatch: F,
+    ) -> Result<LiveInvocationOutput, LlmErrorResponse>
+    where
+        F: FnMut(String, String, u64, u32) -> Fut,
+        Fut: Future<Output = Result<RawProviderReply, LlmErrorResponse>>,
+    {
         let swe_files = self.swe_context_files.lock().expect("swe ctx lock").clone();
         let (system_prompt, user_prompt) = build_domain_live_prompts(req, &swe_files);
 
@@ -542,14 +639,54 @@ impl LiveLlmRuntime {
             .min(self.max_output_tokens)
             .max(16);
 
+        let attempt_guardrail_est_micro_usd =
+            guardrail_estimate_micro_usd(est_input_tokens, max_output_tokens);
         let max_attempts = 1 + self.max_retries_per_call.min(1);
         let mut last_err: Option<LlmErrorResponse> = None;
 
         for attempt in 1..=max_attempts {
+            let attempt_op_id = format!("{op_id}:attempt-{attempt}");
+
+            // Reserve against the estimated spend guardrail ledger FOR THIS SPECIFIC UPSTREAM ATTEMPT
+            // so retries can never submit without an independent per-attempt reservation.
+            if let Some(ledger) = budget {
+                let dec = ledger.reserve(ReserveRequest {
+                    operation_id: attempt_op_id.clone(),
+                    provider: provider.as_str().to_string(),
+                    model: model.to_string(),
+                    attempt,
+                    estimated_micro_usd: attempt_guardrail_est_micro_usd,
+                    estimated_tokens: est_input_tokens + max_output_tokens,
+                });
+                if !dec.admitted {
+                    return Err(LlmErrorResponse {
+                        status: 402,
+                        code: "BUDGET_EXHAUSTED".into(),
+                        retryable: false,
+                        retry_after_ms: None,
+                        unknown_billing_outcome: false,
+                        message: format!(
+                            "estimated spend guardrail exhausted before attempt {attempt}: {}",
+                            dec.reason
+                        ),
+                    });
+                }
+            }
+
             // Atomically check & increment hard request ceiling BEFORE issuing upstream HTTPS call!
             {
                 let mut used = attempt_counter.lock().expect("live attempts lock");
                 if *used >= self.max_live_requests {
+                    drop(used);
+                    if let Some(ledger) = budget {
+                        let _ = ledger.release(ReleaseRequest {
+                            operation_id: attempt_op_id,
+                            cancelled: false,
+                            unknown_provider_outcome: false,
+                            reason: "hard live request ceiling reached prior to upstream submission"
+                                .to_string(),
+                        });
+                    }
                     return Err(LlmErrorResponse {
                         status: 402,
                         code: "LIVE_REQUEST_BUDGET_EXCEEDED".into(),
@@ -558,7 +695,7 @@ impl LiveLlmRuntime {
                         unknown_billing_outcome: false,
                         message: format!(
                             "hard live request ceiling reached ({}/{}); refusing additional upstream calls",
-                            *used, self.max_live_requests
+                            self.max_live_requests, self.max_live_requests
                         ),
                     });
                 }
@@ -566,24 +703,33 @@ impl LiveLlmRuntime {
             }
 
             let t0 = Instant::now();
-            let call_res = match provider {
-                LiveProviderKind::Bedrock => {
-                    self.call_bedrock(model, &system_prompt, &user_prompt, max_output_tokens)
-                        .await
-                }
-                LiveProviderKind::Gemini => {
-                    self.call_gemini(model, &system_prompt, &user_prompt, max_output_tokens)
-                        .await
-                }
-                LiveProviderKind::OpenAI => {
-                    self.call_openai(model, &system_prompt, &user_prompt, max_output_tokens)
-                        .await
-                }
-            };
+            let call_res = dispatch(
+                system_prompt.clone(),
+                user_prompt.clone(),
+                max_output_tokens,
+                attempt,
+            )
+            .await;
             let latency_ms = t0.elapsed().as_millis().min(u64::MAX as u128) as u64;
 
             match call_res {
                 Ok(raw) => {
+                    let pt = raw.prompt_tokens.unwrap_or(0);
+                    let ct = raw.completion_tokens.unwrap_or(0);
+                    let tt = raw.total_tokens.unwrap_or(pt + ct);
+                    if let Some(ledger) = budget {
+                        let _ = ledger.reconcile(ReconcileRequest {
+                            operation_id: attempt_op_id,
+                            actual_micro_usd: guardrail_actual_micro_usd(pt, ct),
+                            actual_tokens: tt.max(1),
+                            note: Some(format!(
+                                "live {}:{}:{} attempt={attempt} (billed cost unknown; estimated guardrail ledger entry)",
+                                provider.as_str(),
+                                model,
+                                req.task_domain
+                            )),
+                        });
+                    }
                     let (structured, malformed) = parse_structured_json_output(&raw.text, req);
                     return Ok(LiveInvocationOutput {
                         provider: provider.as_str().to_string(),
@@ -601,7 +747,15 @@ impl LiveLlmRuntime {
                     });
                 }
                 Err(err) => {
-                    // NEVER retry auth/model-access/region errors OR unknown-billing-outcome timeouts!
+                    if let Some(ledger) = budget {
+                        let _ = ledger.release(ReleaseRequest {
+                            operation_id: attempt_op_id,
+                            cancelled: false,
+                            unknown_provider_outcome: err.unknown_billing_outcome,
+                            reason: err.message.clone(),
+                        });
+                    }
+                    // Retry ONLY when non-submission before inference is established AND retryable!
                     if !err.retryable || err.unknown_billing_outcome || attempt >= max_attempts {
                         return Err(err);
                     }
@@ -948,12 +1102,12 @@ impl LiveLlmRuntime {
     }
 }
 
-struct RawProviderReply {
-    response_id: String,
-    text: String,
-    prompt_tokens: Option<u64>,
-    completion_tokens: Option<u64>,
-    total_tokens: Option<u64>,
+pub(crate) struct RawProviderReply {
+    pub(crate) response_id: String,
+    pub(crate) text: String,
+    pub(crate) prompt_tokens: Option<u64>,
+    pub(crate) completion_tokens: Option<u64>,
+    pub(crate) total_tokens: Option<u64>,
 }
 
 fn resolve_gemini_api_key() -> Result<(String, &'static str)> {
@@ -1200,9 +1354,34 @@ fn classify_reqwest_error(provider: &str, err: &reqwest::Error) -> LlmErrorRespo
     }
 }
 
-fn classify_http_status_error(provider: &str, status: u16, body: &str) -> LlmErrorResponse {
+pub(crate) fn classify_http_status_error(provider: &str, status: u16, body: &str) -> LlmErrorResponse {
     let snippet = sanitize_error_text(body);
     let lower = snippet.to_ascii_lowercase();
+
+    // CRITICAL SAFETY INVARIANT:
+    // Any upstream HTTP 5xx (500/502/503/504/...) may be emitted by a provider or gateway AFTER
+    // accepting and executing/billing the request. Because Bedrock Converse, Gemini REST, and
+    // OpenAI Chat Completions do NOT guarantee server-side idempotency on retry, NEVER retry a
+    // 5xx automatically — always mark unknown_billing_outcome=true so the worker/broker retains
+    // the attempt reservation and halts further live calls.
+    if status >= 500 {
+        let code = if status == 504 {
+            "LLM_TIMEOUT_UNKNOWN_OUTCOME"
+        } else {
+            "LIVE_UPSTREAM_5XX_UNKNOWN_OUTCOME"
+        };
+        return LlmErrorResponse {
+            status,
+            code: code.into(),
+            retryable: false,
+            retry_after_ms: None,
+            unknown_billing_outcome: true,
+            message: format!(
+                "provider '{provider}' returned HTTP {status} after request submission; billing outcome unknown (no provider-guaranteed idempotent retry) — retaining reservation and halting further live calls: {snippet}"
+            ),
+        };
+    }
+
     if status == 401
         || lower.contains("invalid api key")
         || lower.contains("expiredtoken")
@@ -1243,25 +1422,16 @@ fn classify_http_status_error(provider: &str, status: u16, body: &str) -> LlmErr
             message: format!("provider '{provider}' region/endpoint error (HTTP {status}): {snippet}"),
         };
     }
-    if status == 429 || lower.contains("quota") || lower.contains("throttl") {
+    // HTTP 429 is strictly pre-acceptance admission control (rate limit / quota rejection before inference).
+    if status == 429 {
         let hard_quota = lower.contains("insufficient_quota") || lower.contains("billing");
         return LlmErrorResponse {
             status: 429,
             code: "LIVE_QUOTA_OR_RATE_LIMIT".into(),
             retryable: !hard_quota,
-            retry_after_ms: Some(500),
+            retry_after_ms: if hard_quota { None } else { Some(500) },
             unknown_billing_outcome: false,
-            message: format!("provider '{provider}' rate/quota limited (HTTP {status}): {snippet}"),
-        };
-    }
-    if status >= 500 {
-        return LlmErrorResponse {
-            status: 503,
-            code: "LIVE_TRANSPORT_ERROR".into(),
-            retryable: true,
-            retry_after_ms: Some(250),
-            unknown_billing_outcome: false,
-            message: format!("provider '{provider}' server error (HTTP {status}): {snippet}"),
+            message: format!("provider '{provider}' rate/quota limited before inference (HTTP 429): {snippet}"),
         };
     }
     LlmErrorResponse {
@@ -1561,5 +1731,203 @@ mod tests {
         assert_eq!(h1, h2);
         let auth = h1.iter().find(|(k, _)| k == "authorization").unwrap();
         assert!(auth.1.starts_with("AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE123456/20261204/us-east-1/bedrock/aws4_request"));
+    }
+
+    fn test_runtime(max_live_requests: u64, max_retries_per_call: u32) -> LiveLlmRuntime {
+        let client = Client::builder().build().unwrap();
+        let summary = ResolvedLlmSummary {
+            mode: "live".into(),
+            live_enabled: true,
+            provider: "openai".into(),
+            model: "gpt-4o-mini".into(),
+            reviewer_provider: None,
+            reviewer_model: None,
+            region: None,
+            aws_profile: None,
+            credential_source: "test_only".into(),
+            adapter_path: "test".into(),
+            max_live_requests,
+            max_retries_per_call,
+            max_input_tokens: 2048,
+            max_output_tokens: 256,
+            max_spend_usd: 0.10,
+            estimated_spend_guardrail_usd: 0.10,
+            spend_guardrail_kind: "estimated_uniform_reference_rate_not_verified_billing_cap".into(),
+            spend_guardrail_disclaimer: "test".into(),
+            hard_enforced_ceilings: vec!["maxLiveRequests".into(), "maxOutputTokens".into()],
+            http_timeout_ms: 5000,
+        };
+        LiveLlmRuntime {
+            primary_provider: LiveProviderKind::OpenAI,
+            primary_model: "gpt-4o-mini".into(),
+            reviewer_provider: None,
+            reviewer_model: None,
+            aws_profile: None,
+            aws_region: None,
+            max_live_requests,
+            max_retries_per_call,
+            max_input_tokens: 2048,
+            max_output_tokens: 256,
+            max_spend_usd: 0.10,
+            http_timeout_ms: 5000,
+            summary,
+            client,
+            aws_creds: Arc::new(Mutex::new(None)),
+            gemini_api_key: None,
+            openai_api_key: None,
+            swe_context_files: Arc::new(Mutex::new(BTreeMap::new())),
+        }
+    }
+
+    #[test]
+    fn upstream_5xx_is_always_non_retryable_with_unknown_billing_outcome() {
+        for status in [500u16, 502, 503, 504] {
+            // Even when a 5xx body mentions "throttl" or "quota", it MUST remain unknown_billing_outcome=true!
+            let err = classify_http_status_error(
+                "openai",
+                status,
+                "gateway error: service throttled or quota backend unavailable",
+            );
+            assert!(
+                !err.retryable,
+                "HTTP {status} must NEVER be auto-retried"
+            );
+            assert!(
+                err.unknown_billing_outcome,
+                "HTTP {status} must ALWAYS mark unknown_billing_outcome=true"
+            );
+            assert_eq!(err.status, status);
+        }
+
+        // HTTP 429 transient admission control is pre-acceptance (known unbilled) and retryable
+        let rate_429 = classify_http_status_error("openai", 429, "rate_limit_exceeded");
+        assert!(rate_429.retryable);
+        assert!(!rate_429.unknown_billing_outcome);
+
+        // HTTP 429 hard quota exhaustion is pre-acceptance and non-retryable
+        let quota_429 = classify_http_status_error("openai", 429, "insufficient_quota");
+        assert!(!quota_429.retryable);
+        assert!(!quota_429.unknown_billing_outcome);
+    }
+
+    #[tokio::test]
+    async fn upstream_5xx_retains_reservation_and_never_retries() {
+        let rt = test_runtime(5, 1);
+        let ledger = AtomicBudgetLedger::new("test-5xx", 100_000, 100_000);
+        let attempts = Arc::new(Mutex::new(0u64));
+        let dispatch_hits = Arc::new(Mutex::new(0u32));
+        let req = LlmRequest {
+            provider: "openai".into(),
+            model: "gpt-4o-mini".into(),
+            task_domain: "model_eval".into(),
+            prompt: "extract JSON".into(),
+            system_prompt: None,
+            iteration: 0,
+            idempotency_key: Some("op-5xx".into()),
+            correlation_id: None,
+            max_output_tokens: Some(128),
+            context: json!({}),
+        };
+
+        let hits_clone = Arc::clone(&dispatch_hits);
+        let err = rt
+            .execute_live_request_with_dispatch(
+                &req,
+                LiveProviderKind::OpenAI,
+                "gpt-4o-mini",
+                "op-5xx",
+                Some(&ledger),
+                &attempts,
+                |_sys, _user, _max_out, _attempt| {
+                    let h = Arc::clone(&hits_clone);
+                    async move {
+                        *h.lock().unwrap() += 1;
+                        Err(classify_http_status_error("openai", 503, "upstream gateway 503"))
+                    }
+                },
+            )
+            .await
+            .unwrap_err();
+
+        assert_eq!(err.code, "LIVE_UPSTREAM_5XX_UNKNOWN_OUTCOME");
+        assert!(err.unknown_billing_outcome);
+        assert!(!err.retryable);
+        assert_eq!(*dispatch_hits.lock().unwrap(), 1, "5xx must never auto-retry");
+        assert_eq!(*attempts.lock().unwrap(), 1);
+        let snap = ledger.snapshot();
+        assert!(
+            snap.unknown_outcome_retained_micro_usd > 0,
+            "reservation must be retained on unknown 5xx billing outcome"
+        );
+    }
+
+    #[tokio::test]
+    async fn pre_acceptance_429_reserves_per_attempt_and_respects_request_ceiling() {
+        let rt = test_runtime(2, 1);
+        let ledger = AtomicBudgetLedger::new("test-429", 100_000, 100_000);
+        let attempts = Arc::new(Mutex::new(0u64));
+        let req = LlmRequest {
+            provider: "openai".into(),
+            model: "gpt-4o-mini".into(),
+            task_domain: "model_eval".into(),
+            prompt: "extract JSON".into(),
+            system_prompt: None,
+            iteration: 0,
+            idempotency_key: Some("op-429".into()),
+            correlation_id: None,
+            max_output_tokens: Some(128),
+            context: json!({}),
+        };
+
+        let out = rt
+            .execute_live_request_with_dispatch(
+                &req,
+                LiveProviderKind::OpenAI,
+                "gpt-4o-mini",
+                "op-429",
+                Some(&ledger),
+                &attempts,
+                |_sys, _user, _max_out, attempt| async move {
+                    if attempt == 1 {
+                        Err(classify_http_status_error("openai", 429, "rate_limit_exceeded"))
+                    } else {
+                        Ok(RawProviderReply {
+                            response_id: "resp-2".into(),
+                            text: r#"{"ok": true}"#.into(),
+                            prompt_tokens: Some(40),
+                            completion_tokens: Some(20),
+                            total_tokens: Some(60),
+                        })
+                    }
+                },
+            )
+            .await
+            .expect("second attempt should succeed after pre-acceptance 429");
+
+        assert_eq!(out.attempts_used, 2);
+        assert_eq!(*attempts.lock().unwrap(), 2, "both upstream attempts counted");
+        let snap = ledger.snapshot();
+        // Attempt 1 reservation was cleanly released; attempt 2 reconciled -> 2 ledger ops, 0 retained!
+        assert_eq!(snap.total_operations, 2);
+        assert_eq!(snap.unknown_outcome_retained_micro_usd, 0);
+        assert_eq!(snap.outstanding_reserved_micro_usd, 0);
+
+        // Next call must fail closed on hard max_live_requests=2 WITHOUT retaining reservation!
+        let ceiling_err = rt
+            .execute_live_request_with_dispatch(
+                &req,
+                LiveProviderKind::OpenAI,
+                "gpt-4o-mini",
+                "op-over-ceiling",
+                Some(&ledger),
+                &attempts,
+                |_sys, _user, _max_out, _attempt| async move {
+                    panic!("dispatch must not be invoked after max_live_requests ceiling");
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(ceiling_err.code, "LIVE_REQUEST_BUDGET_EXCEEDED");
+        assert_eq!(ledger.snapshot().outstanding_reserved_micro_usd, 0);
     }
 }

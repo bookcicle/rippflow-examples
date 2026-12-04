@@ -35,6 +35,8 @@ impl Guest for ModelEvaluatorHandler {
 
         let stage = match ctx.metadata.phase.as_str() {
             "load-matrix" | "load_matrix" => "load-matrix",
+            "prepare-cell" | "prepare_cell" => "prepare-cell",
+            "record-cell" | "record_cell" => "record-cell",
             "evaluate-cell" | "evaluate_cell" => "evaluate-cell",
             _ => options
                 .get("stage")
@@ -44,6 +46,8 @@ impl Guest for ModelEvaluatorHandler {
 
         match stage {
             "load-matrix" | "load_matrix" => handle_load_matrix(&ctx, &payload, &options),
+            "prepare-cell" | "prepare_cell" => handle_prepare_cell(&ctx, &payload, &options),
+            "record-cell" | "record_cell" => handle_record_cell(&ctx, &payload, &options),
             "evaluate-cell" | "evaluate_cell" => handle_evaluate_cell(&ctx, &payload, &options),
             other => Err(permanent_err(
                 "UNKNOWN_STAGE",
@@ -247,6 +251,8 @@ fn handle_load_matrix(
         "rerunSuffix",
         "reportRelPath",
         "maxOutputTokens",
+        "mockFault",
+        "mockFaultByPhase",
     ] {
         if let Some(v) = extract_config_val(payload, options, passthrough_key) {
             out_payload[passthrough_key] = v.clone();
@@ -256,6 +262,281 @@ fn handle_load_matrix(
     Ok(HandlerOutcome {
         outcome: "completed".to_string(),
         output_pointer: Some(matrix_rel_path),
+        payload_json: Some(out_payload.to_string()),
+        context_mutations_json: None,
+        async_continuation: None,
+    })
+}
+
+fn handle_prepare_cell(
+    ctx: &InvocationContext,
+    payload: &Value,
+    options: &Value,
+) -> Result<HandlerOutcome, HandlerError> {
+    let broker_url = require_broker_url(payload, options)?;
+    let run_id = extract_config_str(payload, options, "runId")
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(ctx.metadata.execution_id.as_str())
+        .to_string();
+    let shard = ctx
+        .metadata
+        .shard
+        .as_deref()
+        .or_else(|| extract_config_str(payload, options, "shard"))
+        .unwrap_or("default")
+        .to_string();
+    let rerun_suffix = extract_config_str(payload, options, "rerunSuffix").map(ToString::to_string);
+    let max_output_tokens =
+        extract_config_val(payload, options, "maxOutputTokens").and_then(Value::as_u64);
+    let report_rel_path = extract_config_str(payload, options, "reportRelPath")
+        .unwrap_or("model-evaluation-report.json")
+        .to_string();
+
+    // Call 1 (HTTP): Read evaluation matrix from host broker
+    let matrix_rel_path = format!("eval-matrix/{run_id}.json");
+    let matrix_resp = post_json(
+        &format!("{broker_url}/v1/artifacts/read-text"),
+        &json!({
+            "scope": "output",
+            "relPath": matrix_rel_path,
+        }),
+        Some(&format!("{run_id}:{shard}:read-matrix")),
+    )?;
+    if matrix_resp.status != 200 {
+        return Err(permanent_err(
+            "MATRIX_READ_FAILED",
+            &format!(
+                "broker returned HTTP {} reading matrix '{}': {}",
+                matrix_resp.status,
+                matrix_rel_path,
+                body_text(&matrix_resp)
+            ),
+        ));
+    }
+    let matrix_wrap: Value = parse_json_body(&matrix_resp)?;
+    let matrix_str = matrix_wrap
+        .get("content")
+        .and_then(Value::as_str)
+        .ok_or_else(|| permanent_err("MATRIX_CONTENT_MISSING", "matrix artifact missing content"))?;
+    let matrix: Value = serde_json::from_str(matrix_str)
+        .map_err(|e| permanent_err("MATRIX_INVALID_JSON", &format!("invalid matrix JSON: {e}")))?;
+
+    let dataset_id = matrix
+        .get("datasetId")
+        .and_then(Value::as_str)
+        .unwrap_or("meridian-eval-v1")
+        .to_string();
+    let cell = resolve_shard_cell(&shard, &matrix)
+        .map_err(|msg| invalid_input_err("SHARD_RESOLUTION_FAILED", &msg))?;
+
+    let job_key = build_idempotency_key(
+        &run_id,
+        &cell.cell_id,
+        1,
+        rerun_suffix.as_deref(),
+        false,
+    );
+
+    let mut llm_job = json!({
+        "jobKey": job_key,
+        "role": "primary",
+        "taskDomain": "model_eval",
+        "prompt": cell.prompt,
+        "iteration": ctx.metadata.attempt.max(1),
+        "correlationId": ctx.metadata.correlation_id,
+        "maxOutputTokens": max_output_tokens.unwrap_or(256),
+        "context": {
+            "category": cell.category,
+            "taskId": cell.task_id,
+            "cellId": cell.cell_id,
+            "expectedJsonKeys": cell.expected_json_keys,
+        }
+    });
+    // Allow mock matrix comparisons to select mock-alpha/beta/gamma while keeping live worker
+    // provider/model selection 100% bound to operator worker configuration!
+    if cell.provider.starts_with("mock-") {
+        llm_job["mockProvider"] = json!(cell.provider);
+        llm_job["mockModel"] = json!(cell.model);
+    }
+    if let Some(mf) = extract_config_val(payload, options, "mockFaultByPhase")
+        .and_then(Value::as_object)
+        .and_then(|m| m.get("llm-evaluate"))
+        .or_else(|| extract_config_val(payload, options, "mockFault"))
+    {
+        if !mf.is_null() {
+            llm_job["mockFault"] = mf.clone();
+        }
+    }
+
+    let out_payload = json!({
+        "brokerUrl": broker_url,
+        "runId": run_id,
+        "datasetId": dataset_id,
+        "reportRelPath": report_rel_path,
+        "shard": shard,
+        "jobKey": job_key,
+        "cell": {
+            "cellId": cell.cell_id,
+            "shardId": cell.shard_id,
+            "taskId": cell.task_id,
+            "category": cell.category,
+            "prompt": cell.prompt,
+            "expectedJsonKeys": cell.expected_json_keys,
+            "expectedKeywords": cell.expected_keywords,
+            "provider": cell.provider,
+            "model": cell.model,
+        },
+        "llmJobRequest": llm_job,
+    });
+
+    Ok(HandlerOutcome {
+        outcome: "completed".to_string(),
+        output_pointer: None,
+        payload_json: Some(out_payload.to_string()),
+        context_mutations_json: None,
+        async_continuation: None,
+    })
+}
+
+fn handle_record_cell(
+    ctx: &InvocationContext,
+    payload: &Value,
+    options: &Value,
+) -> Result<HandlerOutcome, HandlerError> {
+    let broker_url = require_broker_url(payload, options)?;
+    let run_id = extract_config_str(payload, options, "runId")
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(ctx.metadata.execution_id.as_str())
+        .to_string();
+    let dataset_id = extract_config_str(payload, options, "datasetId")
+        .unwrap_or("meridian-eval-v1")
+        .to_string();
+    let report_rel_path = extract_config_str(payload, options, "reportRelPath")
+        .unwrap_or("model-evaluation-report.json")
+        .to_string();
+    let shard = ctx
+        .metadata
+        .shard
+        .as_deref()
+        .or_else(|| extract_config_str(payload, options, "shard"))
+        .unwrap_or("default")
+        .to_string();
+    let job_key = extract_config_str(payload, options, "jobKey")
+        .unwrap_or("unknown-job")
+        .to_string();
+
+    let cell_val = payload
+        .get("cell")
+        .filter(|v| v.is_object())
+        .ok_or_else(|| permanent_err("MISSING_CELL_CONTEXT", "record-cell missing 'cell' context"))?;
+    let cell = logic::ResolvedCell {
+        cell_id: cell_val["cellId"].as_str().unwrap_or(&shard).to_string(),
+        shard_id: cell_val["shardId"].as_str().unwrap_or(&shard).to_string(),
+        task_id: cell_val["taskId"].as_str().unwrap_or("UNKNOWN").to_string(),
+        category: cell_val["category"].as_str().unwrap_or("unknown").to_string(),
+        prompt: cell_val["prompt"].as_str().unwrap_or("").to_string(),
+        expected_json_keys: cell_val["expectedJsonKeys"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
+            .unwrap_or_default(),
+        expected_keywords: cell_val["expectedKeywords"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
+            .unwrap_or_default(),
+        provider: cell_val["provider"].as_str().unwrap_or("async").to_string(),
+        model: cell_val["model"].as_str().unwrap_or("primary").to_string(),
+    };
+
+    let llm_result = payload
+        .get("llmResult")
+        .filter(|v| v.is_object())
+        .ok_or_else(|| {
+            permanent_err(
+                "INVALID_LLM_RESULT",
+                "record-cell missing object 'llmResult' from async callback",
+            )
+        })?;
+    if llm_result
+        .get("malformedOutput")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return Err(permanent_err(
+            "MALFORMED_LLM_OUTPUT",
+            "external LLM worker flagged malformed model_eval output",
+        ));
+    }
+
+    let mut cell_artifact = build_completed_cell_artifact(
+        &cell,
+        &run_id,
+        &dataset_id,
+        ctx.metadata.attempt.max(1),
+        ctx.metadata.ownership_epoch,
+        ctx.metadata.logical_timestamp_ms,
+        &job_key,
+        false,
+        None,
+        llm_result,
+    );
+    cell_artifact["deduplicatedFromDurableStore"] = payload
+        .get("deduplicatedFromDurableStore")
+        .cloned()
+        .unwrap_or(json!(false));
+    cell_artifact["asyncOperationId"] = payload
+        .get("asyncOperationId")
+        .cloned()
+        .unwrap_or(Value::Null);
+    cell_artifact["attemptsUsed"] = llm_result
+        .get("attemptsUsed")
+        .cloned()
+        .unwrap_or(json!(1));
+
+    let cell_rel_path = format!("eval-cells/{run_id}/{shard}.json");
+    let write_body = json!({
+        "relPath": cell_rel_path,
+        "data": cell_artifact,
+    });
+    let write_idem = format!("{run_id}:{shard}:write-cell");
+    let write_url = format!("{broker_url}/v1/artifacts/write-json");
+    let write_resp = match post_json(&write_url, &write_body, Some(&write_idem)) {
+        Ok(resp) => resp,
+        Err(err) if err.code == "WASM_GOVERNOR_HTTP_CONCURRENCY_EXCEEDED" => {
+            post_json(&write_url, &write_body, Some(&write_idem))?
+        }
+        Err(err) => return Err(err),
+    };
+    if write_resp.status != 200 {
+        return Err(retryable_err(
+            "CELL_ARTIFACT_WRITE_FAILED",
+            &format!(
+                "broker returned HTTP {} writing cell artifact '{}': {}",
+                write_resp.status,
+                cell_rel_path,
+                body_text(&write_resp)
+            ),
+            Some(50),
+        ));
+    }
+
+    let out_payload = json!({
+        "brokerUrl": broker_url,
+        "runId": run_id,
+        "datasetId": dataset_id,
+        "reportRelPath": report_rel_path,
+        "shard": shard,
+        "cellId": cell_artifact["cellId"],
+        "provider": cell_artifact["provider"],
+        "model": cell_artifact["model"],
+        "providerExecutionMode": cell_artifact["providerExecutionMode"],
+        "status": "completed",
+        "cellArtifactPath": cell_rel_path,
+        "costMicroUsd": cell_artifact["usage"]["costMicroUsd"],
+    });
+
+    Ok(HandlerOutcome {
+        outcome: "completed".to_string(),
+        output_pointer: Some(cell_rel_path),
         payload_json: Some(out_payload.to_string()),
         context_mutations_json: None,
         async_continuation: None,

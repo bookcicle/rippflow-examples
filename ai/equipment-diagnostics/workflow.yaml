@@ -4,7 +4,7 @@ version: "1.0.0"
 default_group: wasm-micro
 
 defaults:
-  phaseTimeout: 5s
+  phaseTimeout: 30s
 
 controls:
   policyVersion: 1
@@ -33,24 +33,74 @@ phases:
     sla:
       timeoutSecs: 5
       maxAttempts: 1
+    inputs:
+      asyncBranching: true
+    outcomes:
+      local_resolved:
+        next:
+          - verify-and-publish
+      needs_cloud:
+        next:
+          - prepare-cloud-diagnosis
 
-  cloud-assisted-analysis:
+  prepare-cloud-diagnosis:
     service: diag.cloud
     requires:
       - local-threshold-triage
     scope: root
     group: wasm-micro
     timeout: 5s
-    controls:
-      budget: equipment-cloud-llm
     sla:
       timeoutSecs: 5
       maxAttempts: 3
+    outcomes:
+      degraded_offline:
+        next:
+          - verify-and-publish
+      needs_llm:
+        next:
+          - llm-diagnose
+
+  llm-diagnose:
+    type: async_tool
+    tool: llm_inference
+    service: llm_inference
+    requires:
+      - prepare-cloud-diagnosis
+    scope: root
+    timeout: 15s
+    controls:
+      budget: equipment-cloud-llm
+    callback:
+      required: true
+      authenticated: true
+      timeout: 120s
+      authMode: scoped_token_hmac
+    inputs:
+      role: primary
+    outcomes:
+      completed:
+        next:
+          - validate-cloud-diagnosis
+
+  validate-cloud-diagnosis:
+    service: diag.cloud
+    requires:
+      - llm-diagnose
+    scope: root
+    group: wasm-micro
+    timeout: 5s
+    sla:
+      timeoutSecs: 5
+      maxAttempts: 2
+    outcomes:
+      completed:
+        next:
+          - verify-and-publish
 
   verify-and-publish:
     service: diag.cloud
-    requires:
-      - cloud-assisted-analysis
+    requires: []
     scope: root
     group: wasm-micro
     timeout: 5s

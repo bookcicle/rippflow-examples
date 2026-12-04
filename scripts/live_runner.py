@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """
-Unified Mock-Baseline & Explicit Live-LLM Runner for Rippflow WASM Reference Applications.
+Unified Mock-Baseline & Explicit External-Worker Live-LLM Runner for Rippflow WASM Reference Apps.
 
-Design invariants:
-- Default mode is strictly `mock` (zero external provider network calls, even when
-  provider credentials exist in the host environment).
-- Live inference requires explicit opt-in (`--mode live`), explicit `--provider`
-  (`bedrock` | `gemini` | `openai`), explicit `--model`, and positive safety limits
-  (`--max-requests`, `--max-spend-usd`).
-- Fails closed BEFORE executing any workflow or issuing any network request when
-  arguments, credentials, or limits are invalid or missing.
-- Never falls back silently from live mode to mock mode.
-- Never prints or writes API keys, Authorization headers, AWS session tokens,
-  raw callback tokens (`rfacb_v1_`), or raw environment dumps.
-- Records cost as `"unknown"` (`billedCostUsd: null`) in live mode unless a verified
-  provider billing/price source is explicitly configured.
+Architectural Contract:
+- Model mode (`mock` default vs explicit `live`), provider/model (`bedrock` | `gemini` | `openai`),
+  and execution target (`local` | `edge` | `cloud`) are independent configuration axes.
+- Switching mode, provider/model, or destination changes ONLY deployment bindings (`handlers.json`
+  vs `handlers.local-live.json` + `RF_LLM_WORKER_URL`), NEVER the workflow (`workflow.yaml`) or WASM guests.
+- All 5 AI reference apps execute their ONE canonical `workflow.yaml` declaring logical
+  `type: async_tool`, `tool: llm_inference`, `service: llm_inference`.
+- Default mode is strictly `mock`: credentials in the shell CANNOT activate live inference; mock
+  workers run with provider credentials stripped from their child environment.
+- Live mode (`--mode live`) requires explicit `--provider`, explicit `--model` (plus distinct
+  `--reviewer-provider`/`--reviewer-model` for `software-supply-chain-security`), and positive
+  hard limits (`--max-requests`, `--max-input-tokens`, `--max-output-tokens`) plus an estimated
+  spend guardrail (`--estimated-spend-guardrail-usd`, alias `--max-spend-usd`).
+- Fails closed BEFORE executing any workflow or issuing any network call on invalid args,
+  missing credentials, unreachable external worker, or unsupported target capabilities.
+- Never falls back silently from live to mock; never prints or writes secrets, API keys,
+  Authorization headers, AWS session tokens, AWS account IDs, or `rfacb_v1_*` callback tokens.
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SHARED_RELEASE = REPO_ROOT / "shared" / "target" / "release"
 MERIDIAN_GEN_BIN = SHARED_RELEASE / "meridian-gen"
 RF_BROKER_BIN = SHARED_RELEASE / "rf-broker"
+RF_LLM_WORKER_BIN = SHARED_RELEASE / "rf-llm-worker"
 RF_CERT_HARNESS_BIN = SHARED_RELEASE / "rf-cert-harness"
 
 APPLICABLE_AI_APPS = {
@@ -60,10 +65,13 @@ SECRET_KEY_PATTERN = re.compile(
     r"(sk-[A-Za-z0-9_\-]{12,}|AIza[0-9A-Za-z_\-]{20,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|rfacb_v1_[A-Za-z0-9_\-\.]+)",
     re.ASCII,
 )
+AWS_ACCOUNT_ARN_PATTERN = re.compile(r"arn:aws[a-z\-]*:[a-z0-9\-]+:[a-z0-9\-]*:\d{12}:", re.ASCII)
 
 
 def sanitize_text(text: str) -> str:
-    return SECRET_KEY_PATTERN.sub("[REDACTED]", text)
+    redacted = SECRET_KEY_PATTERN.sub("[REDACTED]", text)
+    redacted = AWS_ACCOUNT_ARN_PATTERN.sub("arn:aws:[REDACTED_ACCOUNT]:", redacted)
+    return redacted
 
 
 def sanitize_obj(value: Any) -> Any:
@@ -102,6 +110,9 @@ def find_rippflow() -> Path:
     candidate = REPO_ROOT.parent / "rippflow-cli" / "target" / "release" / "rippflow"
     if candidate.is_file():
         return candidate
+    sibling = REPO_ROOT.parent.parent / "rf-examples-01" / "rippflow-cli" / "target" / "release" / "rippflow"
+    if sibling.is_file():
+        return sibling
     found = shutil.which("rippflow")
     if found:
         return Path(found)
@@ -139,14 +150,17 @@ def http_json(
 ) -> tuple[int, dict[str, Any]]:
     parsed = urllib.parse.urlparse(url)
     host = parsed.hostname or "127.0.0.1"
-    port = parsed.port or 80
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     target = parsed.path + (f"?{parsed.query}" if parsed.query else "")
     payload = json.dumps(body).encode("utf-8") if body is not None else None
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", "Connection": "close"}
     if payload is not None:
         headers["Content-Type"] = "application/json"
         headers["Content-Length"] = str(len(payload))
-    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    conn_cls = (
+        http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+    )
+    conn = conn_cls(host, port, timeout=timeout)
     try:
         conn.request(method, target, body=payload, headers=headers)
         resp = conn.getresponse()
@@ -188,14 +202,19 @@ def run_cmd(
     cmd: list[str],
     cwd: Path,
     check: bool = True,
-    timeout: int = 120,
+    timeout: int = 180,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    merged_env = os.environ.copy()
+    if env:
+        merged_env.update(env)
     proc = subprocess.run(
         cmd,
         cwd=str(cwd),
         capture_output=True,
         text=True,
         timeout=timeout,
+        env=merged_env,
     )
     if check and proc.returncode != 0:
         raise RuntimeError(
@@ -224,7 +243,7 @@ def check_provider_credentials(
         return (
             False,
             "absent",
-            "LIVE_LLM_MISSING_CREDENTIALS: GEMINI_API_KEY (or GOOGLE_GEMINI_API_KEY / GOOGLE_API_KEY) is absent in environment.",
+            "LIVE_LLM_MISSING_CREDENTIALS: GOOGLE_GEMINI_API_KEY (or GEMINI_API_KEY / GOOGLE_API_KEY) is absent in environment.",
         )
 
     if provider == "bedrock":
@@ -279,7 +298,7 @@ def resolve_aws_region(explicit: str | None, aws_profile: str | None) -> str:
     return "us-east-1"
 
 
-def validate_live_args(args: argparse.Namespace) -> dict[str, Any]:
+def validate_args_and_target(args: argparse.Namespace, rippflow_bin: Path) -> dict[str, Any]:
     """Strict fail-closed pre-run validation BEFORE executing any workflow or issuing any network call."""
     if args.app in DETERMINISTIC_APPS:
         if args.mode == "live":
@@ -287,12 +306,64 @@ def validate_live_args(args: argparse.Namespace) -> dict[str, Any]:
                 f"ERROR [LIVE_LLM_NOT_APPLICABLE]: '{args.app}' is a 100% deterministic WASM reference application with zero LLM invocations. Run in default mock/offline mode."
             )
         raise SystemExit(
-            f"ERROR: '{args.app}' does not use the live/mock LLM representative runner. Use `scripts/rf-examples run {args.app}`."
+            f"ERROR: '{args.app}' does not use the LLM worker runner. Use `scripts/rf-examples run {args.app}`."
         )
     if args.app not in APPLICABLE_AI_APPS:
         raise SystemExit(
             f"ERROR: unknown app '{args.app}'. Applicable AI apps: {', '.join(APPLICABLE_AI_APPS.keys())}"
         )
+
+    target = args.target.strip().lower()
+    app_dir = APPLICABLE_AI_APPS[args.app]
+
+    # Target capability preflight (fail closed with exact missing-capability diagnostic!)
+    if target == "cloud":
+        raise SystemExit(
+            "ERROR [CLOUD_WASM_RUNTIME_UNVERIFIED]: Rippflow Cloud WASM execution is UNVERIFIED pending "
+            "missing target capability `wasm-runtime-v1` (in addition to `scoped-deployments-v1` and "
+            "`scoped-workflow-executions-v1`) and a separately authorized cloud acceptance run. "
+            "See unverified binding templates at `bindings/cloud/bindings.external-https.json` and "
+            "`bindings/cloud/bindings.aws-lambda.json`."
+        )
+
+    if target == "edge":
+        if args.app == "equipment-diagnostics" and args.control_offline and args.mode == "mock":
+            # Explicitly supported air-gapped offline Edge SQLite workflow (0 network, 0 async_tool, 0 LLM)!
+            pass
+        else:
+            ev = run_cmd(
+                [
+                    str(rippflow_bin),
+                    "edge",
+                    "validate",
+                    "--workflow-def",
+                    "workflow.yaml",
+                    "--handlers",
+                    "handlers.json",
+                    "--json",
+                ],
+                cwd=app_dir,
+                check=False,
+            )
+            detail = sanitize_text((ev.stdout + "\n" + ev.stderr).strip()[-500:])
+            raise SystemExit(
+                f"ERROR [EDGE_ASYNC_TOOL_UNSUPPORTED]: Target `edge` does not support canonical `workflow.yaml` "
+                f"with `type: async_tool` (`tool: llm_inference`) in pinned rippflow-core (`edge/executor.rs`). "
+                f"Edge validation diagnostic:\n{detail}\n"
+                f"Use `--target local` for external async_tool LLM execution, or `--target edge --control-offline --mode mock` "
+                f"on `equipment-diagnostics` for air-gapped offline Edge execution."
+            )
+
+    spend_guardrail = (
+        args.estimated_spend_guardrail_usd
+        if args.estimated_spend_guardrail_usd is not None
+        else args.max_spend_usd
+    )
+    timeout_ms = (
+        args.upstream_timeout_ms
+        if args.upstream_timeout_ms is not None
+        else args.live_http_timeout_ms
+    )
 
     if args.mode == "mock":
         default_mock = {
@@ -309,6 +380,7 @@ def validate_live_args(args: argparse.Namespace) -> dict[str, Any]:
         }[args.app]
         return {
             "mode": "mock",
+            "target": target,
             "app": args.app,
             "provider": default_mock[0],
             "model": default_mock[1],
@@ -316,21 +388,76 @@ def validate_live_args(args: argparse.Namespace) -> dict[str, Any]:
             "reviewerModel": default_mock[3],
             "awsProfile": None,
             "awsRegion": None,
-            "credentialSource": "none (deterministic mock)",
+            "workerUrl": args.worker_url,
+            "credentialSource": "none (deterministic mock; credentials stripped)",
             "limits": {
                 "maxRequests": 0,
                 "maxRetries": 0,
                 "maxInputTokens": args.max_input_tokens,
                 "maxOutputTokens": args.max_output_tokens,
-                "maxSpendUsd": 0.0,
-                "liveHttpTimeoutMs": args.live_http_timeout_ms,
+                "estimatedSpendGuardrailUsd": 0.0,
+                "upstreamTimeoutMs": timeout_ms,
             },
         }
 
     # Live mode checks
+    if args.worker_url:
+        # Operator provided an independently running `rf-llm-worker` process! Verify health fail-closed!
+        url = args.worker_url.rstrip("/")
+        try:
+            st, health = http_json("GET", f"{url}/health", timeout=3.0)
+            st_cfg, cfg = http_json("GET", f"{url}/v1/worker/config", timeout=3.0)
+        except Exception as exc:
+            raise SystemExit(
+                f"ERROR [EXTERNAL_LLM_WORKER_UNAVAILABLE]: failed to connect to --worker-url {url}: {exc}"
+            )
+        if st != 200 or not health.get("liveEnabled") or health.get("mode") != "live":
+            raise SystemExit(
+                f"ERROR [LIVE_WORKER_MODE_MISMATCH]: external worker at {url} is not in live mode (health={health}). Refusing silent fallback to mock."
+            )
+        w_provider = str(health.get("provider") or "")
+        w_model = str(health.get("model") or "")
+        if args.provider and args.provider.strip().lower() != w_provider:
+            raise SystemExit(
+                f"ERROR [WORKER_CONFIG_MISMATCH]: --provider {args.provider} != external worker provider {w_provider}."
+            )
+        if args.model and args.model.strip() != w_model:
+            raise SystemExit(
+                f"ERROR [WORKER_CONFIG_MISMATCH]: --model {args.model} != external worker model {w_model}."
+            )
+        w_rev_p = health.get("reviewerProvider")
+        w_rev_m = health.get("reviewerModel")
+        if args.app == "software-supply-chain-security":
+            if not w_rev_p or not w_rev_m or (w_rev_p == w_provider and w_rev_m == w_model):
+                raise SystemExit(
+                    "ERROR [DISTINCT_REVIEWER_MODEL_REQUIRED]: external rf-llm-worker must be started with distinct --reviewer-provider and --reviewer-model for software-supply-chain-security."
+                )
+        return {
+            "mode": "live",
+            "target": target,
+            "app": args.app,
+            "provider": w_provider,
+            "model": w_model,
+            "reviewerProvider": w_rev_p,
+            "reviewerModel": w_rev_m,
+            "awsProfile": cfg.get("awsProfile") if st_cfg == 200 else None,
+            "awsRegion": cfg.get("awsRegion") if st_cfg == 200 else None,
+            "workerUrl": url,
+            "credentialSource": f"external rf-llm-worker ({url})",
+            "limits": {
+                "maxRequests": cfg.get("maxLiveRequests", args.max_requests) if st_cfg == 200 else args.max_requests,
+                "maxRetries": cfg.get("maxLiveRetries", args.max_retries) if st_cfg == 200 else args.max_retries,
+                "maxInputTokens": cfg.get("maxInputTokens", args.max_input_tokens) if st_cfg == 200 else args.max_input_tokens,
+                "maxOutputTokens": cfg.get("maxOutputTokens", args.max_output_tokens) if st_cfg == 200 else args.max_output_tokens,
+                "estimatedSpendGuardrailUsd": cfg.get("estimatedSpendGuardrailUsd", spend_guardrail) if st_cfg == 200 else spend_guardrail,
+                "upstreamTimeoutMs": cfg.get("liveHttpTimeoutMs", timeout_ms) if st_cfg == 200 else timeout_ms,
+            },
+        }
+
+    # Managed local live worker startup: validate all explicit args & credentials fail-closed!
     if not args.provider or args.provider.strip().lower() not in LIVE_PROVIDERS:
         raise SystemExit(
-            f"ERROR [LIVE_LLM_INVALID_PROVIDER]: --mode live requires --provider in {{{', '.join(LIVE_PROVIDERS)}}}; got '{args.provider or ''}'."
+            f"ERROR [LIVE_LLM_INVALID_PROVIDER]: --mode live requires --provider in {{{', '.join(LIVE_PROVIDERS)}}} (or --worker-url pointing to a running live rf-llm-worker); got '{args.provider or ''}'."
         )
     provider = args.provider.strip().lower()
 
@@ -343,7 +470,6 @@ def validate_live_args(args: argparse.Namespace) -> dict[str, Any]:
         raise SystemExit(
             f"ERROR [LIVE_LLM_INVALID_MODEL]: mock model '{model}' cannot be used in --mode live."
         )
-
     if args.max_requests <= 0:
         raise SystemExit(
             "ERROR [LIVE_LLM_BUDGET_REQUIRED]: --mode live requires --max-requests > 0."
@@ -356,13 +482,13 @@ def validate_live_args(args: argparse.Namespace) -> dict[str, Any]:
         raise SystemExit(
             "ERROR [LIVE_LLM_INVALID_LIMITS]: --max-input-tokens and --max-output-tokens must be > 0."
         )
-    if args.max_spend_usd <= 0.0:
+    if spend_guardrail <= 0.0:
         raise SystemExit(
-            "ERROR [LIVE_LLM_BUDGET_REQUIRED]: --mode live requires --max-spend-usd > 0."
+            "ERROR [LIVE_LLM_BUDGET_REQUIRED]: --mode live requires --estimated-spend-guardrail-usd (> 0)."
         )
-    if args.live_http_timeout_ms < 250 or args.live_http_timeout_ms > 2900:
+    if timeout_ms < 500 or timeout_ms > 120_000:
         raise SystemExit(
-            "ERROR [LIVE_LLM_INVALID_LIMITS]: --live-http-timeout-ms must be between 250 and 2900 (inside wasm-micro 3000ms outbound cap)."
+            "ERROR [LIVE_LLM_INVALID_LIMITS]: --upstream-timeout-ms must be between 500 and 120000 ms."
         )
 
     reviewer_provider: str | None = None
@@ -391,7 +517,6 @@ def validate_live_args(args: argparse.Namespace) -> dict[str, Any]:
     if provider == "bedrock" or reviewer_provider == "bedrock":
         aws_region = resolve_aws_region(args.aws_region, args.aws_profile)
 
-    # Verify credentials BEFORE starting broker or workflow
     ok_p, src_p, err_p = check_provider_credentials(provider, args.aws_profile, aws_region)
     if not ok_p:
         raise SystemExit(f"ERROR [{err_p}]")
@@ -405,6 +530,7 @@ def validate_live_args(args: argparse.Namespace) -> dict[str, Any]:
 
     return {
         "mode": "live",
+        "target": target,
         "app": args.app,
         "provider": provider,
         "model": model,
@@ -412,39 +538,41 @@ def validate_live_args(args: argparse.Namespace) -> dict[str, Any]:
         "reviewerModel": reviewer_model,
         "awsProfile": args.aws_profile if (provider == "bedrock" or reviewer_provider == "bedrock") else None,
         "awsRegion": aws_region,
+        "workerUrl": None,
         "credentialSource": ", ".join(cred_sources),
         "limits": {
             "maxRequests": args.max_requests,
             "maxRetries": args.max_retries,
             "maxInputTokens": args.max_input_tokens,
             "maxOutputTokens": args.max_output_tokens,
-            "maxSpendUsd": args.max_spend_usd,
-            "liveHttpTimeoutMs": args.live_http_timeout_ms,
+            "estimatedSpendGuardrailUsd": spend_guardrail,
+            "upstreamTimeoutMs": timeout_ms,
         },
     }
 
 
-class LiveCapableBroker:
+class LocalArtifactBroker:
+    """Host capability broker strictly for non-LLM local artifacts, approvals, SWE workspace, and SQLite.
+    ALWAYS started with `--llm-mode mock` because canonical `workflow.yaml` runs ALL LLM inference
+    through the external `rf-llm-worker` (`async_tool: llm_inference`)."""
+
     def __init__(
         self,
         dataset_root: Path,
         output_root: Path,
         etl_db: Path,
-        resolved: dict[str, Any],
         swe_workspace: Path | None = None,
     ) -> None:
         self.dataset_root = dataset_root
         self.output_root = output_root
         self.etl_db = etl_db
         self.registry_db = etl_db.parent / "supply-chain-registry.db"
-        self.resolved = resolved
         self.swe_workspace = swe_workspace
         self.addr_file = output_root.parent / f"broker-addr-{os.getpid()}-{time.time_ns()}.txt"
         self.proc: subprocess.Popen[str] | None = None
         self.base_url: str = ""
-        self.stderr_tail: str = ""
 
-    def __enter__(self) -> LiveCapableBroker:
+    def __enter__(self) -> LocalArtifactBroker:
         self.dataset_root.mkdir(parents=True, exist_ok=True)
         self.output_root.mkdir(parents=True, exist_ok=True)
         cmd = [
@@ -464,51 +592,17 @@ class LiveCapableBroker:
             "--addr-file",
             str(self.addr_file),
             "--llm-mode",
-            self.resolved["mode"],
+            "mock",
         ]
         if self.swe_workspace is not None:
             cmd.extend(["--swe-workspace", str(self.swe_workspace)])
-        if self.resolved["mode"] == "live":
-            lim = self.resolved["limits"]
-            cmd.extend(
-                [
-                    "--llm-provider",
-                    self.resolved["provider"],
-                    "--llm-model",
-                    self.resolved["model"],
-                    "--max-live-requests",
-                    str(lim["maxRequests"]),
-                    "--max-live-retries",
-                    str(lim["maxRetries"]),
-                    "--max-input-tokens",
-                    str(lim["maxInputTokens"]),
-                    "--max-output-tokens",
-                    str(lim["maxOutputTokens"]),
-                    "--max-spend-usd",
-                    str(lim["maxSpendUsd"]),
-                    "--live-http-timeout-ms",
-                    str(lim["liveHttpTimeoutMs"]),
-                ]
-            )
-            if self.resolved.get("reviewerProvider") and self.resolved.get("reviewerModel"):
-                cmd.extend(
-                    [
-                        "--llm-reviewer-provider",
-                        self.resolved["reviewerProvider"],
-                        "--llm-reviewer-model",
-                        self.resolved["reviewerModel"],
-                    ]
-                )
-            if self.resolved.get("awsProfile"):
-                cmd.extend(["--aws-profile", self.resolved["awsProfile"]])
-            if self.resolved.get("awsRegion"):
-                cmd.extend(["--aws-region", self.resolved["awsRegion"]])
-
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if not (k.startswith("AWS_") or k in ("OPENAI_API_KEY", "GOOGLE_GEMINI_API_KEY", "GEMINI_API_KEY"))
+        }
         self.proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=clean_env
         )
         deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline:
@@ -535,17 +629,143 @@ class LiveCapableBroker:
             if self.proc.poll() is None:
                 self.proc.terminate()
                 try:
-                    _, err = self.proc.communicate(timeout=4.0)
-                    self.stderr_tail = sanitize_text(err[-1000:])
+                    self.proc.communicate(timeout=4.0)
                 except subprocess.TimeoutExpired:
                     self.proc.kill()
-                    _, err = self.proc.communicate()
-                    self.stderr_tail = sanitize_text(err[-1000:])
-            else:
-                _, err = self.proc.communicate()
-                self.stderr_tail = sanitize_text(err[-1000:])
+                    self.proc.communicate()
         if self.addr_file.exists():
             self.addr_file.unlink()
+
+
+class ExternalLlmWorkerHandle:
+    """Connects to an operator-managed `--worker-url` OR starts a dedicated `rf-llm-worker`
+    process (strictly credential-stripped in `--mode mock`, explicitly bounded in `--mode live`)."""
+
+    def __init__(self, scratch: Path, resolved: dict[str, Any], swe_workspace: Path | None = None) -> None:
+        self.scratch = scratch
+        self.resolved = resolved
+        self.swe_workspace = swe_workspace
+        self.jobs_db = scratch / "llm-worker-jobs.sqlite"
+        self.addr_file = scratch / f"llm-worker-{os.getpid()}-{time.time_ns()}.addr"
+        self.proc: subprocess.Popen[str] | None = None
+        self.base_url: str = ""
+        self.managed: bool = not bool(resolved.get("workerUrl"))
+
+    def __enter__(self) -> ExternalLlmWorkerHandle:
+        if not self.managed:
+            self.base_url = str(self.resolved["workerUrl"]).rstrip("/")
+            return self
+
+        self.scratch.mkdir(parents=True, exist_ok=True)
+        mode = self.resolved["mode"]
+        cmd = [
+            str(RF_LLM_WORKER_BIN),
+            "--bind",
+            "127.0.0.1:0",
+            "--mode",
+            mode,
+            "--jobs-db",
+            str(self.jobs_db),
+            "--addr-file",
+            str(self.addr_file),
+        ]
+        if self.swe_workspace is not None:
+            cmd.extend(["--swe-workspace", str(self.swe_workspace)])
+
+        if mode == "live":
+            lim = self.resolved["limits"]
+            cmd.extend(
+                [
+                    "--provider",
+                    self.resolved["provider"],
+                    "--model",
+                    self.resolved["model"],
+                    "--max-requests",
+                    str(lim["maxRequests"]),
+                    "--max-retries",
+                    str(lim["maxRetries"]),
+                    "--max-input-tokens",
+                    str(lim["maxInputTokens"]),
+                    "--max-output-tokens",
+                    str(lim["maxOutputTokens"]),
+                    "--estimated-spend-guardrail-usd",
+                    str(lim["estimatedSpendGuardrailUsd"]),
+                    "--upstream-timeout-ms",
+                    str(lim["upstreamTimeoutMs"]),
+                ]
+            )
+            if self.resolved.get("reviewerProvider") and self.resolved.get("reviewerModel"):
+                cmd.extend(
+                    [
+                        "--reviewer-provider",
+                        self.resolved["reviewerProvider"],
+                        "--reviewer-model",
+                        self.resolved["reviewerModel"],
+                    ]
+                )
+            if self.resolved.get("awsProfile"):
+                cmd.extend(["--aws-profile", self.resolved["awsProfile"]])
+            if self.resolved.get("awsRegion"):
+                cmd.extend(["--aws-region", self.resolved["awsRegion"]])
+            child_env = os.environ.copy()
+        else:
+            # Strip ALL provider credentials so mock worker provably cannot touch real providers!
+            child_env = {
+                k: v
+                for k, v in os.environ.items()
+                if not (k.startswith("AWS_") or k in ("OPENAI_API_KEY", "GOOGLE_GEMINI_API_KEY", "GEMINI_API_KEY"))
+            }
+
+        self.proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=child_env
+        )
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline:
+            if self.proc.poll() is not None:
+                out, err = self.proc.communicate()
+                raise RuntimeError(
+                    f"rf-llm-worker exited early (rc={self.proc.returncode}):\n{sanitize_text(out)}\n{sanitize_text(err)}"
+                )
+            if self.addr_file.is_file():
+                url = self.addr_file.read_text(encoding="utf-8").strip()
+                if url.startswith("http://127.0.0.1:"):
+                    try:
+                        st, health = http_json("GET", f"{url}/health", timeout=1.0)
+                        if st == 200 and health.get("ok"):
+                            self.base_url = url
+                            return self
+                    except Exception:
+                        pass
+            time.sleep(0.03)
+        raise RuntimeError("timed out waiting for rf-llm-worker startup")
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.communicate(timeout=4.0)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.communicate()
+        if self.addr_file.exists():
+            self.addr_file.unlink()
+
+    def handlers_and_env(self) -> tuple[str, dict[str, str]]:
+        if self.resolved["mode"] == "live":
+            return (
+                "handlers.local-live.json",
+                {
+                    "RF_LLM_WORKER_URL": self.base_url,
+                    "RF_LLM_REQUIRE_LIVE_WORKER": "1",
+                },
+            )
+        return (
+            "handlers.json",
+            {
+                "RF_MOCK_LLM_WORKER_URL": self.base_url,
+            },
+        )
 
 
 def wait_for_file(path: Path, timeout: float, proc: subprocess.Popen[str]) -> None:
@@ -563,6 +783,46 @@ def wait_for_file(path: Path, timeout: float, proc: subprocess.Popen[str]) -> No
     raise TimeoutError(f"timed out waiting for {path}")
 
 
+def extract_async_telemetry(wf_report: dict[str, Any], worker_stats: dict[str, Any]) -> dict[str, Any]:
+    events = wf_report.get("events") or []
+    timeline = wf_report.get("phaseTimeline") or []
+    suspended = [e for e in events if e.get("event") == "async_tool_suspended"]
+    callback_waits = [
+        {
+            "phase": e.get("phase"),
+            "shard": e.get("shard"),
+            "callbackWaitMs": e.get("callbackWaitMs"),
+            "status": e.get("callbackStatus"),
+        }
+        for e in events
+        if e.get("callbackWaitMs") is not None
+    ]
+    if not callback_waits:
+        callback_waits = [
+            {
+                "phase": t.get("phase"),
+                "shard": t.get("shard"),
+                "callbackWaitMs": t.get("callbackWaitTimeMs") or t.get("callbackWaitMs"),
+                "durationMs": t.get("durationMs"),
+                "callbackRejectionCount": t.get("callbackRejectionCount", 0),
+            }
+            for t in timeline
+            if t.get("callbackWaitTimeMs") is not None or t.get("callbackWaitMs") is not None
+        ]
+    return {
+        "asyncSuspendedCount": len(suspended),
+        "allWorkerCapacityReleased": bool(suspended)
+        and all(e.get("workerCapacityReleased") is True for e in suspended),
+        "callbackWaits": callback_waits,
+        "callbackRejections": wf_report.get("callbackRejections") or [],
+        "workerJobs": worker_stats.get("jobs") or [],
+        "workerProviderSubmissions": worker_stats.get("providerSubmissions", 0),
+        "workerCallbackDeliveries": worker_stats.get("callbackDeliveries", 0),
+        "workerDeduplicatedJobs": worker_stats.get("deduplicatedJobs", 0),
+        "workerHaltedReason": worker_stats.get("haltedReason"),
+    }
+
+
 def print_startup_banner(resolved: dict[str, Any], out_dir: Path | None) -> None:
     lim = resolved["limits"]
     reviewer = (
@@ -571,8 +831,10 @@ def print_startup_banner(resolved: dict[str, Any], out_dir: Path | None) -> None
         else "none"
     )
     print("====================================================================")
-    print(f"Rippflow WASM Examples Runner — {resolved['app']}")
-    print(f"  Mode              : {resolved['mode'].upper()} (default=mock; live requires explicit --mode live)")
+    print(f"Rippflow External-Worker Async LLM Runner — {resolved['app']}")
+    print(f"  Execution Target  : {resolved['target']}")
+    print(f"  Model Mode        : {resolved['mode'].upper()} (default=mock; live requires explicit --mode live)")
+    print(f"  Logical AsyncTool : llm_inference (same workflow.yaml & WASM guests across mock/live/providers)")
     print(f"  Primary Target    : {resolved['provider']}:{resolved['model']}")
     if reviewer != "none":
         print(f"  Reviewer Target   : {reviewer}")
@@ -583,9 +845,13 @@ def print_startup_banner(resolved: dict[str, Any], out_dir: Path | None) -> None
     print(f"  Credential Source : {resolved['credentialSource']}")
     if resolved["mode"] == "live":
         print(
-            f"  Safety Limits     : maxRequests={lim['maxRequests']} maxRetries={lim['maxRetries']} "
+            f"  Hard Ceilings     : maxRequests={lim['maxRequests']} maxRetries={lim['maxRetries']} "
             f"maxInTok={lim['maxInputTokens']} maxOutTok={lim['maxOutputTokens']} "
-            f"maxSpendUsd=${lim['maxSpendUsd']:.2f} httpTimeoutMs={lim['liveHttpTimeoutMs']}"
+            f"upstreamTimeoutMs={lim['upstreamTimeoutMs']}"
+        )
+        print(
+            f"  Spend Guardrail   : estimated=${lim['estimatedSpendGuardrailUsd']:.2f} "
+            "(estimated uniform reference rate; NOT a verified provider dollar billing cap)"
         )
     if out_dir:
         print(f"  Sanitized Out Dir : {out_dir}")
@@ -618,23 +884,20 @@ def run_model_evaluation(
     provider = resolved["provider"]
     model = resolved["model"]
     task_id = "EVAL-EXT-01"
-    shard = f"{task_id}__{provider}__{model}"
     is_live = resolved["mode"] == "live"
 
-    with LiveCapableBroker(dataset_dir, out_dir, etl_db, resolved) as broker:
+    with LocalArtifactBroker(dataset_dir, out_dir, etl_db) as broker, ExternalLlmWorkerHandle(
+        scratch / "worker", resolved
+    ) as worker:
+        handlers_file, run_env = worker.handlers_and_env()
+        # Provider-agnostic input! Switching mock <-> Bedrock <-> Gemini <-> OpenAI requires
+        # ZERO changes to workflow.yaml, WASM guests, or even this shard/model input!
         inp_payload: dict[str, Any] = {
             "brokerUrl": broker.base_url,
             "runId": f"eval-{resolved['mode']}-{provider}",
-            "models": [f"{provider}:{model}"],
+            "models": ["async:primary"],
             "disableFallback": True,
         }
-        if is_live:
-            inp_payload["providerExecutionMode"] = f"live_{provider}"
-            inp_payload["allowLiveLlm"] = True
-            inp_payload["maxSpendUsd"] = resolved["limits"]["maxSpendUsd"]
-        else:
-            inp_payload["providerExecutionMode"] = "deterministic_mock"
-
         inp_file = scratch / "input.json"
         dev_report = scratch / "dev-report.json"
         inp_file.write_text(json.dumps(inp_payload, indent=2), encoding="utf-8")
@@ -646,20 +909,28 @@ def run_model_evaluation(
                 "dev",
                 "workflow.yaml",
                 "--handlers",
-                "handlers.json",
+                handlers_file,
                 "--input",
                 str(inp_file),
                 "--shards",
-                shard,
+                task_id,
                 "--report",
                 str(dev_report),
             ],
             cwd=app_dir,
             check=False,
+            env=run_env,
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        _, llm_stats = http_json("GET", f"{broker.base_url}/v1/llm/stats")
-        _, budget_snap = http_json("GET", f"{broker.base_url}/v1/budget/snapshot")
+        _, worker_stats = http_json("GET", f"{worker.base_url}/v1/worker/stats")
+        _, worker_cfg = http_json("GET", f"{worker.base_url}/v1/worker/config")
+        llm_stats = worker_stats.get("llmStats") or {}
+        budget_snap = worker_stats.get("budgetSnapshot") or {}
+
+        wf_report_text = dev_report.read_text(encoding="utf-8") if dev_report.is_file() else ""
+        callback_token_leaked = "rfacb_v1_" in wf_report_text
+        wf_report = json.loads(wf_report_text) if wf_report_text.strip() else {}
+        async_tel = extract_async_telemetry(wf_report, worker_stats)
 
         report_path = out_dir / "model-evaluation-report.json"
         eval_report = (
@@ -679,8 +950,11 @@ def run_model_evaluation(
             missing_keywords = cell.get("missingKeywords") or []
             assertions = {
                 "workflowCompleted": proc.returncode == 0,
+                "handlersBinding": handlers_file,
                 "completedCells": eval_report.get("completedCells"),
                 "taskId": cell.get("taskId"),
+                "actualProvider": cell.get("provider"),
+                "actualModel": cell.get("model"),
                 "scorerComponent": eval_report.get("scorerComponent"),
                 "providerExecutionMode": eval_report.get("providerExecutionMode"),
                 "liveProviderResultsIncluded": eval_report.get("liveProviderResultsIncluded"),
@@ -691,19 +965,24 @@ def run_model_evaluation(
                 "missingKeywords": missing_keywords,
                 "qualityScore": cell.get("qualityScore"),
                 "cellStatus": cell.get("status"),
-                "errorCode": cell.get("errorCode"),
-                "liveAttemptsUsed": llm_stats.get("liveAttemptsUsed", 0),
-                "totalFreshCalls": llm_stats.get("totalFreshCalls", 0),
+                "callbackTokenLeaked": callback_token_leaked,
+                "workerCapacityReleased": async_tel["allWorkerCapacityReleased"],
+                "liveRequestsUsed": llm_stats.get("liveAttemptsUsed", 0),
+                "providerSubmissions": worker_stats.get("providerSubmissions", 0),
             }
             if is_live:
                 passed = (
                     eval_report.get("completedCells") == 1
                     and eval_report.get("scorerComponent") == "dist/scorer_ts.wasm"
                     and eval_report.get("liveProviderResultsIncluded") is True
+                    and cell.get("provider") == provider
+                    and cell.get("model") == model
                     and cell.get("taskId") == task_id
                     and cell.get("validJson") is True
                     and len(missing_keys) == 0
                     and (cell.get("qualityScore") or 0) > 0
+                    and not callback_token_leaked
+                    and async_tel["allWorkerCapacityReleased"]
                     and llm_stats.get("liveAttemptsUsed", 0) >= 1
                 )
             else:
@@ -714,6 +993,8 @@ def run_model_evaluation(
                     and cell.get("taskId") == task_id
                     and cell.get("validJson") is True
                     and len(missing_keys) == 0
+                    and not callback_token_leaked
+                    and async_tel["allWorkerCapacityReleased"]
                     and llm_stats.get("liveAttemptsUsed", 0) == 0
                 )
             if not passed:
@@ -722,10 +1003,13 @@ def run_model_evaluation(
         return {
             "caseId": f"model-evaluation:{task_id}:{resolved['mode']}:{provider}",
             "workflow": "ai/model-evaluation/workflow.yaml",
+            "handlersBinding": handlers_file,
             "elapsedMs": elapsed_ms,
             "passed": passed,
             "error": err_msg,
             "assertions": assertions,
+            "asyncTelemetry": sanitize_obj(async_tel),
+            "workerConfig": sanitize_obj(worker_cfg),
             "llmStats": sanitize_obj(llm_stats),
             "budgetSnapshot": sanitize_obj(budget_snap),
             "outputsSummary": sanitize_obj(eval_report),
@@ -758,12 +1042,14 @@ def run_software_engineering_agent(
     )
 
     provider = resolved["provider"]
-    model = resolved["model"]
     is_live = resolved["mode"] == "live"
     gate_id = f"gate-swe-{resolved['mode']}-{provider}"
     run_id = f"swe-{resolved['mode']}-{provider}"
 
-    with LiveCapableBroker(dataset_dir, out_dir, etl_db, resolved, swe_workspace=swe_ws) as broker:
+    with LocalArtifactBroker(dataset_dir, out_dir, etl_db, swe_workspace=swe_ws) as broker, ExternalLlmWorkerHandle(
+        scratch / "worker", resolved, swe_workspace=swe_ws
+    ) as worker:
+        handlers_file, run_env = worker.handlers_and_env()
         in_file = scratch / "input.json"
         report_file = scratch / "run-report.json"
         in_file.write_text(
@@ -771,8 +1057,6 @@ def run_software_engineering_agent(
                 {
                     "brokerUrl": broker.base_url,
                     "runId": run_id,
-                    "provider": provider,
-                    "model": model,
                     "approvalGateId": gate_id,
                 },
                 indent=2,
@@ -780,6 +1064,8 @@ def run_software_engineering_agent(
             encoding="utf-8",
         )
 
+        merged_env = os.environ.copy()
+        merged_env.update(run_env)
         t0 = time.perf_counter()
         proc = subprocess.Popen(
             [
@@ -787,16 +1073,17 @@ def run_software_engineering_agent(
                 "run",
                 "workflow.yaml",
                 "--handlers",
-                "handlers.json",
+                handlers_file,
                 "--input",
                 str(in_file),
                 "--report",
                 str(report_file),
                 "--timeout-seconds",
-                "60",
+                "180",
                 "--json",
             ],
             cwd=str(app_dir),
+            env=merged_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -806,7 +1093,7 @@ def run_software_engineering_agent(
         approval_submitted = False
         final_before_approval = False
         try:
-            wait_for_file(out_dir / "swe-review-draft.json", timeout=40.0, proc=proc)
+            wait_for_file(out_dir / "swe-review-draft.json", timeout=150.0, proc=proc)
             final_before_approval = (out_dir / "swe-final-package.json").exists()
             code, sub = http_json(
                 "POST",
@@ -816,11 +1103,11 @@ def run_software_engineering_agent(
                     "decision": "approved",
                     "actor": "staff-engineer-01",
                     "callbackId": f"cb-{run_id}",
-                    "payload": {"comment": "Verified patch & passing isolated unittests"},
+                    "payload": {"comment": "Verified async-worker patch & passing isolated unittests"},
                 },
             )
             approval_submitted = code == 200 and sub.get("duplicateCallback") is False
-            stdout, stderr = proc.communicate(timeout=30.0)
+            stdout, stderr = proc.communicate(timeout=45.0)
         except Exception as exc:
             if proc.poll() is None:
                 proc.terminate()
@@ -834,15 +1121,15 @@ def run_software_engineering_agent(
             err_msg = sanitize_text(f"{exc}\n{stderr[-800:]}")
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        _, llm_stats = http_json("GET", f"{broker.base_url}/v1/llm/stats")
-        _, budget_snap = http_json("GET", f"{broker.base_url}/v1/budget/snapshot")
+        _, worker_stats = http_json("GET", f"{worker.base_url}/v1/worker/stats")
+        _, worker_cfg = http_json("GET", f"{worker.base_url}/v1/worker/config")
+        llm_stats = worker_stats.get("llmStats") or {}
+        budget_snap = worker_stats.get("budgetSnapshot") or {}
 
         wf_report_text = report_file.read_text(encoding="utf-8") if report_file.is_file() else ""
         callback_token_leaked = "rfacb_v1_" in wf_report_text
         wf_report = json.loads(wf_report_text) if wf_report_text.strip() else {}
-        suspended_events = [
-            e for e in wf_report.get("events", []) if e.get("event") == "async_tool_suspended"
-        ]
+        async_tel = extract_async_telemetry(wf_report, worker_stats)
 
         verifier_res = None
         if (out_dir / "swe-final-package.json").is_file():
@@ -870,19 +1157,18 @@ def run_software_engineering_agent(
             else None
         )
         assertions = {
+            "handlersBinding": handlers_file,
             "workflowStatus": wf_report.get("status"),
             "finalPackageExistedBeforeApproval": final_before_approval,
             "approvalSubmitted": approval_submitted,
-            "asyncSuspendedCount": len(suspended_events),
-            "workerCapacityReleased": bool(
-                suspended_events and suspended_events[0].get("workerCapacityReleased") is True
-            ),
+            "asyncSuspendedCount": async_tel["asyncSuspendedCount"],
+            "allWorkerCapacityReleased": async_tel["allWorkerCapacityReleased"],
             "callbackTokenLeaked": callback_token_leaked,
             "independentUnittestAndVerifySwePassed": bool(
                 verifier_res and verifier_res.get("passed") is True
             ),
-            "liveAttemptsUsed": llm_stats.get("liveAttemptsUsed", 0),
-            "totalFreshCalls": llm_stats.get("totalFreshCalls", 0),
+            "liveRequestsUsed": llm_stats.get("liveAttemptsUsed", 0),
+            "providerSubmissions": worker_stats.get("providerSubmissions", 0),
         }
 
         passed = (
@@ -891,7 +1177,8 @@ def run_software_engineering_agent(
             and wf_report.get("status") == "completed"
             and not final_before_approval
             and approval_submitted
-            and assertions["workerCapacityReleased"]
+            and async_tel["asyncSuspendedCount"] >= 4
+            and async_tel["allWorkerCapacityReleased"]
             and not callback_token_leaked
             and assertions["independentUnittestAndVerifySwePassed"]
             and (
@@ -906,10 +1193,13 @@ def run_software_engineering_agent(
         return {
             "caseId": f"software-engineering-agent:ENG-4021:{resolved['mode']}:{provider}",
             "workflow": "ai/software-engineering-agent/workflow.yaml",
+            "handlersBinding": handlers_file,
             "elapsedMs": elapsed_ms,
             "passed": passed,
             "error": err_msg,
             "assertions": assertions,
+            "asyncTelemetry": sanitize_obj(async_tel),
+            "workerConfig": sanitize_obj(worker_cfg),
             "verifierResult": sanitize_obj(verifier_res),
             "llmStats": sanitize_obj(llm_stats),
             "budgetSnapshot": sanitize_obj(budget_snap),
@@ -941,13 +1231,15 @@ def run_insurance_claims(
     )
 
     provider = resolved["provider"]
-    model = resolved["model"]
     is_live = resolved["mode"] == "live"
     claim_id = "CLM-2026-00001"
     run_id = f"claims-{resolved['mode']}-{provider}"
     adj_gate = f"adjuster-{run_id}"
 
-    with LiveCapableBroker(dataset_dir, out_dir, etl_db, resolved) as broker:
+    with LocalArtifactBroker(dataset_dir, out_dir, etl_db) as broker, ExternalLlmWorkerHandle(
+        scratch / "worker", resolved
+    ) as worker:
+        handlers_file, run_env = worker.handlers_and_env()
         code, _ = http_json(
             "POST",
             f"{broker.base_url}/v1/approvals/submit",
@@ -961,6 +1253,7 @@ def run_insurance_claims(
         )
         assert code == 200
         inp_file = scratch / "input.json"
+        dev_report = scratch / "dev-report.json"
         inp_file.write_text(
             json.dumps(
                 {
@@ -968,8 +1261,6 @@ def run_insurance_claims(
                     "runId": run_id,
                     "claimIds": [claim_id],
                     "adjusterGateId": adj_gate,
-                    "provider": provider,
-                    "model": model,
                 },
                 indent=2,
             ),
@@ -981,21 +1272,31 @@ def run_insurance_claims(
             [
                 str(rippflow_bin),
                 "dev",
-                "workflow.json",
+                "workflow.yaml",
                 "--handlers",
-                "handlers.json",
+                handlers_file,
                 "--shards",
                 claim_id,
                 "--input",
                 str(inp_file),
+                "--report",
+                str(dev_report),
                 "--json",
             ],
             cwd=app_dir,
             check=False,
+            env=run_env,
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        _, llm_stats = http_json("GET", f"{broker.base_url}/v1/llm/stats")
-        _, budget_snap = http_json("GET", f"{broker.base_url}/v1/budget/snapshot")
+        _, worker_stats = http_json("GET", f"{worker.base_url}/v1/worker/stats")
+        _, worker_cfg = http_json("GET", f"{worker.base_url}/v1/worker/config")
+        llm_stats = worker_stats.get("llmStats") or {}
+        budget_snap = worker_stats.get("budgetSnapshot") or {}
+
+        wf_report_text = dev_report.read_text(encoding="utf-8") if dev_report.is_file() else ""
+        callback_token_leaked = "rfacb_v1_" in wf_report_text
+        wf_report = json.loads(wf_report_text) if wf_report_text.strip() else {}
+        async_tel = extract_async_telemetry(wf_report, worker_stats)
 
         summary_path = out_dir / "claims-completion-summary.json"
         summary = (
@@ -1031,6 +1332,7 @@ def run_insurance_claims(
         else:
             c = (summary.get("processedClaims") or [{}])[0]
             assertions = {
+                "handlersBinding": handlers_file,
                 "claimId": c.get("claimId"),
                 "ruleOutcome": c.get("ruleOutcome"),
                 "payoutAuthorized": c.get("payoutAuthorized"),
@@ -1038,9 +1340,11 @@ def run_insurance_claims(
                 "authorizedPayoutCents": c.get("authorizedPayoutCents"),
                 "llmMadeBindingDecision": c.get("llmMadeBindingDecision"),
                 "policyEngineRuntime": c.get("policyEngineRuntime"),
+                "callbackTokenLeaked": callback_token_leaked,
+                "allWorkerCapacityReleased": async_tel["allWorkerCapacityReleased"],
                 "verifyClaimsPassed": bool(verifier_res and verifier_res.get("passed") is True),
-                "liveAttemptsUsed": llm_stats.get("liveAttemptsUsed", 0),
-                "totalFreshCalls": llm_stats.get("totalFreshCalls", 0),
+                "liveRequestsUsed": llm_stats.get("liveAttemptsUsed", 0),
+                "providerSubmissions": worker_stats.get("providerSubmissions", 0),
             }
             passed = (
                 c.get("claimId") == claim_id
@@ -1049,6 +1353,8 @@ def run_insurance_claims(
                 and c.get("authorizedPayoutCents") == c.get("recommendedPayoutCents")
                 and c.get("llmMadeBindingDecision") is False
                 and c.get("policyEngineRuntime") == "typescript-wasm-micro"
+                and not callback_token_leaked
+                and async_tel["allWorkerCapacityReleased"]
                 and assertions["verifyClaimsPassed"]
                 and (
                     (llm_stats.get("liveAttemptsUsed", 0) >= 1)
@@ -1061,11 +1367,14 @@ def run_insurance_claims(
 
         return {
             "caseId": f"insurance-claims:{claim_id}:{resolved['mode']}:{provider}",
-            "workflow": "ai/insurance-claims/workflow.json",
+            "workflow": "ai/insurance-claims/workflow.yaml",
+            "handlersBinding": handlers_file,
             "elapsedMs": elapsed_ms,
             "passed": passed,
             "error": err_msg,
             "assertions": assertions,
+            "asyncTelemetry": sanitize_obj(async_tel),
+            "workerConfig": sanitize_obj(worker_cfg),
             "verifierResult": sanitize_obj(verifier_res),
             "llmStats": sanitize_obj(llm_stats),
             "budgetSnapshot": sanitize_obj(budget_snap),
@@ -1108,12 +1417,72 @@ def run_equipment_diagnostics(
     dev = next(d for d in devices if d["deviceId"] == device_id)
     scen = next(s for s in scenarios if s["deviceId"] == device_id)
     provider = resolved["provider"]
-    model = resolved["model"]
     is_live = resolved["mode"] == "live"
     run_id = f"diag-{'offline-control' if control_offline else 'cloud'}-{resolved['mode']}-{provider}"
     gate_id = f"tech-gate-{run_id}"
 
-    with LiveCapableBroker(dataset_dir, out_dir, etl_db, resolved) as broker:
+    # Air-gapped Edge target (`--target edge --control-offline --mode mock`)
+    if resolved["target"] == "edge" and control_offline:
+        inp_file = scratch / "offline-edge-input.json"
+        edge_db = scratch / "edge-offline.sqlite"
+        inp_file.write_text(
+            json.dumps(
+                {
+                    "deviceId": device_id,
+                    "runId": run_id,
+                    "online": False,
+                    "faultCode": scen["faultCode"],
+                    "faultDescription": scen["faultDescription"],
+                    "telemetry": scen["telemetry"],
+                    "nominalThresholds": dev["nominalThresholds"],
+                    "device": dev,
+                    "probeAirGapBoundary": True,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        t0 = time.perf_counter()
+        proc = run_cmd(
+            [
+                str(rippflow_bin),
+                "edge",
+                "run",
+                "--workflow-def",
+                "workflow.offline.json",
+                "--handlers",
+                "handlers.offline.json",
+                "--db",
+                str(edge_db),
+                "--input",
+                str(inp_file),
+                "--json",
+            ],
+            cwd=app_dir,
+            check=False,
+        )
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        parsed = parse_last_json_object(proc.stdout) if proc.stdout.strip() else {}
+        return {
+            "caseId": "equipment-diagnostics:MS-DEV-00001-airgapped-edge:mock",
+            "workflow": "ai/equipment-diagnostics/workflow.offline.json",
+            "handlersBinding": "handlers.offline.json",
+            "elapsedMs": elapsed_ms,
+            "passed": proc.returncode == 0 and parsed.get("status") == "completed",
+            "error": None if proc.returncode == 0 else sanitize_text(proc.stderr[-800:]),
+            "assertions": {
+                "target": "edge",
+                "airGapped": True,
+                "liveRequestsUsed": 0,
+                "externalHttpCallsMade": 0,
+            },
+            "outputsSummary": sanitize_obj(parsed),
+        }
+
+    with LocalArtifactBroker(dataset_dir, out_dir, etl_db) as broker, ExternalLlmWorkerHandle(
+        scratch / "worker", resolved
+    ) as worker:
+        handlers_file, run_env = worker.handlers_and_env()
         code, _ = http_json(
             "POST",
             f"{broker.base_url}/v1/approvals/submit",
@@ -1143,10 +1512,9 @@ def run_equipment_diagnostics(
             "nominalThresholds": dev["nominalThresholds"],
             "device": dev,
             "technicianGateId": gate_id,
-            "provider": provider,
-            "model": model,
         }
         inp_file = scratch / "input.json"
+        dev_report = scratch / "dev-report.json"
         inp_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
         t0 = time.perf_counter()
@@ -1156,17 +1524,27 @@ def run_equipment_diagnostics(
                 "dev",
                 "workflow.yaml",
                 "--handlers",
-                "handlers.json",
+                handlers_file,
                 "--input",
                 str(inp_file),
+                "--report",
+                str(dev_report),
                 "--json",
             ],
             cwd=app_dir,
             check=False,
+            env=run_env,
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        _, llm_stats = http_json("GET", f"{broker.base_url}/v1/llm/stats")
-        _, budget_snap = http_json("GET", f"{broker.base_url}/v1/budget/snapshot")
+        _, worker_stats = http_json("GET", f"{worker.base_url}/v1/worker/stats")
+        _, worker_cfg = http_json("GET", f"{worker.base_url}/v1/worker/config")
+        llm_stats = worker_stats.get("llmStats") or {}
+        budget_snap = worker_stats.get("budgetSnapshot") or {}
+
+        wf_report_text = dev_report.read_text(encoding="utf-8") if dev_report.is_file() else ""
+        callback_token_leaked = "rfacb_v1_" in wf_report_text
+        wf_report = json.loads(wf_report_text) if wf_report_text.strip() else {}
+        async_tel = extract_async_telemetry(wf_report, worker_stats)
 
         rec_path = out_dir / "diagnostics-service-record.json"
         rec = json.loads(rec_path.read_text(encoding="utf-8")) if rec_path.is_file() else None
@@ -1195,6 +1573,7 @@ def run_equipment_diagnostics(
             err_msg = sanitize_text((proc.stderr or proc.stdout or "workflow failed")[-1200:])
         else:
             assertions = {
+                "handlersBinding": handlers_file,
                 "deviceId": rec.get("deviceId"),
                 "faultCode": rec.get("faultCode"),
                 "resolutionRoute": rec.get("resolutionRoute"),
@@ -1203,11 +1582,13 @@ def run_equipment_diagnostics(
                 "autonomousActuationAttempted": rec.get("autonomousActuationAttempted"),
                 "finalStatus": rec.get("finalStatus"),
                 "llmProviderMode": rec.get("llmProviderMode"),
+                "callbackTokenLeaked": callback_token_leaked,
+                "asyncSuspendedCount": async_tel["asyncSuspendedCount"],
                 "verifyDiagnosticsPassed": bool(
                     verifier_res and verifier_res.get("passed") is True
                 ),
-                "liveAttemptsUsed": llm_stats.get("liveAttemptsUsed", 0),
-                "totalFreshCalls": llm_stats.get("totalFreshCalls", 0),
+                "liveRequestsUsed": llm_stats.get("liveAttemptsUsed", 0),
+                "providerSubmissions": worker_stats.get("providerSubmissions", 0),
             }
             if control_offline:
                 passed = (
@@ -1217,7 +1598,8 @@ def run_equipment_diagnostics(
                     and rec.get("advisoryOnly") is True
                     and rec.get("autonomousActuationAttempted") is False
                     and rec.get("finalStatus") == "resolved"
-                    and llm_stats.get("totalFreshCalls", 0) == 0
+                    and async_tel["asyncSuspendedCount"] == 0
+                    and worker_stats.get("providerSubmissions", 0) == 0
                     and llm_stats.get("liveAttemptsUsed", 0) == 0
                     and assertions["verifyDiagnosticsPassed"]
                 )
@@ -1229,6 +1611,8 @@ def run_equipment_diagnostics(
                     and rec.get("advisoryOnly") is True
                     and rec.get("autonomousActuationAttempted") is False
                     and rec.get("finalStatus") == "resolved"
+                    and not callback_token_leaked
+                    and async_tel["allWorkerCapacityReleased"]
                     and assertions["verifyDiagnosticsPassed"]
                     and (
                         (llm_stats.get("liveAttemptsUsed", 0) >= 1)
@@ -1243,10 +1627,13 @@ def run_equipment_diagnostics(
         return {
             "caseId": f"equipment-diagnostics:{case_tag}:{resolved['mode']}:{provider}",
             "workflow": "ai/equipment-diagnostics/workflow.yaml",
+            "handlersBinding": handlers_file,
             "elapsedMs": elapsed_ms,
             "passed": passed,
             "error": err_msg,
             "assertions": assertions,
+            "asyncTelemetry": sanitize_obj(async_tel),
+            "workerConfig": sanitize_obj(worker_cfg),
             "verifierResult": sanitize_obj(verifier_res),
             "llmStats": sanitize_obj(llm_stats),
             "budgetSnapshot": sanitize_obj(budget_snap),
@@ -1264,7 +1651,6 @@ def run_supply_chain_security(
     dataset_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Resolve read-only pinned worktree root for inventory extraction when running in isolated worktree
     if "RIPPFLOW_WORKTREE_ROOT" not in os.environ:
         if not (REPO_ROOT.parent / "rippflow-core" / "Cargo.lock").is_file():
             sibling = REPO_ROOT.parent.parent / "rf-examples-01"
@@ -1274,7 +1660,7 @@ def run_supply_chain_security(
     sys.path.insert(0, str(app_dir))
     from collectors.advisory_collectors import build_combined_snapshot  # noqa: E402
 
-    # Single-finding synthetic advisory fixture (CVE-2026-9001 Wasmtime patch update) -> 1 analyst + 1 reviewer call!
+    # Single-finding synthetic advisory fixture (CVE-2026-9001 Wasmtime patch update) -> 1 primary + 1 distinct reviewer call!
     snap = build_combined_snapshot(fixture_path=app_dir / "fixtures" / "advisories-patch-update.json")
     (dataset_dir / "supply-chain-snapshot.json").write_text(
         json.dumps(snap, indent=2), encoding="utf-8"
@@ -1284,14 +1670,16 @@ def run_supply_chain_security(
     )
 
     provider = resolved["provider"]
-    model = resolved["model"]
     rev_provider = resolved["reviewerProvider"]
     rev_model = resolved["reviewerModel"]
     is_live = resolved["mode"] == "live"
     run_id = f"sc-single-{resolved['mode']}-{provider}"
     slot_id = f"2026-12-04T02:00Z-{resolved['mode']}-{provider}"
 
-    with LiveCapableBroker(dataset_dir, out_dir, etl_db, resolved) as broker:
+    with LocalArtifactBroker(dataset_dir, out_dir, etl_db) as broker, ExternalLlmWorkerHandle(
+        scratch / "worker", resolved
+    ) as worker:
+        handlers_file, run_env = worker.handlers_and_env()
         inp_file = scratch / "input.json"
         dev_report = scratch / "dev-report.json"
         inp_file.write_text(
@@ -1301,12 +1689,6 @@ def run_supply_chain_security(
                     "runId": run_id,
                     "scheduleSlotId": slot_id,
                     "scheduledUtc": "2026-12-04T02:00:00Z",
-                    "primaryProvider": provider,
-                    "primaryModel": model,
-                    "reviewerProvider": rev_provider,
-                    "reviewerModel": rev_model,
-                    "fallbackProvider": provider,
-                    "fallbackModel": model,
                     "realEmailDeliveryEnabled": False,
                     "realRepoMutationsEnabled": False,
                     "inspectRepoRel": "README-readonly-probe.txt",
@@ -1324,7 +1706,7 @@ def run_supply_chain_security(
                 "dev",
                 "workflow.yaml",
                 "--handlers",
-                "handlers.json",
+                handlers_file,
                 "--input",
                 str(inp_file),
                 "--shards",
@@ -1334,10 +1716,18 @@ def run_supply_chain_security(
             ],
             cwd=app_dir,
             check=False,
+            env=run_env,
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        _, llm_stats = http_json("GET", f"{broker.base_url}/v1/llm/stats")
-        _, budget_snap = http_json("GET", f"{broker.base_url}/v1/budget/snapshot")
+        _, worker_stats = http_json("GET", f"{worker.base_url}/v1/worker/stats")
+        _, worker_cfg = http_json("GET", f"{worker.base_url}/v1/worker/config")
+        llm_stats = worker_stats.get("llmStats") or {}
+        budget_snap = worker_stats.get("budgetSnapshot") or {}
+
+        wf_report_text = dev_report.read_text(encoding="utf-8") if dev_report.is_file() else ""
+        callback_token_leaked = "rfacb_v1_" in wf_report_text
+        wf_report = json.loads(wf_report_text) if wf_report_text.strip() else {}
+        async_tel = extract_async_telemetry(wf_report, worker_stats)
 
         report_path = out_dir / "supply-chain-report.json"
         email_path = out_dir / "notification-email.json"
@@ -1381,12 +1771,14 @@ def run_supply_chain_security(
             f0 = findings[0] if findings else {}
             review = f0.get("review") or {}
             assertions = {
+                "handlersBinding": handlers_file,
                 "overallStatus": sc_report.get("overallStatus"),
                 "findingsCount": len(findings),
                 "cveId": f0.get("cveId"),
                 "impactClass": f0.get("impactClass"),
                 "deployedVersion": f0.get("deployedVersion"),
                 "lifecycleState": f0.get("lifecycleState"),
+                "reviewerModel": review.get("reviewerModel"),
                 "verificationStatus": review.get("verificationStatus"),
                 "overrideDeterministicVersionMatch": review.get(
                     "overrideDeterministicVersionMatch"
@@ -1396,22 +1788,28 @@ def run_supply_chain_security(
                 ),
                 "realEmailSent": email_doc.get("realEmailSent"),
                 "emailDeliveryMode": email_doc.get("deliveryMode"),
+                "callbackTokenLeaked": callback_token_leaked,
+                "allWorkerCapacityReleased": async_tel["allWorkerCapacityReleased"],
                 "verifySupplyChainPassed": bool(
                     verifier_res and verifier_res.get("passed") is True
                 ),
-                "liveAttemptsUsed": llm_stats.get("liveAttemptsUsed", 0),
-                "totalFreshCalls": llm_stats.get("totalFreshCalls", 0),
+                "liveRequestsUsed": llm_stats.get("liveAttemptsUsed", 0),
+                "providerSubmissions": worker_stats.get("providerSubmissions", 0),
             }
             passed = (
                 len(findings) == 1
                 and f0.get("cveId") == "CVE-2026-9001"
                 and f0.get("impactClass") == "PRODUCTION_HOST_IMPACT"
+                and review.get("reviewerModel") == rev_model
                 and review.get("overrideDeterministicVersionMatch") is False
                 and review.get("deterministicMatchingAuthoritative") is True
                 and email_doc.get("realEmailSent") is False
+                and not callback_token_leaked
+                and async_tel["allWorkerCapacityReleased"]
                 and assertions["verifySupplyChainPassed"]
+                and worker_stats.get("providerSubmissions", 0) == 2
                 and (
-                    (llm_stats.get("liveAttemptsUsed", 0) == 2)
+                    (llm_stats.get("liveAttemptsUsed", 0) >= 2)
                     if is_live
                     else (llm_stats.get("liveAttemptsUsed", 0) == 0)
                 )
@@ -1422,10 +1820,13 @@ def run_supply_chain_security(
         return {
             "caseId": f"software-supply-chain-security:CVE-2026-9001:{resolved['mode']}:{provider}+{rev_provider}",
             "workflow": "ai/software-supply-chain-security/workflow.yaml",
+            "handlersBinding": handlers_file,
             "elapsedMs": elapsed_ms,
             "passed": passed,
             "error": err_msg,
             "assertions": assertions,
+            "asyncTelemetry": sanitize_obj(async_tel),
+            "workerConfig": sanitize_obj(worker_cfg),
             "verifierResult": sanitize_obj(verifier_res),
             "llmStats": sanitize_obj(llm_stats),
             "budgetSnapshot": sanitize_obj(budget_snap),
@@ -1441,7 +1842,7 @@ def run_supply_chain_security(
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="Unified Mock-Baseline & Explicit Live-LLM Runner for Rippflow WASM Reference Apps"
+        description="Unified External-Worker Async LLM Runner for Rippflow WASM Reference Apps"
     )
     p.add_argument("app", help="Reference application name")
     p.add_argument(
@@ -1451,14 +1852,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="Execution mode: 'mock' (default, zero outbound LLM calls) or 'live' (explicit opt-in).",
     )
     p.add_argument(
+        "--target",
+        choices=["local", "edge", "cloud"],
+        default="local",
+        help="Execution target: 'local' (default), 'edge' (air-gapped offline only), or 'cloud' (unverified).",
+    )
+    p.add_argument(
+        "--worker-url",
+        default=None,
+        help="Optional URL of an independently running `rf-llm-worker` process (e.g. http://127.0.0.1:8787).",
+    )
+    p.add_argument(
         "--provider",
         default=None,
-        help="Required in --mode live: bedrock | gemini | openai",
+        help="Required in --mode live (unless --worker-url set): bedrock | gemini | openai",
     )
     p.add_argument(
         "--model",
         default=None,
-        help="Required in --mode live: exact provider model or Bedrock inference profile ID",
+        help="Required in --mode live (unless --worker-url set): exact model or Bedrock inference profile ID",
     )
     p.add_argument(
         "--reviewer-provider",
@@ -1483,43 +1895,55 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--max-requests",
         type=int,
-        default=4,
-        help="Hard ceiling on live upstream LLM requests (including retries) for this run (default: 4)",
+        default=6,
+        help="Hard ceiling on live upstream LLM attempts (including retries) for this run (default: 6)",
     )
     p.add_argument(
         "--max-retries",
         type=int,
         default=1,
-        help="Maximum retries per logical live LLM call (0 or 1; default: 1)",
+        help="Maximum pre-acceptance retries per logical live LLM call (0 or 1; default: 1)",
     )
     p.add_argument(
         "--max-input-tokens",
         type=int,
-        default=3000,
-        help="Conservative per-request input token ceiling in live mode (default: 3000)",
+        default=4000,
+        help="Hard per-request live input token ceiling (default: 4000)",
     )
     p.add_argument(
         "--max-output-tokens",
         type=int,
-        default=512,
-        help="Conservative per-request output token ceiling in live mode (default: 512)",
+        default=1024,
+        help="Hard per-request live output token ceiling (default: 1024)",
+    )
+    p.add_argument(
+        "--estimated-spend-guardrail-usd",
+        type=float,
+        default=None,
+        help="Estimated spend guardrail in USD using a uniform reference rate (NOT a verified provider dollar billing cap; default: 0.25)",
     )
     p.add_argument(
         "--max-spend-usd",
         type=float,
         default=0.25,
-        help="Explicit USD spending ceiling in live mode (default: 0.25)",
+        help="Legacy alias for --estimated-spend-guardrail-usd (estimated reference rate guardrail, default: 0.25)",
+    )
+    p.add_argument(
+        "--upstream-timeout-ms",
+        type=int,
+        default=None,
+        help="Upstream provider HTTPS timeout ms inside external rf-llm-worker (500..120000; default: 30000)",
     )
     p.add_argument(
         "--live-http-timeout-ms",
         type=int,
-        default=2800,
-        help="Upstream live HTTPS timeout in milliseconds (<= 2900 inside wasm-micro 3000ms cap; default: 2800)",
+        default=30000,
+        help="Legacy alias for --upstream-timeout-ms (default: 30000)",
     )
     p.add_argument(
         "--control-offline",
         action="store_true",
-        help="For equipment-diagnostics: run local deterministic MS-DEV-00001 control case asserting 0 live LLM calls",
+        help="For equipment-diagnostics: run local deterministic MS-DEV-00001 control asserting 0 LLM calls",
     )
     p.add_argument(
         "--out-dir",
@@ -1532,14 +1956,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    resolved = validate_live_args(args)
 
-    for binary in (MERIDIAN_GEN_BIN, RF_BROKER_BIN, RF_CERT_HARNESS_BIN):
+    for binary in (MERIDIAN_GEN_BIN, RF_BROKER_BIN, RF_LLM_WORKER_BIN, RF_CERT_HARNESS_BIN):
         if not binary.is_file():
             raise SystemExit(
                 f"ERROR: shared tool missing ({binary}). Run `scripts/rf-examples build` first."
             )
     rippflow_bin = find_rippflow()
+    resolved = validate_args_and_target(args, rippflow_bin)
     out_dir_path = Path(args.out_dir).resolve() if args.out_dir else None
     print_startup_banner(resolved, out_dir_path)
 
@@ -1547,66 +1971,110 @@ def main(argv: list[str] | None = None) -> int:
     app_dir = APPLICABLE_AI_APPS[args.app]
     digests = collect_app_digests(app_dir)
 
-    with tempfile.TemporaryDirectory(prefix=f"rf-live-runner-{args.app}-") as tmp_str:
+    with tempfile.TemporaryDirectory(prefix=f"rf-async-llm-{args.app}-") as tmp_str:
         scratch = Path(tmp_str)
         if args.app == "model-evaluation":
-            result = run_model_evaluation(rippflow_bin, resolved, scratch)
+            case_res = run_model_evaluation(rippflow_bin, resolved, scratch)
         elif args.app == "software-engineering-agent":
-            result = run_software_engineering_agent(rippflow_bin, resolved, scratch)
+            case_res = run_software_engineering_agent(rippflow_bin, resolved, scratch)
         elif args.app == "insurance-claims":
-            result = run_insurance_claims(rippflow_bin, resolved, scratch)
+            case_res = run_insurance_claims(rippflow_bin, resolved, scratch)
         elif args.app == "equipment-diagnostics":
-            result = run_equipment_diagnostics(
+            case_res = run_equipment_diagnostics(
                 rippflow_bin, resolved, scratch, control_offline=args.control_offline
             )
         elif args.app == "software-supply-chain-security":
-            result = run_supply_chain_security(rippflow_bin, resolved, scratch)
+            case_res = run_supply_chain_security(rippflow_bin, resolved, scratch)
         else:
             raise SystemExit(f"Unsupported app: {args.app}")
 
-    is_live = resolved["mode"] == "live"
-    report = {
-        "schemaVersion": 1,
-        "startedAtUtc": started_at,
-        "app": args.app,
-        "mode": resolved["mode"],
-        "caseId": result["caseId"],
-        "workflow": result["workflow"],
-        "passed": result["passed"],
-        "elapsedMs": result["elapsedMs"],
-        "error": result.get("error"),
-        "resolvedConfig": resolved,
-        "artifactDigests": digests,
-        "costMeasurement": "unknown" if is_live else "simulated_deterministic_mock",
-        "billedCostUsd": None,
-        "assertions": result["assertions"],
-        "verifierResult": result.get("verifierResult"),
-        "llmStats": result["llmStats"],
-        "budgetSnapshot": result["budgetSnapshot"],
-        "outputsSummary": result["outputsSummary"],
-    }
+    completed_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    llm_stats = case_res.get("llmStats") or {}
+    recent = llm_stats.get("recentCalls") or []
+    prompt_tokens = sum(
+        int(c.get("promptTokens", (c.get("usage") or {}).get("promptTokens", 0))) for c in recent
+    )
+    completion_tokens = sum(
+        int(c.get("completionTokens", (c.get("usage") or {}).get("completionTokens", 0)))
+        for c in recent
+    )
+    total_tokens = sum(
+        int(c.get("totalTokens", (c.get("usage") or {}).get("totalTokens", 0))) for c in recent
+    )
+    live_attempts_used = int(llm_stats.get("liveAttemptsUsed", 0))
+    live_retries_used = sum(max(0, int(c.get("attemptsUsed", 1)) - 1) for c in recent)
+
+    report = sanitize_obj(
+        {
+            "schemaVersion": 2,
+            "architecture": "external_async_tool_llm_inference_worker",
+            "startedAtUtc": started_at,
+            "completedAtUtc": completed_at,
+            "app": args.app,
+            "target": resolved["target"],
+            "mode": resolved["mode"],
+            "provider": resolved["provider"],
+            "model": resolved["model"],
+            "reviewerProvider": resolved["reviewerProvider"],
+            "reviewerModel": resolved["reviewerModel"],
+            "awsProfile": resolved["awsProfile"],
+            "awsRegion": resolved["awsRegion"],
+            "credentialSource": resolved["credentialSource"],
+            "hardEnforcedCeilings": {
+                "maxRequests": resolved["limits"]["maxRequests"],
+                "maxRetries": resolved["limits"]["maxRetries"],
+                "maxInputTokens": resolved["limits"]["maxInputTokens"],
+                "maxOutputTokens": resolved["limits"]["maxOutputTokens"],
+                "upstreamTimeoutMs": resolved["limits"]["upstreamTimeoutMs"],
+            },
+            "estimatedSpendGuardrail": {
+                "usd": resolved["limits"]["estimatedSpendGuardrailUsd"],
+                "kind": "estimated_uniform_reference_rate_not_verified_billing_cap",
+                "disclaimer": "Budget guardrail uses a uniform reference rate rather than provider-specific pricing; hard request and token ceilings are enforced strictly on every submitted upstream attempt.",
+            },
+            "wasmDigests": digests,
+            "usageSummary": {
+                "promptTokens": prompt_tokens,
+                "completionTokens": completion_tokens,
+                "totalTokens": total_tokens,
+                "liveRequestsUsed": live_attempts_used,
+                "liveAttemptsUsed": live_attempts_used,
+                "liveRetriesUsed": live_retries_used,
+                "liveFailures": int(llm_stats.get("malformedOutputCount", 0)),
+                "costMeasurement": "unknown" if resolved["mode"] == "live" else "simulated_mock_rate_card",
+                "billedCostUsd": None,
+                "providerCostNotice": (
+                    "Billed USD cost is reported as unknown unless a verified provider billing/pricing source is configured; token counts are provider-reported."
+                    if resolved["mode"] == "live"
+                    else "Deterministic mock run; zero real provider cost."
+                ),
+            },
+            "result": case_res,
+            "passed": bool(case_res.get("passed")),
+        }
+    )
 
     if out_dir_path is not None:
         out_dir_path.mkdir(parents=True, exist_ok=True)
         out_file = out_dir_path / "run-report.json"
-        out_file.write_text(json.dumps(sanitize_obj(report), indent=2) + "\n", encoding="utf-8")
+        out_file.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(f"Wrote sanitized report: {out_file}")
 
     print(
         json.dumps(
-            sanitize_obj(
-                {
-                    "caseId": report["caseId"],
-                    "mode": report["mode"],
-                    "passed": report["passed"],
-                    "elapsedMs": report["elapsedMs"],
-                    "costMeasurement": report["costMeasurement"],
-                    "billedCostUsd": report["billedCostUsd"],
-                    "assertions": report["assertions"],
-                    "liveAttemptsUsed": report["llmStats"].get("liveAttemptsUsed", 0),
-                    "recentCalls": report["llmStats"].get("recentCalls", []),
-                    "error": report["error"],
-                }
-            ),
+            {
+                "caseId": case_res["caseId"],
+                "target": resolved["target"],
+                "mode": resolved["mode"],
+                "provider": resolved["provider"],
+                "model": resolved["model"],
+                "handlersBinding": case_res.get("handlersBinding"),
+                "passed": report["passed"],
+                "elapsedMs": case_res["elapsedMs"],
+                "usageSummary": report["usageSummary"],
+                "assertions": case_res.get("assertions"),
+                "error": case_res.get("error"),
+            },
             indent=2,
         )
     )

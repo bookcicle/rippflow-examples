@@ -396,6 +396,13 @@ pub fn run_local_threshold_triage(
     if let Some(model) = extract_config_str(payload, options, "model") {
         out["model"] = json!(model);
     }
+    for k in ["mockFault", "mockFaultByPhase"] {
+        if let Some(v) = extract_config_val(payload, options, k) {
+            if !v.is_null() {
+                out[k] = v.clone();
+            }
+        }
+    }
     if let Some(probe) = air_gap_probe {
         out["airGapBoundaryProbe"] = probe;
     }
@@ -517,8 +524,22 @@ mod wasm_entry {
                 Some(&log_fields.to_string()),
             );
 
+            let async_branching = options
+                .get("asyncBranching")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let outcome = if async_branching {
+                if result["requiresCloudLlm"].as_bool().unwrap_or(false) {
+                    "needs_cloud".to_string()
+                } else {
+                    "local_resolved".to_string()
+                }
+            } else {
+                "completed".to_string()
+            };
+
             Ok(HandlerOutcome {
-                outcome: "completed".to_string(),
+                outcome,
                 output_pointer: None,
                 payload_json: Some(result.to_string()),
                 context_mutations_json: None,

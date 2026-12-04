@@ -9,19 +9,20 @@ A production-grade **polyglot WASM-first** AI model evaluation and benchmarking 
 
 ```mermaid
 flowchart LR
-    A["load-matrix<br/>(scope: root)<br/>Rust WASM: eval.rust"] --> B["evaluate-cell<br/>(scope: per_shard)<br/>Rust WASM: eval.rust"]
-    B --> C["score-and-report<br/>(scope: fan_in_all, terminal)<br/>TypeScript WASM: eval.scorer_ts"]
-    A <-->|http-invoke| H["rf-broker (127.0.0.1)<br/>Artifacts + Deterministic LLM + AtomicBudgetLedger"]
-    B <-->|http-invoke| H
-    C <-->|http-invoke| H
+    A["load-matrix<br/>(scope: root)<br/>Rust WASM: eval.rust"] --> B["prepare-cell<br/>(scope: per_shard)<br/>Rust WASM: eval.rust"]
+    B --> C["llm-evaluate<br/>(scope: per_shard)<br/>async_tool: llm_inference"]
+    C --> D["record-cell<br/>(scope: per_shard)<br/>Rust WASM: eval.rust"]
+    D --> E["score-and-report<br/>(scope: fan_in_all, terminal)<br/>TypeScript WASM: eval.scorer_ts"]
+    C <-->|dispatch + HMAC callback| W["rf-llm-worker<br/>(bundled mock or local live)"]
 ```
 
 ### Polyglot WASM Components (Strict `wasm-micro`)
 
 | Service | Component Path | Language & Toolchain | Size | Pinned SHA-256 | Max HTTP Calls / Invocation |
 |---|---|---|---|---|---|
-| `eval.rust` | `dist/evaluator_rust.wasm` | Rust (`wasm32-wasip2`, `wit-bindgen 0.57.1`) | 199,199 bytes (~195 KiB) | `634713c3b5d312dc4b4e6ed47efabbcbdede581d4137db3f3695229ee24e604c` | 2 (`load-matrix`), 3–4 (`evaluate-cell`) |
-| `eval.scorer_ts` | `dist/scorer_ts.wasm` | TypeScript (Node 24 + `@bytecodealliance/componentize-js ^0.24.0`, `disableFeatures: ['http', 'fetch-event']`) | 11,492,913 bytes (~11.0 MiB) | `d9a639c1bee8876b38bf29272df0ef3ef6fbfa09ece1e3e6367aa88a313adf8b` | 3 (`score-and-report`) |
+| `eval.rust` | `dist/evaluator_rust.wasm` | Rust (`wasm32-wasip2`, `wit-bindgen 0.57.1`) | 226,012 bytes (~221 KiB) | `a11cc0996b504469fbf58537d13c2d53238b3ce8d22e328bdc3959ee381a4252` | 2 (`load-matrix`), 1 (`prepare-cell`), 2 (`record-cell`) |
+| `eval.scorer_ts` | `dist/scorer_ts.wasm` | TypeScript (Node 24 + `@bytecodealliance/componentize-js ^0.24.0`, `disableFeatures: ['http', 'fetch-event']`) | 11,492,891 bytes (~11.0 MiB) | Source+WIT bundle `73267b34f7062470...`, lockfile `92dcf04a472d275d...` (see `certification/certified-wasm-digests.json`) | 3 (`score-and-report`) |
+| `llm_inference` | `../../scripts/llm_async_launcher.py` | External `async_tool` binding (`handlers.json` local mock / `handlers.local-live.json` external live worker) | — | *(stable logical worker binding; zero workflow/WASM edits across providers)* | — |
 
 Every invocation stays strictly inside Rippflow's `wasm-micro` envelope: **32 MiB** linear memory, **50M** fuel, **5,000 ms** timeout, **64** max host calls, **4** max external HTTP calls, **0** filesystem preopens, **0** environment variables.
 
@@ -69,9 +70,10 @@ $RIPPFLOW validate workflow.json --json
 $RIPPFLOW validate workflow.yaml --json
 $RIPPFLOW controls validate workflow.yaml --json
 $RIPPFLOW doctor --handlers handlers.json
+$RIPPFLOW doctor --handlers handlers.local-live.json
 $RIPPFLOW edge validate --workflow-def workflow.json --handlers handlers.json --json
-$RIPPFLOW wasm validate dist/evaluator_rust.wasm --sha256 634713c3b5d312dc4b4e6ed47efabbcbdede581d4137db3f3695229ee24e604c --json
-$RIPPFLOW wasm validate dist/scorer_ts.wasm --sha256 d9a639c1bee8876b38bf29272df0ef3ef6fbfa09ece1e3e6367aa88a313adf8b --json
+$RIPPFLOW wasm validate dist/evaluator_rust.wasm --sha256 a11cc0996b504469fbf58537d13c2d53238b3ce8d22e328bdc3959ee381a4252 --json
+$RIPPFLOW wasm validate dist/scorer_ts.wasm --json
 ```
 
 ### 3. Execute the Full 10-Scenario End-to-End & Failure-Injection Suite (Default Mock Mode)
@@ -85,29 +87,38 @@ scripts/rf-examples run model-evaluation --representative
 
 ### 4. Run with a real model
 
-Mock mode is the default and never auto-switches when credentials exist. To evaluate `EVAL-EXT-01` against a real provider (scored end-to-end by `dist/scorer_ts.wasm` with `liveProviderResultsIncluded: true`), pass `--mode live` from the repository root:
+Mock mode is the strict default (`handlers.json` bundled deterministic mock worker, `0` outbound provider calls even when credentials exist). Live mode runs the **exact same canonical [`workflow.yaml`](workflow.yaml)** and **exact same WASM guests** (`dist/evaluator_rust.wasm`, `dist/scorer_ts.wasm`), swapping only to [`handlers.local-live.json`](handlers.local-live.json) + `rf-llm-worker` (`models: ["async:primary"]`) — verified PASS across all three live providers with zero workflow or WASM changes:
 
 ```bash
-# AWS Bedrock (verified PASS with us.amazon.nova-micro-v1:0; requires `aws sso login --profile <profile>`)
+# AWS Bedrock (verified PASS: us.amazon.nova-micro-v1:0, 735 ms inference, qualityScore 1.0)
+# Requires `aws sso login --profile <profile>`
 scripts/rf-examples run model-evaluation --mode live \
   --provider bedrock --model us.amazon.nova-micro-v1:0 \
   --aws-profile <your-sso-profile> --aws-region us-east-1 \
-  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
+  --max-requests 2 --max-retries 1 --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.10
 
-# Google Gemini (verified PASS with gemini-2.5-flash-lite; requires GEMINI_API_KEY or GOOGLE_GEMINI_API_KEY)
+# Google Gemini (verified PASS: gemini-2.5-flash-lite, 455 ms inference, qualityScore 1.0)
+# Requires GEMINI_API_KEY or GOOGLE_GEMINI_API_KEY
 scripts/rf-examples run model-evaluation --mode live \
   --provider gemini --model gemini-2.5-flash-lite \
-  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
+  --max-requests 2 --max-retries 1 --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.10
 
-# OpenAI (verified PASS with gpt-4o-mini; requires OPENAI_API_KEY)
+# OpenAI (verified PASS: gpt-4o-mini, 1,921 ms inference, qualityScore 1.0)
+# Requires OPENAI_API_KEY
 scripts/rf-examples run model-evaluation --mode live \
   --provider openai --model gpt-4o-mini \
-  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
+  --max-requests 2 --max-retries 1 --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.10
+
+# Or connect to an independently started rf-llm-worker:
+#   ./shared/target/release/rf-llm-worker --listen 127.0.0.1:49200 --mode live --provider gemini --model gemini-2.5-flash-lite --max-requests 2 --max-retries 1 --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.10
+#   scripts/rf-examples run model-evaluation --mode live --provider gemini --model gemini-2.5-flash-lite --worker-url http://127.0.0.1:49200
 ```
 
-- **Expected startup output:** prints `Mode: LIVE`, resolved `provider:model`, sanitized `Credential Source`, and active request/token/spend limits; finishes with `qualityScore`, `validJson`, measured provider tokens, and `costMeasurement: "unknown"`.
+- **Hard ceilings vs. estimated spend guardrail:** `--max-requests` (per upstream attempt), `--max-retries` (`<= 1`, pre-acceptance only; HTTP `5xx` and timeouts halt without retry), `--max-input-tokens`, `--max-output-tokens`, and `--upstream-timeout-ms` are hard enforced ceilings. `--estimated-spend-guardrail-usd` (alias `--max-spend-usd`) is an estimated reference guardrail (`costMeasurement: "unknown"`, `billedCostUsd: null`), not a verified provider dollar cap.
+- **Target support:** Local live `rf-llm-worker` verified PASS across Bedrock, Gemini, and OpenAI; Edge `async_tool` fails closed (`EDGE_ASYNC_TOOL_UNSUPPORTED`); Cloud (`../../bindings/cloud/`) is **UNVERIFIED** (`wasm-runtime-v1`).
+- **Expected startup output:** prints `Mode: LIVE`, worker URL, resolved `provider:model`, sanitized `Credential Source`, and active hard ceilings + spend guardrail; finishes with `qualityScore`, `validJson`, measured provider tokens, `callbackWaitMs`, and `costMeasurement: "unknown"`.
 - **Return to mock mode:** omit `--mode live` (or pass `--mode mock --representative`).
-- **Troubleshooting:** missing credentials fail closed before execution with `LIVE_LLM_MISSING_CREDENTIALS`; unavailable models return `LIVE_MODEL_ACCESS_ERROR`; rate/quota errors return `LIVE_QUOTA_OR_RATE_LIMIT`; mock-mode runs with live targets fail closed with `LIVE_LLM_HOST_CAPABILITY_DENIED` (never falling back silently).
+- **Troubleshooting:** missing credentials fail closed before execution with `LIVE_LLM_MISSING_CREDENTIALS`; unavailable models return `LIVE_MODEL_ACCESS_ERROR`; rate/quota errors return `LIVE_QUOTA_OR_RATE_LIMIT`; missing/unhealthy worker returns `LIVE_LLM_WORKER_REQUIRED` / `LIVE_LLM_WORKER_UNAVAILABLE`; upstream HTTP `5xx` / timeout halts conservatively (`LIVE_LLM_HALTED`).
 
 ## Demonstration Scenarios (All 10 Verified)
 

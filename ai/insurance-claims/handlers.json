@@ -3,7 +3,7 @@
   "handlers": {
     "claims.rust": {
       "wasm": "dist/claims_rust.wasm",
-      "wasmSha256": "78768304ec7393f6e96caeb25cee548d59df992fdb524f102ed7fd969f273b85",
+      "wasmSha256": "dcdfe07ea1a82e3885a143b9b396212c9d083ec28b9e4f79f59660c99cf45f86",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
@@ -30,7 +30,7 @@
     },
     "claims.policy_ts": {
       "wasm": "dist/policy_ts.wasm",
-      "wasmSha256": "3f0eff528bc2c7e0375c3f3220171a7889a94fffc8305ccc855c6b78d55cf890",
+      "wasmSha256": "e3f46e45c1d138fdbf871613f5b931ab793c5de9b8219f43e4d1196393317be3",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
@@ -61,6 +61,16 @@
         "scripts/adjuster_gate_adapter.py"
       ],
       "timeoutSeconds": 5
+    },
+    "llm_inference": {
+      "command": [
+        "python3",
+        "../../scripts/llm_async_launcher.py"
+      ],
+      "timeoutSeconds": 10,
+      "env": {
+        "RF_LLM_BINDING_MODE": "local_mock"
+      }
     }
   }
 }

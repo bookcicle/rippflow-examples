@@ -3,7 +3,7 @@
   "handlers": {
     "swe-agent-wasm": {
       "wasm": "dist/handler.wasm",
-      "wasmSha256": "83f896bcf945a6300ca5853ae7f51539cad8f3cdc70cb5196ba4dbf501a987a8",
+      "wasmSha256": "67e242db3005e2b604e40e93b90f6c74fee347c73b7658f48e95796d1bf28610",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 10,
       "wasmCapabilities": {
@@ -34,6 +34,16 @@
         "scripts/approval_gate_adapter.py"
       ],
       "timeoutSeconds": 30
+    },
+    "llm_inference": {
+      "command": [
+        "python3",
+        "../../scripts/llm_async_launcher.py"
+      ],
+      "timeoutSeconds": 10,
+      "env": {
+        "RF_LLM_BINDING_MODE": "local_mock"
+      }
     }
   }
 }

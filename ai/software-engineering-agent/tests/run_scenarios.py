@@ -55,6 +55,7 @@ RIPPFLOW_BIN = Path(
 SHARED_BIN_DIR = REPO_ROOT / "shared/target/release"
 MERIDIAN_GEN_BIN = SHARED_BIN_DIR / "meridian-gen"
 RF_BROKER_BIN = SHARED_BIN_DIR / "rf-broker"
+RF_LLM_WORKER_BIN = SHARED_BIN_DIR / "rf-llm-worker"
 RF_CERT_HARNESS_BIN = SHARED_BIN_DIR / "rf-cert-harness"
 
 
@@ -63,13 +64,18 @@ def run_cmd(
     cwd: Optional[Path] = None,
     timeout: float = 60.0,
     check: bool = False,
+    env: Optional[Dict[str, str]] = None,
 ) -> subprocess.CompletedProcess[str]:
+    merged_env = os.environ.copy()
+    if env:
+        merged_env.update(env)
     proc = subprocess.run(
         cmd,
         cwd=str(cwd or APP_DIR),
         capture_output=True,
         text=True,
         timeout=timeout,
+        env=merged_env,
     )
     if check and proc.returncode != 0:
         raise AssertionError(
@@ -181,6 +187,71 @@ class BrokerHandle:
                 self.proc.wait(timeout=3.0)
 
 
+class MockLlmWorkerHandle:
+    """Starts a fast deterministic mock `rf-llm-worker --mode mock` for canonical `workflow.yaml` runs."""
+
+    def __init__(self, scratch: Path, budget_micro_usd: int = 5_000_000, budget_tokens: int = 1_000_000) -> None:
+        self.scratch = scratch
+        self.jobs_db = scratch / "llm-worker-jobs.sqlite"
+        self.addr_file = scratch / "llm-worker.addr"
+        self.budget_micro_usd = budget_micro_usd
+        self.budget_tokens = budget_tokens
+        self.proc: Optional[subprocess.Popen[str]] = None
+        self.base_url: str = ""
+
+    def __enter__(self) -> "MockLlmWorkerHandle":
+        self.scratch.mkdir(parents=True, exist_ok=True)
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if not (k.startswith("AWS_") or k in ("OPENAI_API_KEY", "GOOGLE_GEMINI_API_KEY", "GEMINI_API_KEY"))
+        }
+        cmd = [
+            str(RF_LLM_WORKER_BIN),
+            "--bind",
+            "127.0.0.1:0",
+            "--mode",
+            "mock",
+            "--jobs-db",
+            str(self.jobs_db),
+            "--budget-tokens",
+            str(self.budget_tokens),
+            "--addr-file",
+            str(self.addr_file),
+        ]
+        self.proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=clean_env
+        )
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            if self.addr_file.is_file():
+                url = self.addr_file.read_text(encoding="utf-8").strip()
+                if url:
+                    self.base_url = url
+                    code, health = http_json("GET", f"{url}/health")
+                    if code == 200 and health.get("ok") and health.get("mode") == "mock":
+                        return self
+            if self.proc.poll() is not None:
+                out, err = self.proc.communicate()
+                raise RuntimeError(f"rf-llm-worker exited early: {out}\n{err}")
+            time.sleep(0.03)
+        raise RuntimeError("timed out waiting for rf-llm-worker startup")
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self.proc is not None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=3.0)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=3.0)
+
+    def env(self) -> Dict[str, str]:
+        e = os.environ.copy()
+        e["RF_MOCK_LLM_WORKER_URL"] = self.base_url
+        return e
+
+
 def wait_for_file(path: Path, timeout: float = 20.0, proc: Optional[subprocess.Popen[str]] = None) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -222,11 +293,13 @@ def validate_artifacts_and_manifests() -> Dict[str, Any]:
     handlers_data = json.loads((APP_DIR / "handlers.json").read_text(encoding="utf-8"))
     pinned_sha = handlers_data["handlers"]["swe-agent-wasm"]["wasmSha256"]
     assert pinned_sha == actual_sha, f"pinned wasmSha256 {pinned_sha} != actual {actual_sha}"
+    live_handlers = json.loads((APP_DIR / "handlers.local-live.json").read_text(encoding="utf-8"))
+    assert live_handlers["handlers"]["swe-agent-wasm"]["wasmSha256"] == actual_sha
 
     v_yaml = json.loads(
         run_cmd([str(RIPPFLOW_BIN), "validate", "workflow.yaml", "--json"], check=True).stdout
     )
-    assert v_yaml["ok"] is True and v_yaml["phases"] == 6
+    assert v_yaml["ok"] is True and v_yaml["phases"] == 9
 
     v_json = json.loads(
         run_cmd([str(RIPPFLOW_BIN), "validate", "workflow.json", "--json"], check=True).stdout
@@ -239,7 +312,8 @@ def validate_artifacts_and_manifests() -> Dict[str, Any]:
     assert c_val["ok"] is True
     assert c_val["hasControls"] is True
     assert c_val["hasAsyncTools"] is True
-    assert "human-approval-gate" in c_val["asyncPhases"]
+    for async_phase in ("llm-plan", "llm-patch", "llm-review", "human-approval-gate"):
+        assert async_phase in c_val["asyncPhases"], f"missing {async_phase} in {c_val['asyncPhases']}"
 
     c_eval = json.loads(
         run_cmd(
@@ -269,7 +343,11 @@ def validate_artifacts_and_manifests() -> Dict[str, Any]:
 
     doc = run_cmd([str(RIPPFLOW_BIN), "doctor", "--handlers", "handlers.json"], check=True)
     doc_out = doc.stdout + doc.stderr
-    assert "swe-agent-wasm" in doc_out and "swe-approval-gate" in doc_out, f"unexpected doctor output: {doc_out}"
+    assert (
+        "swe-agent-wasm" in doc_out
+        and "swe-approval-gate" in doc_out
+        and "llm_inference" in doc_out
+    ), f"unexpected doctor output: {doc_out}"
 
     w_val = json.loads(
         run_cmd([str(RIPPFLOW_BIN), "wasm", "validate", "dist/handler.wasm", "--json"], check=True).stdout
@@ -288,7 +366,7 @@ def validate_artifacts_and_manifests() -> Dict[str, Any]:
 
 def scenario_1_happy_path(dataset_root: Path, root_tmp: Path) -> Dict[str, Any]:
     scratch = root_tmp / "s1-happy-path"
-    with BrokerHandle(dataset_root, scratch) as broker:
+    with BrokerHandle(dataset_root, scratch) as broker, MockLlmWorkerHandle(scratch) as worker:
         in_file = scratch / "input.json"
         report_file = scratch / "report.json"
         in_file.write_text(
@@ -321,6 +399,7 @@ def scenario_1_happy_path(dataset_root: Path, root_tmp: Path) -> Dict[str, Any]:
                 "--json",
             ],
             cwd=str(APP_DIR),
+            env=worker.env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -356,25 +435,27 @@ def scenario_1_happy_path(dataset_root: Path, root_tmp: Path) -> Dict[str, Any]:
         suspended_events = [
             e for e in report["events"] if e.get("event") == "async_tool_suspended"
         ]
-        assert len(suspended_events) == 1
-        assert suspended_events[0].get("workerCapacityReleased") is True
+        assert len(suspended_events) == 4, f"expected 4 async suspensions (3 LLM + 1 approval), got {len(suspended_events)}"
+        assert all(e.get("workerCapacityReleased") is True for e in suspended_events)
 
         cert = verify_swe_independent(broker.workspace_dir, broker.output_root)
-        _, llm_stats = http_json("GET", f"{broker.base_url}/v1/llm/stats")
-        assert llm_stats["totalFreshCalls"] == 3
+        _, worker_stats = http_json("GET", f"{worker.base_url}/v1/worker/stats")
+        assert worker_stats["providerSubmissions"] == 3, f"expected 3 async LLM jobs, got {worker_stats}"
+        assert worker_stats["mode"] == "mock"
 
         return {
             "passed": True,
             "elapsedMs": elapsed_ms,
             "invocations": report["invocations"],
-            "llmFreshCalls": llm_stats["totalFreshCalls"],
+            "llmFreshCalls": worker_stats["providerSubmissions"],
+            "asyncSuspensions": len(suspended_events),
             "verifierChecks": cert["checks"],
         }
 
 
 def scenario_2_self_correction_rework_loop(dataset_root: Path, root_tmp: Path) -> Dict[str, Any]:
     scratch = root_tmp / "s2-self-correction"
-    with BrokerHandle(dataset_root, scratch) as broker:
+    with BrokerHandle(dataset_root, scratch) as broker, MockLlmWorkerHandle(scratch) as worker:
         in_file = scratch / "input.json"
         report_file = scratch / "report.json"
         in_file.write_text(
@@ -407,6 +488,7 @@ def scenario_2_self_correction_rework_loop(dataset_root: Path, root_tmp: Path) -
                 "--json",
             ],
             cwd=str(APP_DIR),
+            env=worker.env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -430,23 +512,23 @@ def scenario_2_self_correction_rework_loop(dataset_root: Path, root_tmp: Path) -
         report = json.loads(report_file.read_text(encoding="utf-8"))
         assert report["status"] == "completed"
         timeline = report["phaseTimeline"]
-        test_runs = [t for t in timeline if t["phase"] == "execute-tests-and-verify"]
-        patch_runs = [t for t in timeline if t["phase"] == "generate-and-patch"]
+        test_runs = [t for t in timeline if t["phase"] == "apply-and-test"]
+        patch_runs = [t for t in timeline if t["phase"] == "prepare-patch"]
         assert len(patch_runs) == 2, f"expected 2 patch iterations, got {len(patch_runs)}"
         assert [t["outcome"] for t in test_runs] == ["rework", "completed"], (
             f"expected ['rework', 'completed'] test outcomes, got {test_runs}"
         )
         assert [t["loopCount"] for t in patch_runs] == [0, 1]
 
-        _, llm_stats = http_json("GET", f"{broker.base_url}/v1/llm/stats")
-        assert llm_stats["totalFreshCalls"] == 4  # plan + patch(iter0) + patch(iter1) + review
+        _, worker_stats = http_json("GET", f"{worker.base_url}/v1/worker/stats")
+        assert worker_stats["providerSubmissions"] == 4  # plan + patch(iter0) + patch(iter1) + review
 
         cert = verify_swe_independent(broker.workspace_dir, broker.output_root)
         return {
             "passed": True,
             "patchIterations": len(patch_runs),
             "testOutcomes": [t["outcome"] for t in test_runs],
-            "llmFreshCalls": llm_stats["totalFreshCalls"],
+            "llmFreshCalls": worker_stats["providerSubmissions"],
             "independentVerifyPassed": cert["passed"],
         }
 
@@ -486,7 +568,7 @@ def scenario_3_rate_limit_retry(dataset_root: Path, root_tmp: Path) -> Dict[str,
             [
                 str(RIPPFLOW_BIN),
                 "run",
-                "workflow.yaml",
+                "workflow.json",
                 "--handlers",
                 "handlers.json",
                 "--input",
@@ -569,7 +651,7 @@ def scenario_4_budget_exhaustion(dataset_root: Path, root_tmp: Path) -> Dict[str
             [
                 str(RIPPFLOW_BIN),
                 "run",
-                "workflow.yaml",
+                "workflow.json",
                 "--handlers",
                 "handlers.json",
                 "--input",
@@ -1153,7 +1235,7 @@ def scenario_9_unauthorized_tool_rejection(dataset_root: Path, root_tmp: Path) -
 
 
 def main() -> int:
-    for binary in (RIPPFLOW_BIN, MERIDIAN_GEN_BIN, RF_BROKER_BIN, RF_CERT_HARNESS_BIN):
+    for binary in (RIPPFLOW_BIN, MERIDIAN_GEN_BIN, RF_BROKER_BIN, RF_LLM_WORKER_BIN, RF_CERT_HARNESS_BIN):
         if not binary.is_file():
             raise FileNotFoundError(f"required binary not found: {binary}")
 

@@ -3,7 +3,7 @@
   "handlers": {
     "diag.offline": {
       "wasm": "dist/offline_diag.wasm",
-      "wasmSha256": "5ad691b36679abe16e30cc186df60c24fc55401f4e18ff73c20f51d0c48b1b7f",
+      "wasmSha256": "89ccc8a7b85ee4229b67e8ac87c1922fb4b4207369627773f0a688c821da3197",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
@@ -28,7 +28,7 @@
     },
     "diag.cloud": {
       "wasm": "dist/cloud_diag.wasm",
-      "wasmSha256": "0fe79d4742fa9a899f60ab132b1aa5cab9f5f6a7b417bef45b24041c0274e50e",
+      "wasmSha256": "a42a001c57806a816a8eba67b6866c803aa7e606e799f02f34296462a8cc6999",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
@@ -59,6 +59,16 @@
         "scripts/technician_ack_adapter.py"
       ],
       "timeoutSeconds": 5
+    },
+    "llm_inference": {
+      "command": [
+        "python3",
+        "../../scripts/llm_async_launcher.py"
+      ],
+      "timeoutSeconds": 10,
+      "env": {
+        "RF_LLM_BINDING_MODE": "local_mock"
+      }
     }
   }
 }

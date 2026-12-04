@@ -94,7 +94,11 @@ fn sanitize_gate_token(raw: &str) -> String {
 
 pub fn resolve_stage<'a>(phase: &'a str, options: &'a Value) -> &'a str {
     match phase {
-        "intake-and-validate" | "extract-documents" | "assemble-audit-package" => phase,
+        "intake-and-validate"
+        | "prepare-extraction"
+        | "record-extraction"
+        | "extract-documents"
+        | "assemble-audit-package" => phase,
         _ => options
             .get("stage")
             .and_then(Value::as_str)
@@ -727,10 +731,377 @@ fn handle_intake(
     if !adjuster_adapter_cfg.is_null() {
         out["adjusterAdapterConfig"] = adjuster_adapter_cfg;
     }
+    for k in ["mockFault", "mockFaultByPhase"] {
+        if let Some(v) = extract_config_val(payload, options, k) {
+            if !v.is_null() {
+                out[k] = v.clone();
+            }
+        }
+    }
 
     Ok(HandlerOutcome {
         outcome: "completed".to_string(),
         output_pointer: Some(intake_rel_path),
+        payload_json: Some(out.to_string()),
+        context_mutations_json: None,
+        async_continuation: None,
+    })
+}
+
+fn handle_prepare_extraction(
+    ctx: &InvocationContext,
+    payload: &Value,
+    options: &Value,
+) -> Result<HandlerOutcome, HandlerError> {
+    let broker_url = extract_config_str(payload, options, "brokerUrl")
+        .ok_or_else(|| err_invalid("MISSING_BROKER_URL", "brokerUrl is required", None))?
+        .trim_end_matches('/');
+
+    let run_id = extract_config_str(payload, options, "runId")
+        .map(str::to_string)
+        .unwrap_or_else(|| sanitize_gate_token(&ctx.metadata.execution_id));
+
+    let evidence_gate_id = extract_config_str(payload, options, "evidenceGateId")
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("evidence-{}", sanitize_gate_token(&run_id)));
+    let adjuster_gate_id = extract_config_str(payload, options, "adjusterGateId")
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("adjuster-{}", sanitize_gate_token(&run_id)));
+    let enforce_evidence_gate = extract_config_val(payload, options, "enforceEvidenceGate")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let adjuster_adapter_cfg = extract_config_val(payload, options, "adjusterAdapterConfig")
+        .cloned()
+        .unwrap_or(Value::Null);
+
+    let intake_rel_path = format!("claims-work/{run_id}/intake.json");
+
+    // Call 1: Read validated intake manifest from broker output store
+    let (st1, intake_resp) = http_post_json(
+        &format!("{broker_url}/v1/artifacts/read-text"),
+        &json!({ "scope": "output", "relPath": intake_rel_path }),
+        Some(format!("{run_id}:prep-extract:read-intake")),
+    )?;
+    if st1 != 200 {
+        return Err(err_permanent(
+            "READ_INTAKE_FAILED",
+            format!("broker returned HTTP {st1} reading {intake_rel_path}"),
+            Some(intake_resp),
+        ));
+    }
+    let intake_content = intake_resp
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("{}");
+    let intake_val: Value = serde_json::from_str(intake_content)
+        .map_err(|e| err_permanent("INVALID_INTAKE_JSON", e.to_string(), None))?;
+
+    let claims_by_id = intake_val
+        .get("claimsById")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            err_permanent(
+                "INVALID_INTAKE_MANIFEST",
+                "intake.json missing claimsById map",
+                None,
+            )
+        })?;
+
+    let raw_shard = ctx
+        .metadata
+        .shard
+        .as_deref()
+        .or_else(|| extract_config_str(payload, options, "claimId"))
+        .unwrap_or("default");
+
+    let claim_id = if claims_by_id.contains_key(raw_shard) {
+        raw_shard.to_string()
+    } else if let Some(first_id) = intake_val
+        .get("claimIds")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.first())
+        .and_then(Value::as_str)
+    {
+        if raw_shard == "default" || raw_shard == "default-shard" {
+            first_id.to_string()
+        } else {
+            return Err(err_invalid(
+                "UNKNOWN_CLAIM_SHARD",
+                format!("shard '{raw_shard}' not found in validated intake manifest"),
+                None,
+            ));
+        }
+    } else {
+        return Err(err_invalid(
+            "UNKNOWN_CLAIM_SHARD",
+            format!("no claims available in intake manifest for shard '{raw_shard}'"),
+            None,
+        ));
+    };
+
+    let bundle = &claims_by_id[&claim_id];
+    let claim = &bundle["claim"];
+    let policy = &bundle["policy"];
+
+    let claimed_amount_cents = claim
+        .get("claimedAmountCents")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let instrument_model = claim
+        .get("instrumentModel")
+        .and_then(Value::as_str)
+        .unwrap_or("MS-9000");
+    let policy_id = claim
+        .get("policyId")
+        .and_then(Value::as_str)
+        .unwrap_or("UNKNOWN");
+
+    let (repair_invoice_path, missing_evidence, mut doc_refs) = inspect_claim_documents(claim);
+
+    let mut invoice_amount_cents: Option<u64> = None;
+    let mut invoice_number: Option<String> = None;
+    let mut invoice_parts_verified: Option<bool> = None;
+
+    // Call 2 (conditional): Read repair_invoice JSON when present
+    if let Some(ref inv_path) = repair_invoice_path {
+        let (st2, inv_resp) = http_post_json(
+            &format!("{broker_url}/v1/artifacts/read-text"),
+            &json!({ "scope": "dataset", "relPath": inv_path }),
+            Some(format!("{run_id}:{claim_id}:read-invoice")),
+        )?;
+        if st2 != 200 {
+            return Err(err_permanent(
+                "READ_INVOICE_FAILED",
+                format!("broker returned HTTP {st2} reading {inv_path}"),
+                Some(inv_resp),
+            ));
+        }
+        let inv_text = inv_resp
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let (amt, inv_no, verified, digest) =
+            parse_repair_invoice(inv_text).map_err(|e| err_invalid("INVALID_INVOICE_JSON", e, None))?;
+        invoice_amount_cents = Some(amt);
+        invoice_number = Some(inv_no);
+        invoice_parts_verified = Some(verified);
+        for d in &mut doc_refs {
+            if d.get("kind").and_then(Value::as_str) == Some("repair_invoice") {
+                d["sha256"] = Value::String(digest.clone());
+            }
+        }
+    }
+
+    let doc_kind = if repair_invoice_path.is_some() {
+        "repair_invoice"
+    } else {
+        "incident_report"
+    };
+    let extracted_hint_amount = invoice_amount_cents.unwrap_or(claimed_amount_cents);
+    let job_key = format!("{run_id}:{claim_id}:extract");
+
+    let mut llm_job = json!({
+        "jobKey": job_key,
+        "role": "primary",
+        "taskDomain": "claims_extract",
+        "prompt": format!(
+            "Advisory structured document extraction for synthetic claim {claim_id} ({instrument_model}, docKind={doc_kind}). Extract factual amounts only; do NOT make binding payout decisions."
+        ),
+        "systemPrompt": "Advisory document extraction assistant. Output structured factual fields only; deterministic policy rules and human adjusters hold exclusive decision authority.",
+        "iteration": ctx.metadata.attempt.max(1),
+        "correlationId": ctx.metadata.correlation_id,
+        "maxOutputTokens": 256,
+        "context": {
+            "docKind": doc_kind,
+            "instrumentModel": instrument_model,
+            "extractedAmountCents": extracted_hint_amount,
+        }
+    });
+    if let Some(mf) = extract_config_val(payload, options, "mockFaultByPhase")
+        .and_then(Value::as_object)
+        .and_then(|m| m.get("llm-extract"))
+        .or_else(|| extract_config_val(payload, options, "mockFault"))
+    {
+        if !mf.is_null() {
+            llm_job["mockFault"] = mf.clone();
+        }
+    }
+
+    let mut out = json!({
+        "brokerUrl": broker_url,
+        "runId": run_id,
+        "claimId": claim_id,
+        "policyId": policy_id,
+        "incidentDate": claim.get("incidentDate").cloned().unwrap_or(Value::Null),
+        "instrumentModel": instrument_model,
+        "claimedAmountCents": claimed_amount_cents,
+        "invoiceAmountCents": invoice_amount_cents,
+        "invoiceNumber": invoice_number,
+        "invoicePartsVerified": invoice_parts_verified,
+        "missingEvidence": missing_evidence,
+        "docRefs": doc_refs,
+        "policy": policy,
+        "adjusterGateId": adjuster_gate_id,
+        "evidenceGateId": evidence_gate_id,
+        "enforceEvidenceGate": enforce_evidence_gate,
+        "llmJobRequest": llm_job,
+    });
+    if !adjuster_adapter_cfg.is_null() {
+        out["adjusterAdapterConfig"] = adjuster_adapter_cfg;
+    }
+
+    Ok(HandlerOutcome {
+        outcome: "completed".to_string(),
+        output_pointer: None,
+        payload_json: Some(out.to_string()),
+        context_mutations_json: None,
+        async_continuation: None,
+    })
+}
+
+fn handle_record_extraction(
+    ctx: &InvocationContext,
+    payload: &Value,
+    options: &Value,
+) -> Result<HandlerOutcome, HandlerError> {
+    let broker_url = extract_config_str(payload, options, "brokerUrl")
+        .ok_or_else(|| err_invalid("MISSING_BROKER_URL", "brokerUrl is required", None))?
+        .trim_end_matches('/');
+    let run_id = extract_config_str(payload, options, "runId")
+        .map(str::to_string)
+        .unwrap_or_else(|| sanitize_gate_token(&ctx.metadata.execution_id));
+    let claim_id = extract_config_str(payload, options, "claimId")
+        .or(ctx.metadata.shard.as_deref())
+        .ok_or_else(|| err_invalid("MISSING_CLAIM_ID", "record-extraction missing claimId", None))?
+        .to_string();
+    let policy_id = extract_config_str(payload, options, "policyId").unwrap_or("UNKNOWN");
+    let instrument_model = extract_config_str(payload, options, "instrumentModel").unwrap_or("MS-9000");
+    let evidence_gate_id = extract_config_str(payload, options, "evidenceGateId")
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("evidence-{}", sanitize_gate_token(&run_id)));
+    let adjuster_gate_id = extract_config_str(payload, options, "adjusterGateId")
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("adjuster-{}", sanitize_gate_token(&run_id)));
+    let enforce_evidence_gate = extract_config_val(payload, options, "enforceEvidenceGate")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let adjuster_adapter_cfg = extract_config_val(payload, options, "adjusterAdapterConfig")
+        .cloned()
+        .unwrap_or(Value::Null);
+
+    let llm_result = payload
+        .get("llmResult")
+        .filter(|v| v.is_object())
+        .ok_or_else(|| {
+            err_permanent(
+                "INVALID_LLM_RESULT",
+                "record-extraction missing object 'llmResult' from async callback",
+                None,
+            )
+        })?;
+    if llm_result
+        .get("malformedOutput")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return Err(err_permanent(
+            "MALFORMED_LLM_OUTPUT",
+            "external LLM worker flagged malformed claims_extract output",
+            None,
+        ));
+    }
+    let structured = llm_result
+        .get("structuredOutput")
+        .filter(|v| v.is_object())
+        .ok_or_else(|| {
+            err_permanent(
+                "INVALID_LLM_RESULT",
+                "record-extraction missing object 'llmResult.structuredOutput'",
+                None,
+            )
+        })?;
+
+    let extracted_rel_path = format!("claims-work/{run_id}/extracted/{claim_id}.json");
+    let extracted_record = json!({
+        "schemaVersion": 1,
+        "runId": run_id,
+        "claimId": claim_id,
+        "policyId": policy_id,
+        "incidentDate": payload.get("incidentDate").cloned().unwrap_or(Value::Null),
+        "instrumentModel": instrument_model,
+        "claimedAmountCents": payload.get("claimedAmountCents").cloned().unwrap_or(json!(0)),
+        "invoiceAmountCents": payload.get("invoiceAmountCents").cloned().unwrap_or(Value::Null),
+        "invoiceNumber": payload.get("invoiceNumber").cloned().unwrap_or(Value::Null),
+        "invoicePartsVerified": payload.get("invoicePartsVerified").cloned().unwrap_or(Value::Null),
+        "missingEvidence": payload.get("missingEvidence").cloned().unwrap_or_else(|| json!([])),
+        "docRefs": payload.get("docRefs").cloned().unwrap_or_else(|| json!([])),
+        "policy": payload.get("policy").cloned().unwrap_or_else(|| json!({})),
+        "llmExtraction": {
+            "transport": "async_tool:llm_inference",
+            "provider": llm_result.get("provider").cloned().unwrap_or(Value::Null),
+            "model": llm_result.get("model").cloned().unwrap_or(Value::Null),
+            "mode": llm_result.get("mode").cloned().unwrap_or(Value::Null),
+            "responseId": llm_result.get("responseId").cloned().unwrap_or(Value::Null),
+            "attemptsUsed": llm_result.get("attemptsUsed").cloned().unwrap_or(json!(1)),
+            "inferenceLatencyMs": llm_result.get("inferenceLatencyMs").cloned().unwrap_or(json!(0)),
+            "idempotencyCacheHit": payload.get("deduplicatedFromDurableStore").cloned().unwrap_or(json!(false)),
+            "structuredOutput": structured,
+            "usage": llm_result.get("usage").cloned().unwrap_or(Value::Null),
+            "advisoryOnly": true,
+        },
+        "advisoryOnly": true,
+        "llmMadeBindingDecision": false,
+        "extractedAtLogicalMs": ctx.metadata.logical_timestamp_ms,
+        "extractedAttempt": ctx.metadata.attempt,
+    });
+
+    let (st, write_resp) = http_post_json(
+        &format!("{broker_url}/v1/artifacts/write-json"),
+        &json!({ "relPath": extracted_rel_path, "data": extracted_record }),
+        Some(format!("{run_id}:{claim_id}:write-extracted")),
+    )?;
+    if st != 200 {
+        return Err(err_permanent(
+            "WRITE_EXTRACTED_FAILED",
+            format!("broker returned HTTP {st} writing {extracted_rel_path}"),
+            Some(write_resp),
+        ));
+    }
+
+    let _ = host::emit_log(
+        LogLevel::Info,
+        "claim documents extracted via external async_tool (advisory only)",
+        Some(
+            &json!({
+                "runId": run_id,
+                "claimId": claim_id,
+                "policyRef": redact_policy_id(policy_id),
+                "advisoryOnly": true,
+            })
+            .to_string(),
+        ),
+    );
+
+    let mut out = json!({
+        "brokerUrl": broker_url,
+        "runId": run_id,
+        "claimId": claim_id,
+        "adjusterGateId": adjuster_gate_id,
+        "evidenceGateId": evidence_gate_id,
+        "enforceEvidenceGate": enforce_evidence_gate,
+        "extractedPath": extracted_rel_path,
+        "extractedSha256": write_resp.get("sha256").cloned().unwrap_or(Value::Null),
+        "missingEvidence": payload.get("missingEvidence").cloned().unwrap_or_else(|| json!([])),
+        "advisoryOnly": true,
+        "llmMadeBindingDecision": false,
+    });
+    if !adjuster_adapter_cfg.is_null() {
+        out["adjusterAdapterConfig"] = adjuster_adapter_cfg;
+    }
+
+    Ok(HandlerOutcome {
+        outcome: "completed".to_string(),
+        output_pointer: Some(extracted_rel_path),
         payload_json: Some(out.to_string()),
         context_mutations_json: None,
         async_continuation: None,
@@ -1217,6 +1588,8 @@ impl Guest for ClaimsRustHandler {
         let stage = resolve_stage(&ctx.metadata.phase, &options);
         match stage {
             "intake-and-validate" => handle_intake(&ctx, &payload, &options),
+            "prepare-extraction" => handle_prepare_extraction(&ctx, &payload, &options),
+            "record-extraction" => handle_record_extraction(&ctx, &payload, &options),
             "extract-documents" => handle_extract_documents(&ctx, &payload, &options),
             "assemble-audit-package" => handle_assemble_audit_package(&ctx, &payload, &options),
             other => Err(err_invalid(

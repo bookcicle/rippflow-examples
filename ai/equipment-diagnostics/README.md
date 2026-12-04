@@ -69,13 +69,13 @@
 
 | Path | Role |
 |---|---|
-| `guest-offline/` -> `dist/offline_diag.wasm` | Air-gapped Rust `wasm32-wasip2` guest (`152,372` bytes, `httpOutbound.enabled: false`) |
-| `guest-cloud/` -> `dist/cloud_diag.wasm` | Connectivity-gated Rust `wasm32-wasip2` guest (`191,568` bytes, `allowedHosts: ["127.0.0.1"]`) |
-| `workflow.json` | 3-phase DAG compatible with BOTH `rippflow dev` and `rippflow edge run --db` / `edge recover --db` |
-| `workflow.yaml` | Studio-compatible YAML with declarative `controls:` budget & limits (`rippflow controls validate`) |
+| `guest-offline/` -> `dist/offline_diag.wasm` | Air-gapped Rust `wasm32-wasip2` guest (`153,681` bytes, `httpOutbound.enabled: false`; emits `local_resolved` or `needs_cloud` outcomes) |
+| `guest-cloud/` -> `dist/cloud_diag.wasm` | Connectivity-gated Rust `wasm32-wasip2` guest (`203,502` bytes, `allowedHosts: ["127.0.0.1"]`; prepares/validates `llm_inference` payloads & publishes records) |
+| `workflow.yaml` | Canonical 5-phase Studio-compatible YAML with `controls:`, outcome branching (`local_resolved` skips `llm_inference` completely -> `verify-and-publish`), and `tool: llm_inference` (`llm-cloud-diagnosis`) |
+| `workflow.json` | 3-phase inline DAG compatible with BOTH `rippflow dev` and `rippflow edge run --db` / `edge recover --db` |
 | `workflow.async.yaml` | 4-phase workflow with authenticated `async_tool` `technician-ack-gate` callback |
-| `workflow.offline.json` | Standalone 1-phase air-gapped offline diagnostic workflow (zero broker, zero network) |
-| `handlers.json` / `handlers.offline.json` | Least-privilege capability manifests with pinned `wasmSha256` digests |
+| `workflow.offline.json` | Standalone 1-phase air-gapped offline diagnostic workflow (zero broker, zero network; verified on Edge SQLite) |
+| `handlers.json` / `handlers.local-live.json` / `handlers.offline.json` | Least-privilege capability manifests with pinned `wasmSha256` digests (`handlers.json` local mock default vs `handlers.local-live.json` external live `rf-llm-worker` vs `handlers.offline.json` air-gapped Edge) |
 | `scripts/build.sh` | Runs Rust unit tests, compiles both `.wasm` components, validates against `wasm-micro` |
 | `scripts/technician_ack_adapter.py` & `technician_ack_worker.py` | External `async_tool` launcher + delayed authenticated callback worker |
 | `tests/run_scenarios.py` | Automated end-to-end, failure-injection, crash-recovery, and `rf-cert-harness` suite (all 9 scenarios) |
@@ -93,13 +93,13 @@
 ```
 
 Expected pinned artifacts (`wasm-micro` strict envelope):
-- `dist/offline_diag.wasm`: `152,372` bytes — SHA-256 `2cb77e54f3c5c024fd6efcfac13253f032b7f6d9ab697358ee1df1032975675b`
-- `dist/cloud_diag.wasm`: `191,568` bytes — SHA-256 `5682e509f875b2a22530576a19320ad9d87106bf0648bdeb0a403e8c21b8d782`
+- `dist/offline_diag.wasm`: `153,681` bytes — SHA-256 `89ccc8a7b85ee4229b67e8ac87c1922fb4b4207369627773f0a688c821da3197`
+- `dist/cloud_diag.wasm`: `203,502` bytes — SHA-256 `a42a001c57806a816a8eba67b6866c803aa7e606e799f02f34296462a8cc6999`
 
 ### 2. Validate Workflows, Controls Policies & Handler Manifests
 
 ```bash
-RIPPFLOW=/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-cli/target/release/rippflow
+RIPPFLOW=../../../rippflow-cli/target/release/rippflow
 
 $RIPPFLOW validate workflow.json --handlers handlers.json --json
 $RIPPFLOW validate workflow.yaml --handlers handlers.json --json
@@ -136,26 +136,34 @@ scripts/rf-examples run equipment-diagnostics --representative --control-offline
 
 ### 5. Run with a real model
 
-Offline deterministic triage (`dist/offline_diag.wasm`) never has network access (`httpOutbound.enabled: false`). For connectivity-gated cloud diagnostics (`MS-DEV-00002` / `E-VAC-204`), mock mode is the strict default and never auto-switches when credentials exist. To test the cloud-assisted phase against a real LLM while preserving `advisoryOnly: true`, `autonomousActuationAttempted: false`, technician acknowledgement, and post-service telemetry validation, pass `--mode live` from the repository root:
+Offline deterministic triage (`dist/offline_diag.wasm`) never has network access (`httpOutbound.enabled: false`). In canonical [`workflow.yaml`](workflow.yaml), `local-threshold-triage` branches deterministically: `local_resolved` (`MS-DEV-00001` / `E-THERM-401`) routes straight to `verify-and-publish` with **0 async dispatches and 0 LLM calls**, while `needs_cloud` (`MS-DEV-00002` / `E-VAC-204`) dispatches `llm-cloud-diagnosis` (`tool: llm_inference`) to `rf-llm-worker` (`handlers.json` local mock default vs `handlers.local-live.json` external live worker). Mock mode is strictly the default and never auto-switches when credentials exist:
 
 ```bash
-# Offline control in live mode (verified PASS: MS-DEV-00001 / E-THERM-401 makes 0 live LLM calls!)
+# Offline control in live mode (verified PASS: MS-DEV-00001 / E-THERM-401 makes 0 async dispatches & 0 live LLM calls!)
 scripts/rf-examples run equipment-diagnostics --mode live --control-offline \
   --provider bedrock --model us.amazon.nova-micro-v1:0 \
   --aws-profile <your-sso-profile> --aws-region us-east-1 \
-  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
+  --max-requests 2 --max-retries 1 --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.10
 
-# Cloud-assisted live diagnosis on AWS Bedrock (verified PASS: 1 Bedrock Converse call, verify-diagnostics PASS)
+# Cloud-assisted live diagnosis on AWS Bedrock via external rf-llm-worker (verified PASS: 1 Bedrock call, 1,029 ms, verify-diagnostics PASS)
 scripts/rf-examples run equipment-diagnostics --mode live \
   --provider bedrock --model us.amazon.nova-micro-v1:0 \
   --aws-profile <your-sso-profile> --aws-region us-east-1 \
-  --max-requests 2 --max-retries 1 --max-output-tokens 512 --max-spend-usd 0.10
+  --max-requests 2 --max-retries 1 --max-output-tokens 512 \
+  --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.10
+
+# Air-gapped Edge SQLite target (offline control only; zero network & zero LLM calls):
+scripts/rf-examples run equipment-diagnostics --target edge --control-offline --mode mock
+
+# Or connect live mode to an independently started rf-llm-worker:
+#   ./shared/target/release/rf-llm-worker --listen 127.0.0.1:49200 --mode live --provider bedrock --model us.amazon.nova-micro-v1:0 --aws-profile <profile> --aws-region us-east-1 --max-requests 2 --max-retries 1 --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.10
+#   scripts/rf-examples run equipment-diagnostics --mode live --provider bedrock --model us.amazon.nova-micro-v1:0 --worker-url http://127.0.0.1:49200
 ```
 
-- **Verified provider status:** AWS Bedrock (`us.amazon.nova-micro-v1:0`) verified PASS on both the offline control (`0` calls) and cloud-assisted (`1` call) paths; Gemini and OpenAI are supported by the host adapter (not yet exercised on this app).
-- **Expected startup output:** prints sanitized `Mode: LIVE`, target model, AWS profile/region, `Credential Source`, and limits; finishes with `advisoryOnly: true`, `autonomousActuationAttempted: false`, `verifyDiagnosticsPassed: true`, measured provider tokens, and `costMeasurement: "unknown"`.
+- **Verified provider & target status:** Local live `rf-llm-worker` with AWS Bedrock (`us.amazon.nova-micro-v1:0`) verified PASS on both offline control (`0` calls) and cloud-assisted (`1` call, `advisoryOnly: true`, `autonomousActuationAttempted: false`, `verify-diagnostics` PASS); Gemini and OpenAI are supported via the same binding without editing `workflow.yaml` or WASM guests (not yet live-exercised on this app). Air-gapped `--target edge --control-offline` verified PASS via `workflow.offline.json`; `--target edge` with `async_tool` fails closed (`EDGE_ASYNC_TOOL_UNSUPPORTED`); Cloud (`../../bindings/cloud/`) is **UNVERIFIED** (`wasm-runtime-v1`).
+- **Hard ceilings vs. estimated spend guardrail:** `--max-requests`, `--max-retries` (`<= 1`, pre-acceptance only; HTTP `5xx` and timeouts halt without retry), `--max-input-tokens`, `--max-output-tokens`, and `--upstream-timeout-ms` are hard ceilings; `--estimated-spend-guardrail-usd` (alias `--max-spend-usd`) is an estimated reference guardrail (`costMeasurement: "unknown"`, `billedCostUsd: null`).
 - **Return to mock mode:** omit `--mode live` (or pass `--mode mock --representative`).
-- **Troubleshooting:** expired SSO sessions fail closed pre-run (`LIVE_LLM_MISSING_CREDENTIALS` -> run `aws sso login --profile <profile>`); region/profile errors return `LIVE_MODEL_ACCESS_ERROR` or `LIVE_REGION_ERROR`.
+- **Troubleshooting:** expired SSO sessions fail closed pre-run (`LIVE_LLM_MISSING_CREDENTIALS` -> run `aws sso login --profile <profile>`); region/profile errors return `LIVE_MODEL_ACCESS_ERROR` or `LIVE_REGION_ERROR`; unreachable worker returns `LIVE_LLM_WORKER_UNAVAILABLE`; upstream HTTP `5xx` / timeout halts conservatively (`LIVE_LLM_HALTED`).
 
 ---
 

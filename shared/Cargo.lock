@@ -1400,11 +1400,13 @@ dependencies = [
  "failure-injection",
  "hex",
  "llm-providers",
+ "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2",
  "tokio",
+ "urlencoding",
 ]
 
 [[package]]

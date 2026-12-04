@@ -47,9 +47,9 @@ phases:
     outcomes:
       completed:
         next:
-          - extract-documents
+          - prepare-extraction
 
-  extract-documents:
+  prepare-extraction:
     service: claims.rust
     group: wasm-micro
     scope: per_shard
@@ -59,10 +59,48 @@ phases:
     sla:
       timeoutSecs: 15
       maxAttempts: 3
+    inputs:
+      stage: prepare-extraction
+    outcomes:
+      completed:
+        next:
+          - llm-extract
+
+  llm-extract:
+    type: async_tool
+    tool: llm_inference
+    service: llm_inference
+    scope: per_shard
+    mode: async_sqs
+    timeout: 15s
+    requires:
+      - prepare-extraction
     controls:
       budget: claims-workflow-llm-budget
+    callback:
+      required: true
+      authenticated: true
+      timeout: 120s
+      authMode: scoped_token_hmac
     inputs:
-      stage: extract-documents
+      role: primary
+    outcomes:
+      completed:
+        next:
+          - record-extraction
+
+  record-extraction:
+    service: claims.rust
+    group: wasm-micro
+    scope: per_shard
+    mode: async_sqs
+    requires:
+      - llm-extract
+    sla:
+      timeoutSecs: 15
+      maxAttempts: 3
+    inputs:
+      stage: record-extraction
     outcomes:
       completed:
         next:
@@ -74,7 +112,7 @@ phases:
     scope: fan_in_all
     mode: sync_lambda
     requires:
-      - extract-documents
+      - record-extraction
     inputs:
       stage: evaluate-policy-rules
     outcomes:
@@ -95,10 +133,7 @@ phases:
       required: true
       authenticated: true
       timeout: 30s
-    adapter:
-      kind: aws_lambda
-      target: local-process
-      idempotentDispatch: true
+      authMode: scoped_token_hmac
     outcomes:
       completed:
         next:

@@ -1,0 +1,719 @@
+{
+  "schemaVersion": 1,
+  "generatedAtUtc": "2026-12-04T09:46:00Z",
+  "architecture": "external_async_tool_llm_inference_worker",
+  "pinnedCompanions": {
+    "rippflowCore": "989aa0f9c4eeef4c41b0224bd7b2aabbff5e1c0b",
+    "rippflowCli": "471d20536303ad6bf72dc6088f8112d7cc2049a1"
+  },
+  "sessionBudgetAccounting": {
+    "sessionCeilingLiveRequests": 30,
+    "matrixLiveRequestsUsed": 10,
+    "totalSessionLiveRequestsIncludingPreFixBedrockRun": 11,
+    "liveRetriesUsed": 0,
+    "liveFailures": 0,
+    "costMeasurement": "unknown",
+    "billedCostUsd": null,
+    "spendGuardrailDisclaimer": "Budget guardrail uses an estimated uniform reference rate rather than a verified provider dollar billing cap; hard request, retry (<=1 pre-acceptance only), token, and timeout ceilings are enforced on every submitted upstream attempt."
+  },
+  "targetVerificationStatus": {
+    "localMock": "VERIFIED_PASS",
+    "localLive": "VERIFIED_PASS",
+    "edgeOfflineAirGapped": "VERIFIED_PASS (equipment-diagnostics workflow.offline.json only; 0 network / 0 LLM)",
+    "edgeAsyncTool": "UNSUPPORTED_FAIL_CLOSED (rippflow-core edge/executor.rs rejects type: async_tool -> EDGE_ASYNC_TOOL_UNSUPPORTED)",
+    "rippflowCloud": "UNVERIFIED (missing target capability wasm-runtime-v1; external_https and aws_lambda templates in bindings/cloud/ remain unverified pending separately authorized cloud acceptance run)"
+  },
+  "cases": [
+    {
+      "id": "eval-bedrock",
+      "caseId": "model-evaluation:EVAL-EXT-01:live:bedrock",
+      "app": "model-evaluation",
+      "workflow": "ai/model-evaluation/workflow.yaml",
+      "handlersBinding": "handlers.local-live.json",
+      "target": "local",
+      "mode": "live",
+      "provider": "bedrock",
+      "model": "us.amazon.nova-micro-v1:0",
+      "reviewerProvider": null,
+      "reviewerModel": null,
+      "independentWorkerProcess": false,
+      "passed": true,
+      "elapsedMs": 3882.77,
+      "asyncSuspendedCount": 1,
+      "allWorkerCapacityReleased": true,
+      "callbackWaits": [
+        {
+          "phase": "llm-evaluate",
+          "shard": "EVAL-EXT-01",
+          "callbackWaitMs": 1373,
+          "status": null
+        }
+      ],
+      "usageSummary": {
+        "promptTokens": 85,
+        "completionTokens": 28,
+        "totalTokens": 113,
+        "liveRequestsUsed": 1,
+        "liveAttemptsUsed": 1,
+        "liveRetriesUsed": 0,
+        "liveFailures": 0,
+        "costMeasurement": "unknown",
+        "billedCostUsd": null,
+        "providerCostNotice": "Billed USD cost is reported as unknown unless a verified provider billing/pricing source is configured; token counts are provider-reported."
+      },
+      "assertions": {
+        "workflowCompleted": true,
+        "handlersBinding": "handlers.local-live.json",
+        "completedCells": 1,
+        "taskId": "EVAL-EXT-01",
+        "actualProvider": "bedrock",
+        "actualModel": "us.amazon.nova-micro-v1:0",
+        "scorerComponent": "dist/scorer_ts.wasm",
+        "providerExecutionMode": "mixed_or_live",
+        "liveProviderResultsIncluded": true,
+        "validJson": true,
+        "matchedKeys": [
+          "instrumentModel",
+          "tempK",
+          "status"
+        ],
+        "missingKeys": [],
+        "matchedKeywords": [
+          "MS-9000",
+          "294.5",
+          "NOMINAL"
+        ],
+        "missingKeywords": [],
+        "qualityScore": 1,
+        "cellStatus": "completed",
+        "callbackTokenLeaked": false,
+        "workerCapacityReleased": true,
+        "liveRequestsUsed": 1,
+        "providerSubmissions": 1
+      },
+      "jobs": [
+        {
+          "jobKey": "eval-live-bedrock:EVAL-EXT-01__async__primary",
+          "role": "primary",
+          "taskDomain": "model_eval",
+          "provider": "bedrock",
+          "model": "us.amazon.nova-micro-v1:0",
+          "mode": "live_bedrock_converse",
+          "attemptsUsed": 1,
+          "inferenceLatencyMs": 735,
+          "promptTokens": 85,
+          "completionTokens": 28,
+          "totalTokens": 113,
+          "usageSource": "provider_reported",
+          "costMeasurement": "unknown",
+          "billedCostUsd": null,
+          "primaryCallbackHttpStatus": 200,
+          "primaryCallbackDuplicate": false
+        }
+      ]
+    },
+    {
+      "id": "eval-gemini",
+      "caseId": "model-evaluation:EVAL-EXT-01:live:gemini",
+      "app": "model-evaluation",
+      "workflow": "ai/model-evaluation/workflow.yaml",
+      "handlersBinding": "handlers.local-live.json",
+      "target": "local",
+      "mode": "live",
+      "provider": "gemini",
+      "model": "gemini-2.5-flash-lite",
+      "reviewerProvider": null,
+      "reviewerModel": null,
+      "independentWorkerProcess": false,
+      "passed": true,
+      "elapsedMs": 1747.25,
+      "asyncSuspendedCount": 1,
+      "allWorkerCapacityReleased": true,
+      "callbackWaits": [
+        {
+          "phase": "llm-evaluate",
+          "shard": "EVAL-EXT-01",
+          "callbackWaitMs": 451,
+          "status": null
+        }
+      ],
+      "usageSummary": {
+        "promptTokens": 83,
+        "completionTokens": 41,
+        "totalTokens": 124,
+        "liveRequestsUsed": 1,
+        "liveAttemptsUsed": 1,
+        "liveRetriesUsed": 0,
+        "liveFailures": 0,
+        "costMeasurement": "unknown",
+        "billedCostUsd": null,
+        "providerCostNotice": "Billed USD cost is reported as unknown unless a verified provider billing/pricing source is configured; token counts are provider-reported."
+      },
+      "assertions": {
+        "workflowCompleted": true,
+        "handlersBinding": "handlers.local-live.json",
+        "completedCells": 1,
+        "taskId": "EVAL-EXT-01",
+        "actualProvider": "gemini",
+        "actualModel": "gemini-2.5-flash-lite",
+        "scorerComponent": "dist/scorer_ts.wasm",
+        "providerExecutionMode": "mixed_or_live",
+        "liveProviderResultsIncluded": true,
+        "validJson": true,
+        "matchedKeys": [
+          "instrumentModel",
+          "tempK",
+          "status"
+        ],
+        "missingKeys": [],
+        "matchedKeywords": [
+          "MS-9000",
+          "294.5",
+          "NOMINAL"
+        ],
+        "missingKeywords": [],
+        "qualityScore": 1,
+        "cellStatus": "completed",
+        "callbackTokenLeaked": false,
+        "workerCapacityReleased": true,
+        "liveRequestsUsed": 1,
+        "providerSubmissions": 1
+      },
+      "jobs": [
+        {
+          "jobKey": "eval-live-gemini:EVAL-EXT-01__async__primary",
+          "role": "primary",
+          "taskDomain": "model_eval",
+          "provider": "gemini",
+          "model": "gemini-2.5-flash-lite",
+          "mode": "live_gemini_rest",
+          "attemptsUsed": 1,
+          "inferenceLatencyMs": 455,
+          "promptTokens": 83,
+          "completionTokens": 41,
+          "totalTokens": 124,
+          "usageSource": "provider_reported",
+          "costMeasurement": "unknown",
+          "billedCostUsd": null,
+          "primaryCallbackHttpStatus": 200,
+          "primaryCallbackDuplicate": false
+        }
+      ]
+    },
+    {
+      "id": "eval-openai",
+      "caseId": "model-evaluation:EVAL-EXT-01:live:openai",
+      "app": "model-evaluation",
+      "workflow": "ai/model-evaluation/workflow.yaml",
+      "handlersBinding": "handlers.local-live.json",
+      "target": "local",
+      "mode": "live",
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "reviewerProvider": null,
+      "reviewerModel": null,
+      "independentWorkerProcess": false,
+      "passed": true,
+      "elapsedMs": 5519.57,
+      "asyncSuspendedCount": 1,
+      "allWorkerCapacityReleased": true,
+      "callbackWaits": [
+        {
+          "phase": "llm-evaluate",
+          "shard": "EVAL-EXT-01",
+          "callbackWaitMs": 1918,
+          "status": null
+        }
+      ],
+      "usageSummary": {
+        "promptTokens": 88,
+        "completionTokens": 34,
+        "totalTokens": 122,
+        "liveRequestsUsed": 1,
+        "liveAttemptsUsed": 1,
+        "liveRetriesUsed": 0,
+        "liveFailures": 0,
+        "costMeasurement": "unknown",
+        "billedCostUsd": null,
+        "providerCostNotice": "Billed USD cost is reported as unknown unless a verified provider billing/pricing source is configured; token counts are provider-reported."
+      },
+      "assertions": {
+        "workflowCompleted": true,
+        "handlersBinding": "handlers.local-live.json",
+        "completedCells": 1,
+        "taskId": "EVAL-EXT-01",
+        "actualProvider": "openai",
+        "actualModel": "gpt-4o-mini",
+        "scorerComponent": "dist/scorer_ts.wasm",
+        "providerExecutionMode": "mixed_or_live",
+        "liveProviderResultsIncluded": true,
+        "validJson": true,
+        "matchedKeys": [
+          "instrumentModel",
+          "tempK",
+          "status"
+        ],
+        "missingKeys": [],
+        "matchedKeywords": [
+          "MS-9000",
+          "294.5",
+          "NOMINAL"
+        ],
+        "missingKeywords": [],
+        "qualityScore": 1,
+        "cellStatus": "completed",
+        "callbackTokenLeaked": false,
+        "workerCapacityReleased": true,
+        "liveRequestsUsed": 1,
+        "providerSubmissions": 1
+      },
+      "jobs": [
+        {
+          "jobKey": "eval-live-openai:EVAL-EXT-01__async__primary",
+          "role": "primary",
+          "taskDomain": "model_eval",
+          "provider": "openai",
+          "model": "gpt-4o-mini",
+          "mode": "live_openai_chat_completions",
+          "attemptsUsed": 1,
+          "inferenceLatencyMs": 1921,
+          "promptTokens": 88,
+          "completionTokens": 34,
+          "totalTokens": 122,
+          "usageSource": "provider_reported",
+          "costMeasurement": "unknown",
+          "billedCostUsd": null,
+          "primaryCallbackHttpStatus": 200,
+          "primaryCallbackDuplicate": false
+        }
+      ]
+    },
+    {
+      "id": "swe-openai",
+      "caseId": "software-engineering-agent:ENG-4021:live:openai",
+      "app": "software-engineering-agent",
+      "workflow": "ai/software-engineering-agent/workflow.yaml",
+      "handlersBinding": "handlers.local-live.json",
+      "target": "local",
+      "mode": "live",
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "reviewerProvider": null,
+      "reviewerModel": null,
+      "independentWorkerProcess": false,
+      "passed": true,
+      "elapsedMs": 8015.26,
+      "asyncSuspendedCount": 4,
+      "allWorkerCapacityReleased": true,
+      "callbackWaits": [
+        {
+          "phase": "llm-plan",
+          "shard": null,
+          "callbackWaitMs": 1973,
+          "status": null
+        },
+        {
+          "phase": "llm-patch",
+          "shard": null,
+          "callbackWaitMs": 3353,
+          "status": null
+        },
+        {
+          "phase": "llm-review",
+          "shard": null,
+          "callbackWaitMs": 1707,
+          "status": null
+        },
+        {
+          "phase": "human-approval-gate",
+          "shard": null,
+          "callbackWaitMs": 69,
+          "status": null
+        }
+      ],
+      "usageSummary": {
+        "promptTokens": 1439,
+        "completionTokens": 312,
+        "totalTokens": 1751,
+        "liveRequestsUsed": 3,
+        "liveAttemptsUsed": 3,
+        "liveRetriesUsed": 0,
+        "liveFailures": 0,
+        "costMeasurement": "unknown",
+        "billedCostUsd": null,
+        "providerCostNotice": "Billed USD cost is reported as unknown unless a verified provider billing/pricing source is configured; token counts are provider-reported."
+      },
+      "assertions": {
+        "handlersBinding": "handlers.local-live.json",
+        "workflowStatus": "completed",
+        "finalPackageExistedBeforeApproval": false,
+        "approvalSubmitted": true,
+        "asyncSuspendedCount": 4,
+        "allWorkerCapacityReleased": true,
+        "callbackTokenLeaked": false,
+        "independentUnittestAndVerifySwePassed": true,
+        "liveRequestsUsed": 3,
+        "providerSubmissions": 3
+      },
+      "jobs": [
+        {
+          "jobKey": "swe-live-openai:swe-plan",
+          "role": "primary",
+          "taskDomain": "swe_plan",
+          "provider": "openai",
+          "model": "gpt-4o-mini",
+          "mode": "live_openai_chat_completions",
+          "attemptsUsed": 1,
+          "inferenceLatencyMs": 1977,
+          "promptTokens": 512,
+          "completionTokens": 66,
+          "totalTokens": 578,
+          "usageSource": "provider_reported",
+          "costMeasurement": "unknown",
+          "billedCostUsd": null,
+          "primaryCallbackHttpStatus": 200,
+          "primaryCallbackDuplicate": false
+        },
+        {
+          "jobKey": "swe-live-openai:swe-patch:0",
+          "role": "primary",
+          "taskDomain": "swe_patch",
+          "provider": "openai",
+          "model": "gpt-4o-mini",
+          "mode": "live_openai_chat_completions",
+          "attemptsUsed": 1,
+          "inferenceLatencyMs": 3356,
+          "promptTokens": 530,
+          "completionTokens": 184,
+          "totalTokens": 714,
+          "usageSource": "provider_reported",
+          "costMeasurement": "unknown",
+          "billedCostUsd": null,
+          "primaryCallbackHttpStatus": 200,
+          "primaryCallbackDuplicate": false
+        },
+        {
+          "jobKey": "swe-live-openai:swe-review",
+          "role": "primary",
+          "taskDomain": "swe_review",
+          "provider": "openai",
+          "model": "gpt-4o-mini",
+          "mode": "live_openai_chat_completions",
+          "attemptsUsed": 1,
+          "inferenceLatencyMs": 1711,
+          "promptTokens": 397,
+          "completionTokens": 62,
+          "totalTokens": 459,
+          "usageSource": "provider_reported",
+          "costMeasurement": "unknown",
+          "billedCostUsd": null,
+          "primaryCallbackHttpStatus": 200,
+          "primaryCallbackDuplicate": false
+        }
+      ]
+    },
+    {
+      "id": "claims-gemini-independent-worker",
+      "caseId": "insurance-claims:CLM-2026-00001:live:gemini",
+      "app": "insurance-claims",
+      "workflow": "ai/insurance-claims/workflow.yaml",
+      "handlersBinding": "handlers.local-live.json",
+      "target": "local",
+      "mode": "live",
+      "provider": "gemini",
+      "model": "gemini-2.5-flash-lite",
+      "reviewerProvider": null,
+      "reviewerModel": null,
+      "independentWorkerProcess": true,
+      "passed": true,
+      "elapsedMs": 2360.76,
+      "asyncSuspendedCount": 2,
+      "allWorkerCapacityReleased": true,
+      "callbackWaits": [
+        {
+          "phase": "llm-extract",
+          "shard": "CLM-2026-00001",
+          "callbackWaitMs": 604,
+          "status": null
+        },
+        {
+          "phase": "adjuster-approval-gate",
+          "shard": null,
+          "callbackWaitMs": 25,
+          "status": null
+        }
+      ],
+      "usageSummary": {
+        "promptTokens": 153,
+        "completionTokens": 52,
+        "totalTokens": 205,
+        "liveRequestsUsed": 1,
+        "liveAttemptsUsed": 1,
+        "liveRetriesUsed": 0,
+        "liveFailures": 0,
+        "costMeasurement": "unknown",
+        "billedCostUsd": null,
+        "providerCostNotice": "Billed USD cost is reported as unknown unless a verified provider billing/pricing source is configured; token counts are provider-reported."
+      },
+      "assertions": {
+        "handlersBinding": "handlers.local-live.json",
+        "claimId": "CLM-2026-00001",
+        "ruleOutcome": "eligible_for_adjuster_approval",
+        "payoutAuthorized": true,
+        "recommendedPayoutCents": 4125000,
+        "authorizedPayoutCents": 4125000,
+        "llmMadeBindingDecision": false,
+        "policyEngineRuntime": "typescript-wasm-micro",
+        "callbackTokenLeaked": false,
+        "allWorkerCapacityReleased": true,
+        "verifyClaimsPassed": true,
+        "liveRequestsUsed": 1,
+        "providerSubmissions": 1
+      },
+      "jobs": [
+        {
+          "jobKey": "claims-live-gemini:CLM-2026-00001:extract",
+          "role": "primary",
+          "taskDomain": "claims_extract",
+          "provider": "gemini",
+          "model": "gemini-2.5-flash-lite",
+          "mode": "live_gemini_rest",
+          "attemptsUsed": 1,
+          "inferenceLatencyMs": 552,
+          "promptTokens": 153,
+          "completionTokens": 52,
+          "totalTokens": 205,
+          "usageSource": "provider_reported",
+          "costMeasurement": "unknown",
+          "billedCostUsd": null,
+          "primaryCallbackHttpStatus": 200,
+          "primaryCallbackDuplicate": false
+        }
+      ]
+    },
+    {
+      "id": "diag-offline-control",
+      "caseId": "equipment-diagnostics:MS-DEV-00001-offline-control:live:bedrock",
+      "app": "equipment-diagnostics",
+      "workflow": "ai/equipment-diagnostics/workflow.yaml",
+      "handlersBinding": "handlers.local-live.json",
+      "target": "local",
+      "mode": "live",
+      "provider": "bedrock",
+      "model": "us.amazon.nova-micro-v1:0",
+      "reviewerProvider": null,
+      "reviewerModel": null,
+      "independentWorkerProcess": false,
+      "passed": true,
+      "elapsedMs": 608.12,
+      "asyncSuspendedCount": 0,
+      "allWorkerCapacityReleased": false,
+      "callbackWaits": [],
+      "usageSummary": {
+        "promptTokens": 0,
+        "completionTokens": 0,
+        "totalTokens": 0,
+        "liveRequestsUsed": 0,
+        "liveAttemptsUsed": 0,
+        "liveRetriesUsed": 0,
+        "liveFailures": 0,
+        "costMeasurement": "unknown",
+        "billedCostUsd": null,
+        "providerCostNotice": "Billed USD cost is reported as unknown unless a verified provider billing/pricing source is configured; token counts are provider-reported."
+      },
+      "assertions": {
+        "handlersBinding": "handlers.local-live.json",
+        "deviceId": "MS-DEV-00001",
+        "faultCode": "E-THERM-401",
+        "resolutionRoute": "local_deterministic",
+        "cloudAnalysisUsed": false,
+        "advisoryOnly": true,
+        "autonomousActuationAttempted": false,
+        "finalStatus": "resolved",
+        "llmProviderMode": null,
+        "callbackTokenLeaked": false,
+        "asyncSuspendedCount": 0,
+        "verifyDiagnosticsPassed": true,
+        "liveRequestsUsed": 0,
+        "providerSubmissions": 0
+      },
+      "jobs": []
+    },
+    {
+      "id": "diag-bedrock",
+      "caseId": "equipment-diagnostics:MS-DEV-00002-cloud:live:bedrock",
+      "app": "equipment-diagnostics",
+      "workflow": "ai/equipment-diagnostics/workflow.yaml",
+      "handlersBinding": "handlers.local-live.json",
+      "target": "local",
+      "mode": "live",
+      "provider": "bedrock",
+      "model": "us.amazon.nova-micro-v1:0",
+      "reviewerProvider": null,
+      "reviewerModel": null,
+      "independentWorkerProcess": false,
+      "passed": true,
+      "elapsedMs": 4262.8,
+      "asyncSuspendedCount": 1,
+      "allWorkerCapacityReleased": true,
+      "callbackWaits": [
+        {
+          "phase": "llm-diagnose",
+          "shard": null,
+          "callbackWaitMs": 1026,
+          "status": null
+        }
+      ],
+      "usageSummary": {
+        "promptTokens": 245,
+        "completionTokens": 135,
+        "totalTokens": 380,
+        "liveRequestsUsed": 1,
+        "liveAttemptsUsed": 1,
+        "liveRetriesUsed": 0,
+        "liveFailures": 0,
+        "costMeasurement": "unknown",
+        "billedCostUsd": null,
+        "providerCostNotice": "Billed USD cost is reported as unknown unless a verified provider billing/pricing source is configured; token counts are provider-reported."
+      },
+      "assertions": {
+        "handlersBinding": "handlers.local-live.json",
+        "deviceId": "MS-DEV-00002",
+        "faultCode": "E-VAC-204",
+        "resolutionRoute": "cloud_assisted",
+        "cloudAnalysisUsed": true,
+        "advisoryOnly": true,
+        "autonomousActuationAttempted": false,
+        "finalStatus": "resolved",
+        "llmProviderMode": "live_bedrock_converse",
+        "callbackTokenLeaked": false,
+        "asyncSuspendedCount": 1,
+        "verifyDiagnosticsPassed": true,
+        "liveRequestsUsed": 1,
+        "providerSubmissions": 1
+      },
+      "jobs": [
+        {
+          "jobKey": "diag-cloud-live-bedrock:MS-DEV-00002:diag",
+          "role": "primary",
+          "taskDomain": "equipment_diagnose",
+          "provider": "bedrock",
+          "model": "us.amazon.nova-micro-v1:0",
+          "mode": "live_bedrock_converse",
+          "attemptsUsed": 1,
+          "inferenceLatencyMs": 1029,
+          "promptTokens": 245,
+          "completionTokens": 135,
+          "totalTokens": 380,
+          "usageSource": "provider_reported",
+          "costMeasurement": "unknown",
+          "billedCostUsd": null,
+          "primaryCallbackHttpStatus": 200,
+          "primaryCallbackDuplicate": false
+        }
+      ]
+    },
+    {
+      "id": "supply-chain-bedrock-gemini",
+      "caseId": "software-supply-chain-security:CVE-2026-9001:live:bedrock+gemini",
+      "app": "software-supply-chain-security",
+      "workflow": "ai/software-supply-chain-security/workflow.yaml",
+      "handlersBinding": "handlers.local-live.json",
+      "target": "local",
+      "mode": "live",
+      "provider": "bedrock",
+      "model": "us.amazon.nova-micro-v1:0",
+      "reviewerProvider": "gemini",
+      "reviewerModel": "gemini-2.5-flash-lite",
+      "independentWorkerProcess": false,
+      "passed": true,
+      "elapsedMs": 3562.42,
+      "asyncSuspendedCount": 2,
+      "allWorkerCapacityReleased": true,
+      "callbackWaits": [
+        {
+          "phase": "llm-investigate",
+          "shard": "slot-0",
+          "callbackWaitMs": 1199,
+          "status": null
+        },
+        {
+          "phase": "llm-review",
+          "shard": "slot-0",
+          "callbackWaitMs": 618,
+          "status": null
+        }
+      ],
+      "usageSummary": {
+        "promptTokens": 845,
+        "completionTokens": 303,
+        "totalTokens": 1148,
+        "liveRequestsUsed": 2,
+        "liveAttemptsUsed": 2,
+        "liveRetriesUsed": 0,
+        "liveFailures": 0,
+        "costMeasurement": "unknown",
+        "billedCostUsd": null,
+        "providerCostNotice": "Billed USD cost is reported as unknown unless a verified provider billing/pricing source is configured; token counts are provider-reported."
+      },
+      "assertions": {
+        "handlersBinding": "handlers.local-live.json",
+        "overallStatus": "CRITICAL_ESCALATION",
+        "findingsCount": 1,
+        "cveId": "CVE-2026-9001",
+        "impactClass": "PRODUCTION_HOST_IMPACT",
+        "deployedVersion": "49.0.7",
+        "lifecycleState": "PATCH_AVAILABLE",
+        "reviewerModel": "gemini-2.5-flash-lite",
+        "verificationStatus": "VERIFIED",
+        "overrideDeterministicVersionMatch": false,
+        "deterministicMatchingAuthoritative": true,
+        "realEmailSent": false,
+        "emailDeliveryMode": null,
+        "callbackTokenLeaked": false,
+        "allWorkerCapacityReleased": true,
+        "verifySupplyChainPassed": true,
+        "liveRequestsUsed": 2,
+        "providerSubmissions": 2
+      },
+      "jobs": [
+        {
+          "jobKey": "sc-single-live-bedrock:FND-64A69839B2CA:analyst:71143bf48b3746a1",
+          "role": "primary",
+          "taskDomain": "supply_chain_investigate",
+          "provider": "bedrock",
+          "model": "us.amazon.nova-micro-v1:0",
+          "mode": "live_bedrock_converse",
+          "attemptsUsed": 1,
+          "inferenceLatencyMs": 1202,
+          "promptTokens": 593,
+          "completionTokens": 252,
+          "totalTokens": 845,
+          "usageSource": "provider_reported",
+          "costMeasurement": "unknown",
+          "billedCostUsd": null,
+          "primaryCallbackHttpStatus": 200,
+          "primaryCallbackDuplicate": false
+        },
+        {
+          "jobKey": "sc-single-live-bedrock:FND-64A69839B2CA:reviewer:71143bf48b3746a1",
+          "role": "reviewer",
+          "taskDomain": "supply_chain_review",
+          "provider": "gemini",
+          "model": "gemini-2.5-flash-lite",
+          "mode": "live_gemini_rest",
+          "attemptsUsed": 1,
+          "inferenceLatencyMs": 621,
+          "promptTokens": 252,
+          "completionTokens": 51,
+          "totalTokens": 303,
+          "usageSource": "provider_reported",
+          "costMeasurement": "unknown",
+          "billedCostUsd": null,
+          "primaryCallbackHttpStatus": 200,
+          "primaryCallbackDuplicate": false
+        }
+      ]
+    }
+  ]
+}

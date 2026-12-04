@@ -104,7 +104,7 @@ jobs:
       PINNED_NODE_VERSION: "24.14.1"
       PINNED_CORE_SHA: "989aa0f9c4eeef4c41b0224bd7b2aabbff5e1c0b"
       PINNED_CLI_SHA: "471d20536303ad6bf72dc6088f8112d7cc2049a1"
-      PINNED_DOCS_SHA: "5dad57677cd2f8ca673428b2b4f682ae8cb9c8f5"
+      PINNED_DOCS_SHA: "95e3afb99eb44426d8ee3fa91ebce606f76b4d91"
     steps:
       - name: Checkout rippflow-examples (clean checkout, zero prebuilt .wasm or node_modules)
         uses: actions/checkout@v4
@@ -193,11 +193,12 @@ jobs:
           cargo test --locked --release --manifest-path shared/Cargo.toml
           scripts/rf-examples validate
 
-      - name: Run all 7 WASM reference application E2E suites (76 scenarios) & hardened certification matrix
+      - name: Run all 7 WASM reference application E2E suites (76 scenarios), async LLM worker CI suite & hardened certification matrix
         working-directory: rippflow-examples
         env:
           RIPPFLOW_BIN: ${{ github.workspace }}/rippflow-cli/target/release/rippflow
           RIPPFLOW_WORKTREE_ROOT: ${{ github.workspace }}
           RIPPFLOW_CORE_DIR: ${{ github.workspace }}/rippflow-core
         run: |
+          python3 scripts/test_async_llm_worker.py
           python3 certification/run_certification_matrix.py

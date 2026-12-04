@@ -2,7 +2,7 @@
 
 A WASM-first Rippflow enterprise reference application demonstrating an autonomous, bounded, human-governed software engineering workflow over a synthetic Meridian Scientific Python repository (`meridian-calibrator`, task `ENG-4021`).
 
-All workflow-owned orchestration logic compiles to a single portable **WASI 0.2 Component Model** artifact (`dist/handler.wasm`, Rust `wasm32-wasip2`, 182 KiB) targeting the frozen `rippflow:handler@1.0.0` (`world rippflow-handler`) contract under strict `wasm-micro` sandbox caps.
+All workflow-owned orchestration logic compiles to a single portable **WASI 0.2 Component Model** artifact (`dist/handler.wasm`, Rust `wasm32-wasip2`, 218 KiB) targeting the frozen `rippflow:handler@1.0.0` (`world rippflow-handler`) contract under strict `wasm-micro` sandbox caps.
 
 ---
 
@@ -10,19 +10,23 @@ All workflow-owned orchestration logic compiles to a single portable **WASI 0.2 
 
 ```mermaid
 flowchart LR
-    A[analyze-and-plan<br/>WASM wasm-micro] --> B[generate-and-patch<br/>WASM wasm-micro]
-    B --> C[execute-tests-and-verify<br/>WASM wasm-micro]
-    C -- "outcome: rework (max_loops: 3)" --> B
-    C -- "outcome: completed" --> D[generate-code-review<br/>WASM wasm-micro]
-    D --> E[human-approval-gate<br/>async_tool · HMAC callback]
-    E -- "COMPLETED (approved)" --> F[finalize-after-approval<br/>WASM wasm-micro · terminal]
-    E -. "FAILED (rejected/cancelled)" .-> X[Terminated · No Package]
+    A[prepare-plan<br/>WASM wasm-micro] --> B[llm-plan<br/>async_tool · llm_inference]
+    B --> C[prepare-patch<br/>WASM wasm-micro]
+    C --> D[llm-patch<br/>async_tool · llm_inference]
+    D --> E[apply-and-test<br/>WASM wasm-micro]
+    E -- "outcome: rework (max_loops: 3)" --> C
+    E -- "outcome: completed" --> F[llm-review<br/>async_tool · llm_inference]
+    F --> G[publish-review-draft<br/>WASM wasm-micro]
+    G --> H[human-approval-gate<br/>async_tool · HMAC callback]
+    H -- "COMPLETED (approved)" --> I[finalize-after-approval<br/>WASM wasm-micro · terminal]
+    H -. "FAILED (rejected/cancelled)" .-> X[Terminated · No Package]
 ```
 
-### Strict `wasm-micro` Isolation
-- **Artifact:** `dist/handler.wasm` (`182,493` bytes), pinned in `handlers.json` via `wasmSha256: 5c94359e57f4a6127a16af8f75d89badb321119b75d0552ffc2cc81c591475be`.
+### Strict `wasm-micro` Isolation & External `llm_inference` Async Worker
+- **Artifact:** `dist/handler.wasm` (`222,804` bytes), pinned in `handlers.json` and `handlers.local-live.json` via `wasmSha256: 67e242db3005e2b604e40e93b90f6c74fee347c73b7658f48e95796d1bf28610`.
 - **Hard Sandbox Limits:** 32 MiB linear memory, 50M fuel, 5,000 ms timeout, 64 host calls, 256 KiB I/O, **max 4 outbound HTTP calls per invocation** (each phase issues strictly 1–3 calls), 64 KiB request / 256 KiB response body, 3,000 ms HTTP timeout, **0 filesystem preopens**, **0 env vars**.
-- **Authorized Host Capability Broker (`rf-broker`):** Every external interaction (repository inspection, patching, test execution, LLM invocation, atomic budget ledger, artifact persistence, approval status) flows exclusively through `rippflow:handler/host@1.0.0::http-invoke` to `127.0.0.1` (`allowedHosts: ["127.0.0.1"]`).
+- **External `async_tool` (`tool: llm_inference`, `service: llm_inference`):** All three LLM inference stages (`llm-plan`, `llm-patch`, `llm-review`) declare the stable logical `llm_inference` async tool in canonical [`workflow.yaml`](workflow.yaml). Switching between deterministic local mock (`handlers.json`), local live (`handlers.local-live.json` + `rf-llm-worker`), and Cloud binding templates (`../../bindings/cloud/`, **UNVERIFIED**) requires **zero edits** to `workflow.yaml` or `dist/handler.wasm`. Because the external worker runs provider HTTP calls off-guest and resumes via Rippflow's authenticated `scoped_token_hmac` callback (`workerCapacityReleased: true`), long live code-generation calls (e.g., OpenAI `gpt-4o-mini` `llm-patch` at `3,356 ms`) complete cleanly without colliding with `wasm-micro`'s 3,000 ms outbound HTTP cap.
+- **Authorized Host Capability Broker (`rf-broker`):** Every non-LLM external interaction (repository inspection, patching, test execution, artifact persistence, approval status) flows exclusively through `rippflow:handler/host@1.0.0::http-invoke` to `127.0.0.1` (`allowedHosts: ["127.0.0.1"]`).
 - **Authorized Tool Boundary:** The host broker isolates a copy of the synthetic `meridian-calibrator` repository per run and enforces fail-closed HTTP 403 `UNAUTHORIZED_TOOL_OPERATION` on:
   - path traversal or absolute paths on inspection (e.g., `../../etc/passwd`),
   - patch writes outside `src/` or `tests/` (e.g., `README.md`),
@@ -35,11 +39,13 @@ flowchart LR
 
 | Path | Purpose |
 |---|---|
-| `guest/` | Rust `wasm32-wasip2` guest crate (`wit/rippflow-handler-1.0.0.wit`, `src/lib.rs`, native unit tests) |
-| `dist/handler.wasm` | Compiled & validated WASI 0.2 component artifact (`182,493` bytes) |
-| `workflow.yaml` / `workflow.json` | Primary Studio-compatible workflow with declarative `controls:`, `rerun_phase` rework loop, and `async_tool` approval gate |
+| `guest/` | Rust `wasm32-wasip2` guest crate (`wit/rippflow-handler-1.0.0.wit`, `src/lib.rs`, native unit tests incl. fail-closed LLM callback validation) |
+| `dist/handler.wasm` | Compiled & validated WASI 0.2 component artifact (`222,804` bytes) |
+| `workflow.yaml` | Canonical Studio-compatible 9-phase workflow with `controls:`, `rerun_phase` rework loop, `tool: llm_inference` (`llm-plan`, `llm-patch`, `llm-review`), and `human-approval-gate` |
+| `workflow.json` | Legacy inline-broker variant retained for embedded broker-fault injection scenarios (S3/S4) |
 | `workflow.edge.json` | Embedded Edge DAG variant (no `controls`/`rerun_phase`/`async_tool`) for SQLite WAL crash-recovery (`edge run/recover --db`) |
-| `handlers.json` | Pinned `wasmSha256`, strict `wasm-micro` capability grants, and external `async_tool` launcher binding |
+| `handlers.json` | Default local mock manifest: pinned `wasmSha256`, strict `wasm-micro` capability grants, and bundled deterministic `llm_inference` mock launcher |
+| `handlers.local-live.json` | Local live manifest: identical pinned `wasmSha256` + `external_worker` `llm_inference` binding (`RF_LLM_WORKER_URL`, fails closed without silent mock fallback) |
 | `scripts/approval_gate_adapter.py` | Local `async_tool` callback bridge for `human-approval-gate` |
 | `tests/run_scenarios.py` | Complete validation + 9-scenario end-to-end, failure-injection, crash-recovery & `rf-cert-harness` verification suite |
 | `benchmark.json` | Measured local & Edge latencies, Wasmtime compile latency, hardware specs |
@@ -106,26 +112,37 @@ scripts/rf-examples run software-engineering-agent --representative
 
 ### 4. Run with a real model
 
-Mock mode is strictly the default and never auto-switches when credentials exist. To run the isolated synthetic `meridian-calibrator` task (`ENG-4021`) with a real LLM — retaining the isolated repo tool boundary, `python3 -m unittest` verification, and authenticated HMAC `human-approval-gate` — pass `--mode live` from the repository root:
+Mock mode is strictly the default and never auto-switches when credentials exist. Live mode executes canonical [`workflow.yaml`](workflow.yaml) with [`handlers.local-live.json`](handlers.local-live.json) so `llm-plan`, `llm-patch`, and `llm-review` dispatch to an external `rf-llm-worker` process and resume via Rippflow's authenticated `scoped_token_hmac` callback — retaining the isolated repo tool boundary, `python3 -m unittest` verification, and authenticated `human-approval-gate`:
 
 ```bash
-# Google Gemini (verified PASS end-to-end: swe_plan -> swe_patch -> unittest -> swe_review -> HMAC approval)
-# Requires GEMINI_API_KEY or GOOGLE_GEMINI_API_KEY
-scripts/rf-examples run software-engineering-agent --mode live \
-  --provider gemini --model gemini-2.5-flash-lite \
-  --max-requests 5 --max-retries 1 --max-output-tokens 640 --max-spend-usd 0.25
+# Option A — Two-terminal independent worker (recommended: worker outlives launcher invocations)
+# Terminal 1 (requires OPENAI_API_KEY):
+./shared/target/release/rf-llm-worker \
+  --listen 127.0.0.1:49200 --mode live \
+  --provider openai --model gpt-4o-mini \
+  --max-requests 5 --max-retries 1 --max-output-tokens 768 \
+  --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.25
 
-# AWS Bedrock (not yet exercised end-to-end on this app; requires active AWS SSO profile)
+# Terminal 2:
 scripts/rf-examples run software-engineering-agent --mode live \
-  --provider bedrock --model us.amazon.nova-micro-v1:0 \
-  --aws-profile <your-sso-profile> --aws-region us-east-1 \
-  --max-requests 5 --max-retries 1 --max-output-tokens 640 --max-spend-usd 0.25
+  --provider openai --model gpt-4o-mini \
+  --worker-url http://127.0.0.1:49200
+
+# Option B — Single-command managed local live worker (verified PASS with OpenAI gpt-4o-mini):
+scripts/rf-examples run software-engineering-agent --mode live \
+  --provider openai --model gpt-4o-mini \
+  --max-requests 5 --max-retries 1 --max-output-tokens 768 \
+  --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.25
+
+# Google Gemini or AWS Bedrock (supported via same workflow.yaml + handlers.local-live.json;
+# pass --provider gemini --model gemini-2.5-flash-lite or --provider bedrock --model us.amazon.nova-micro-v1:0 --aws-profile <profile> --aws-region us-east-1)
 ```
 
-- **Provider latency note (`wasm-micro` 3,000 ms outbound HTTP cap):** Full-file code generation (`swe_patch`) must finish within `--live-http-timeout-ms` (<= 2,900 ms inside `wasm-micro`'s 3 s outbound cap). `gemini-2.5-flash-lite` completed all 3 phases (`868 ms` / `841 ms` / `712 ms`) and passed `rf-cert-harness verify-swe`. `openai:gpt-4o-mini` completed `swe_plan` (`1,685 ms`) but timed out on `swe_patch` (> `2,850 ms`), triggering `LLM_TIMEOUT_UNKNOWN_OUTCOME` and halting blind retries cleanly.
-- **Expected startup output:** prints sanitized `Mode: LIVE`, target model, `Credential Source`, and limits; suspends at `human-approval-gate`, resumes after approval, and reports `independentUnittestAndVerifySwePassed: true` with `costMeasurement: "unknown"`.
+- **Verified async callback result (`openai:gpt-4o-mini` PASS):** Offloading inference to `rf-llm-worker` unblocked OpenAI on full-file patch generation (`llm-plan` `1,977 ms`, **`llm-patch` `3,356 ms`** — cleanly exceeding `wasm-micro`'s 3,000 ms inline HTTP cap — `llm-review` `1,711 ms`, `human-approval-gate` `69 ms`, 4 async suspensions with `workerCapacityReleased: true`, `python3 -m unittest` + `rf-cert-harness verify-swe` **PASS**).
+- **Hard ceilings vs. estimated spend guardrail:** `--max-requests` (per upstream attempt), `--max-retries` (`<= 1`, pre-acceptance only; upstream HTTP `5xx` and timeouts halt without retry), `--max-input-tokens`, `--max-output-tokens`, and `--upstream-timeout-ms` are hard enforced ceilings. `--estimated-spend-guardrail-usd` (alias `--max-spend-usd`) is an estimated uniform reference guardrail (`costMeasurement: "unknown"`, `billedCostUsd: null`), not a verified provider billing cap.
+- **Target support:** Local live `rf-llm-worker` is verified PASS (`openai:gpt-4o-mini`); Edge `async_tool` fails closed (`EDGE_ASYNC_TOOL_UNSUPPORTED`); Cloud (`../../bindings/cloud/`) is **UNVERIFIED** (`wasm-runtime-v1`).
 - **Return to mock mode:** omit `--mode live` (or pass `--mode mock --representative`).
-- **Troubleshooting:** `LIVE_LLM_MISSING_CREDENTIALS` indicates missing API key/SSO session; `LIVE_MODEL_ACCESS_ERROR` indicates unavailable model; `LLM_TIMEOUT_UNKNOWN_OUTCOME` halts retries conservatively when a model exceeds `wasm-micro`'s 3 s outbound HTTP timeout.
+- **Troubleshooting:** `LIVE_LLM_MISSING_CREDENTIALS` indicates missing API key/SSO session; `LIVE_MODEL_ACCESS_ERROR` indicates unavailable model; `LIVE_LLM_WORKER_REQUIRED` / `LIVE_LLM_WORKER_UNAVAILABLE` indicates `RF_LLM_WORKER_URL` is unset or unreachable; `LIVE_LLM_HALTED` indicates an upstream HTTP `5xx` or post-dispatch timeout conservatively halted retries to prevent double billing.
 
 ---
 

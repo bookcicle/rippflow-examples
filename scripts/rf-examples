@@ -460,6 +460,20 @@ def cmd_validate(_args):
             if wf_path.is_file():
                 run_cmd([rippflow, "validate", str(wf_path), "--handlers", str(handlers_path)], cwd=app_dir, capture=True)
         run_cmd([rippflow, "doctor", "--handlers", str(handlers_path)], cwd=app_dir, capture=True)
+        live_handlers_path = app_dir / "handlers.local-live.json"
+        if live_handlers_path.is_file():
+            live_handlers = json.loads(live_handlers_path.read_text())
+            for svc, hspec in live_handlers.get("handlers", {}).items():
+                if "wasm" in hspec:
+                    wpath = (app_dir / hspec["wasm"]).resolve()
+                    digest = sha256_file(wpath)
+                    pinned = hspec.get("wasmSha256", "")
+                    if pinned and pinned != digest:
+                        raise SystemExit(
+                            f"SHA-256 mismatch in {name}/handlers.local-live.json for {svc}: pinned={pinned}, actual={digest}"
+                        )
+            run_cmd([rippflow, "validate", str(app_dir / "workflow.yaml"), "--handlers", str(live_handlers_path)], cwd=app_dir, capture=True)
+            run_cmd([rippflow, "doctor", "--handlers", str(live_handlers_path)], cwd=app_dir, capture=True)
         if spec["controls_workflow"]:
             cwf = app_dir / spec["controls_workflow"]
             if cwf.is_file():
@@ -492,14 +506,32 @@ def run_app_scenarios(name: str, extra_args=None):
 def cmd_run(args):
     if args.app not in APPS:
         raise SystemExit(f"Unknown app '{args.app}'. Valid: {', '.join(APPS.keys())}")
-    if args.mode == "live" or args.representative or args.control_offline:
+    if (
+        args.mode == "live"
+        or args.representative
+        or args.control_offline
+        or args.target != "local"
+        or args.worker_url
+    ):
         live_runner = REPO_ROOT / "scripts" / "live_runner.py"
+        spend_guardrail = (
+            args.estimated_spend_guardrail_usd
+            if args.estimated_spend_guardrail_usd is not None
+            else args.max_spend_usd
+        )
+        upstream_timeout = (
+            args.upstream_timeout_ms
+            if args.upstream_timeout_ms is not None
+            else args.live_http_timeout_ms
+        )
         cmd = [
             sys.executable,
             str(live_runner),
             args.app,
             "--mode",
             args.mode,
+            "--target",
+            args.target,
             "--max-requests",
             str(args.max_requests),
             "--max-retries",
@@ -508,11 +540,13 @@ def cmd_run(args):
             str(args.max_input_tokens),
             "--max-output-tokens",
             str(args.max_output_tokens),
-            "--max-spend-usd",
-            str(args.max_spend_usd),
-            "--live-http-timeout-ms",
-            str(args.live_http_timeout_ms),
+            "--estimated-spend-guardrail-usd",
+            str(spend_guardrail),
+            "--upstream-timeout-ms",
+            str(upstream_timeout),
         ]
+        if args.worker_url:
+            cmd.extend(["--worker-url", args.worker_url])
         if args.provider:
             cmd.extend(["--provider", args.provider])
         if args.model:
@@ -615,19 +649,23 @@ def main():
     pr = sub.add_parser("run", help="Run a single reference application (default: full deterministic mock suite; optional: explicit --mode live)")
     pr.add_argument("app")
     pr.add_argument("--mode", choices=["mock", "live"], default="mock", help="Execution mode (default: mock; explicit --mode live opts into real provider inference)")
+    pr.add_argument("--target", choices=["local", "edge", "cloud"], default="local", help="Execution target: local (default), edge (air-gapped offline only), or cloud (unverified)")
+    pr.add_argument("--worker-url", default=None, help="Connect to an independently running `rf-llm-worker` process (e.g. http://127.0.0.1:8787)")
     pr.add_argument("--representative", action="store_true", help="Run the single representative mock baseline case matching --mode live")
-    pr.add_argument("--provider", default=None, help="Live provider: bedrock | gemini | openai (required with --mode live)")
-    pr.add_argument("--model", default=None, help="Exact live model ID or Bedrock inference profile ID (required with --mode live)")
+    pr.add_argument("--provider", default=None, help="Live provider: bedrock | gemini | openai (required with --mode live unless --worker-url set)")
+    pr.add_argument("--model", default=None, help="Exact live model ID or Bedrock inference profile ID (required with --mode live unless --worker-url set)")
     pr.add_argument("--reviewer-provider", default=None, help="Distinct live reviewer provider for software-supply-chain-security")
     pr.add_argument("--reviewer-model", default=None, help="Distinct live reviewer model ID for software-supply-chain-security")
     pr.add_argument("--aws-profile", default=None, help="AWS SSO/CLI profile name for Bedrock live mode")
     pr.add_argument("--aws-region", default=None, help="AWS region for Bedrock live mode")
-    pr.add_argument("--max-requests", type=int, default=4, help="Hard per-run live LLM request ceiling including retries (default: 4)")
-    pr.add_argument("--max-retries", type=int, default=1, help="Max retries per logical live call (0 or 1; default: 1)")
-    pr.add_argument("--max-input-tokens", type=int, default=3000, help="Per-request live input token cap (default: 3000)")
-    pr.add_argument("--max-output-tokens", type=int, default=512, help="Per-request live output token cap (default: 512)")
-    pr.add_argument("--max-spend-usd", type=float, default=0.25, help="Hard USD budget ceiling in live mode (default: 0.25)")
-    pr.add_argument("--live-http-timeout-ms", type=int, default=2800, help="Upstream live HTTPS timeout ms <= 2900 (default: 2800)")
+    pr.add_argument("--max-requests", type=int, default=6, help="Hard per-run live LLM attempt ceiling including retries (default: 6)")
+    pr.add_argument("--max-retries", type=int, default=1, help="Max pre-acceptance retries per logical live call (0 or 1; default: 1)")
+    pr.add_argument("--max-input-tokens", type=int, default=4000, help="Hard per-request live input token cap (default: 4000)")
+    pr.add_argument("--max-output-tokens", type=int, default=1024, help="Hard per-request live output token cap (default: 1024)")
+    pr.add_argument("--estimated-spend-guardrail-usd", type=float, default=None, help="Estimated USD spend guardrail using uniform reference rate (NOT a verified billing cap; default: 0.25)")
+    pr.add_argument("--max-spend-usd", type=float, default=0.25, help="Legacy alias for --estimated-spend-guardrail-usd (default: 0.25)")
+    pr.add_argument("--upstream-timeout-ms", type=int, default=None, help="External worker upstream provider HTTPS timeout ms (500..120000; default: 30000)")
+    pr.add_argument("--live-http-timeout-ms", type=int, default=30000, help="Legacy alias for --upstream-timeout-ms (default: 30000)")
     pr.add_argument("--control-offline", action="store_true", help="For equipment-diagnostics: run local offline MS-DEV-00001 control asserting 0 live calls")
     pr.add_argument("--out-dir", default=None, help="Directory to write sanitized run-report.json")
     pr.set_defaults(func=cmd_run)

@@ -33,9 +33,9 @@ phases:
     outcomes:
       completed:
         next:
-          - evaluate-cell
+          - prepare-cell
 
-  evaluate-cell:
+  prepare-cell:
     service: eval.rust
     scope: per_shard
     group: wasm-micro
@@ -43,11 +43,47 @@ phases:
       - load-matrix
     sla:
       timeoutSecs: 30
-      maxAttempts: 8
+      maxAttempts: 4
+    inputs:
+      stage: prepare-cell
+    outcomes:
+      completed:
+        next:
+          - llm-evaluate
+
+  llm-evaluate:
+    type: async_tool
+    tool: llm_inference
+    service: llm_inference
+    scope: per_shard
+    requires:
+      - prepare-cell
+    timeout: 15s
     controls:
       budget: model-eval-budget
+    callback:
+      required: true
+      authenticated: true
+      timeout: 120s
+      authMode: scoped_token_hmac
     inputs:
-      stage: evaluate-cell
+      role: primary
+    outcomes:
+      completed:
+        next:
+          - record-cell
+
+  record-cell:
+    service: eval.rust
+    scope: per_shard
+    group: wasm-micro
+    requires:
+      - llm-evaluate
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 4
+    inputs:
+      stage: record-cell
     outcomes:
       completed:
         next:
@@ -58,7 +94,7 @@ phases:
     scope: fan_in_all
     group: wasm-micro
     requires:
-      - evaluate-cell
+      - record-cell
     terminal: true
     sla:
       timeoutSecs: 30

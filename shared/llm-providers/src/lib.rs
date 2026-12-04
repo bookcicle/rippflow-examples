@@ -204,6 +204,53 @@ impl DeterministicLlmBroker {
         }
     }
 
+    /// Resolves the configured `(provider, model)` pair for a logical worker role (`"primary"` or `"reviewer"`).
+    /// Keeps workflow definitions and WASM guests completely agnostic to mode and provider/model selection.
+    pub fn resolve_role_target(&self, role: &str) -> std::result::Result<(String, String), LlmErrorResponse> {
+        let is_reviewer = role.eq_ignore_ascii_case("reviewer");
+        if let Some(ref rt) = self.live {
+            if is_reviewer {
+                match (rt.reviewer_provider, rt.reviewer_model.as_deref()) {
+                    (Some(rp), Some(rm))
+                        if !(rp == rt.primary_provider && rm == rt.primary_model) =>
+                    {
+                        Ok((rp.as_str().to_string(), rm.to_string()))
+                    }
+                    _ => Err(LlmErrorResponse {
+                        status: 400,
+                        code: "DISTINCT_REVIEWER_MODEL_REQUIRED".into(),
+                        retryable: false,
+                        retry_after_ms: None,
+                        unknown_billing_outcome: false,
+                        message: format!(
+                            "live reviewer role requires an independent --reviewer-provider/--reviewer-model distinct from primary '{}:{}'",
+                            rt.primary_provider.as_str(),
+                            rt.primary_model
+                        ),
+                    }),
+                }
+            } else {
+                Ok((rt.primary_provider.as_str().to_string(), rt.primary_model.clone()))
+            }
+        } else if is_reviewer {
+            Ok(("mock-beta".to_string(), "meridian-pro-v2".to_string()))
+        } else {
+            Ok(("mock-alpha".to_string(), "meridian-fast-v1".to_string()))
+        }
+    }
+
+    pub fn halted_reason(&self) -> Option<String> {
+        self.state.lock().expect("llm state lock").halted_reason.clone()
+    }
+
+    pub fn halt(&self, reason: String) {
+        self.state.lock().expect("llm state lock").halted_reason = Some(reason);
+    }
+
+    pub fn budget_snapshot(&self) -> Option<budget_accounting::BudgetSnapshot> {
+        self.budget.as_ref().map(|b| b.snapshot())
+    }
+
     pub async fn invoke_async(
         &self,
         req: &LlmRequest,
@@ -264,42 +311,18 @@ impl DeterministicLlmBroker {
             format!("live-{}", &hex::encode(h.finalize())[..16])
         });
 
-        let est_prompt_tokens = ((req.prompt.len() as u64) / 3).max(32);
-        let est_out_tokens = req
-            .max_output_tokens
-            .unwrap_or(rt.max_output_tokens)
-            .min(rt.max_output_tokens);
-        // Conservative upper-bound guardrail estimate strictly for fail-closed spending caps
-        // (NEVER reported as measured billed cost).
-        let guardrail_est_micro_usd = (est_prompt_tokens * 500 + est_out_tokens * 1_500)
-            .div_ceil(1_000)
-            .max(50);
-
-        if let Some(ref ledger) = self.budget {
-            let dec = ledger.reserve(ReserveRequest {
-                operation_id: op_id.clone(),
-                provider: provider_kind.as_str().to_string(),
-                model: resolved_model.clone(),
-                attempt: req.iteration.max(1),
-                estimated_micro_usd: guardrail_est_micro_usd,
-                estimated_tokens: est_prompt_tokens + est_out_tokens,
-            });
-            if !dec.admitted {
-                let mut g = self.state.lock().expect("llm state lock");
-                g.halted_reason = Some(format!("budget breach: {}", dec.reason));
-                return Err(LlmErrorResponse {
-                    status: 402,
-                    code: "BUDGET_EXHAUSTED".into(),
-                    retryable: false,
-                    retry_after_ms: None,
-                    unknown_billing_outcome: false,
-                    message: dec.reason,
-                });
-            }
-        }
-
+        // Per-attempt estimated spend guardrail reservation, hard request ceiling,
+        // reconcile/release, and strict pre-acceptance-only retry are handled atomically
+        // inside `execute_live_request` for every upstream attempt.
         let live_res = rt
-            .execute_live_request(req, provider_kind, &resolved_model, &self.live_attempts_used)
+            .execute_live_request(
+                req,
+                provider_kind,
+                &resolved_model,
+                &op_id,
+                self.budget.as_ref(),
+                &self.live_attempts_used,
+            )
             .await;
 
         match live_res {
@@ -315,19 +338,6 @@ impl DeterministicLlmBroker {
                 } else {
                     "unknown"
                 };
-
-                if let Some(ref ledger) = self.budget {
-                    let guardrail_actual_micro_usd = (pt * 500 + ct * 1_500).div_ceil(1_000).max(1);
-                    let _ = ledger.reconcile(ReconcileRequest {
-                        operation_id: op_id.clone(),
-                        actual_micro_usd: guardrail_actual_micro_usd,
-                        actual_tokens: tt.max(1),
-                        note: Some(format!(
-                            "live {}:{}:{} (billed cost unknown; guardrail estimate recorded in ledger)",
-                            out.provider, out.model, req.task_domain
-                        )),
-                    });
-                }
 
                 let response_text = if out.malformed_output {
                     out.raw_text.clone()
@@ -388,16 +398,11 @@ impl DeterministicLlmBroker {
                 Ok(resp)
             }
             Err(err) => {
-                if let Some(ref ledger) = self.budget {
-                    let _ = ledger.release(ReleaseRequest {
-                        operation_id: op_id,
-                        cancelled: false,
-                        unknown_provider_outcome: err.unknown_billing_outcome,
-                        reason: err.message.clone(),
-                    });
-                }
                 let mut g = self.state.lock().expect("llm state lock");
-                if err.unknown_billing_outcome || err.code == "LIVE_REQUEST_BUDGET_EXCEEDED" {
+                if err.unknown_billing_outcome
+                    || err.code == "LIVE_REQUEST_BUDGET_EXCEEDED"
+                    || err.code == "BUDGET_EXHAUSTED"
+                {
                     g.halted_reason = Some(format!("{}: {}", err.code, err.message));
                 }
                 g.call_log.push(json!({

@@ -76,9 +76,10 @@ Live Pinned Worktrees (release/wasm) + Deployed Overlay + 8 Advisory Collector I
 
 ## Strict `wasm-micro` Security & Governance Invariants
 
-- **Pinned Component Artifacts (`handlers.json` & `certification/certified-wasm-digests.json`):**
-  - `sc.rust` -> `dist/supply_chain_rust.wasm` (`328,311` bytes, bit-reproducible SHA-256 `0056d7c56fd0e51c364c64348fe5c4a64806c8a65954e239b8d9d14dd5d9081a`)
+- **Pinned Component Artifacts (`handlers.json`, `handlers.local-live.json`, & `certification/certified-wasm-digests.json`):**
+  - `sc.rust` -> `dist/supply_chain_rust.wasm` (`396,344` bytes, bit-reproducible SHA-256 `8e88a98d843919317eeaf0b980aec6ea2ed4958351376012c480e778205b08ad`)
   - `sc.reporter_ts` -> `dist/reporter_ts.wasm` (TypeScript `@bytecodealliance/componentize-js` with `disableFeatures: ['http', 'fetch-event']`; certified source+WIT+lockfile bundle SHA-256 `46ae054bdaa162ace5bbbb76fde199955df94de4e859c03591dace0feb008976`, `package-lock.json` SHA-256 `e99a6dbf5a1deef828d4a7a21a24fe10192747e441918bd493c7a19e082aa0f5`)
+  - `llm_inference` -> canonical [`workflow.yaml`](workflow.yaml) routes admitted findings through `prepare-investigation` -> `llm-investigate` (`type: async_tool`, `tool: llm_inference`, `role: primary`) -> `prepare-review` -> `llm-review` (`type: async_tool`, `tool: llm_inference`, `role: reviewer`) -> `record-finding` (validates distinct reviewer model + lease-fenced upsert). Non-prod/unchanged/duplicate shards emit `deterministic_done` and skip both `llm_inference` phases completely (`0` LLM calls). Legacy inline-broker [`workflow.json`](workflow.json) is preserved for embedded Edge SQLite and 18-scenario fault-injection parity.
 - **Hard Limits Enforced Every Invocation:** 32 MiB linear memory, 50M fuel, 5,000 ms timeout, 64 host calls, 256 KiB payload caps, <= 4 external HTTP calls (`127.0.0.1` allowlist only), 0 filesystem preopens, 0 env vars.
 - **Deterministic Authority & Fail-Closed Governance:**
   - LLMs NEVER override deterministic SemVer matching (`overrideDeterministicVersionMatch === false`).
@@ -121,22 +122,36 @@ scripts/rf-examples run software-supply-chain-security --representative
 
 ### Run with a real model
 
-Mock mode is strictly the default (`0` outbound provider calls even when credentials exist). Live mode runs a **single synthetic scan** (`fixtures/advisories-patch-update.json`, 1 admitted finding = 2 live calls) with **live scheduling disabled**, **real email delivery disabled** (`realEmailDeliveryEnabled: false`), **repository mutations disabled** (`realRepoMutationsEnabled: false`), and **remediation disabled**. Because App 07 enforces independent dual-model verification, live mode requires **distinct** primary and reviewer models (failing closed with `DISTINCT_REVIEWER_MODEL_REQUIRED` if identical or omitted — never silently falling back to mock):
+Mock mode is strictly the default (`handlers.json`, `0` outbound provider calls even when credentials exist). Live mode runs canonical [`workflow.yaml`](workflow.yaml) with [`handlers.local-live.json`](handlers.local-live.json) + `rf-llm-worker` on a **single synthetic scan** (`fixtures/advisories-patch-update.json`, 1 admitted finding = 2 external `llm_inference` callbacks: `role: primary` + `role: reviewer`) with **live scheduling disabled**, **real email delivery disabled** (`realEmailDeliveryEnabled: false`), **repository mutations disabled** (`realRepoMutationsEnabled: false`), and **remediation disabled**. Because App 07 enforces independent dual-model verification, live mode requires **distinct** primary and reviewer models (failing closed with `DISTINCT_REVIEWER_MODEL_REQUIRED` if identical or omitted — never silently falling back to mock):
 
 ```bash
-# Verified PASS: AWS Bedrock primary analyst + Google Gemini independent reviewer
+# Verified PASS: AWS Bedrock primary analyst + Google Gemini independent reviewer via external rf-llm-worker
 # Requires active AWS SSO profile AND GEMINI_API_KEY / GOOGLE_GEMINI_API_KEY
 scripts/rf-examples run software-supply-chain-security --mode live \
   --provider bedrock --model us.amazon.nova-micro-v1:0 \
   --reviewer-provider gemini --reviewer-model gemini-2.5-flash-lite \
   --aws-profile <your-sso-profile> --aws-region us-east-1 \
-  --max-requests 3 --max-retries 1 --max-output-tokens 768 --max-spend-usd 0.15
+  --max-requests 3 --max-retries 1 --max-output-tokens 768 \
+  --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.15
+
+# Or connect to an independently started dual-role rf-llm-worker:
+#   ./shared/target/release/rf-llm-worker --listen 127.0.0.1:49200 --mode live \
+#     --provider bedrock --model us.amazon.nova-micro-v1:0 \
+#     --reviewer-provider gemini --reviewer-model gemini-2.5-flash-lite \
+#     --aws-profile <your-sso-profile> --aws-region us-east-1 \
+#     --max-requests 3 --max-retries 1 --max-output-tokens 768 \
+#     --upstream-timeout-ms 30000 --estimated-spend-guardrail-usd 0.15
+#   scripts/rf-examples run software-supply-chain-security --mode live \
+#     --provider bedrock --model us.amazon.nova-micro-v1:0 \
+#     --reviewer-provider gemini --reviewer-model gemini-2.5-flash-lite \
+#     --worker-url http://127.0.0.1:49200
 ```
 
-- **Verified provider status:** AWS Bedrock (`us.amazon.nova-micro-v1:0`, Primary Analyst) + Google Gemini (`gemini-2.5-flash-lite`, Independent Reviewer) verified PASS end-to-end (`overrideDeterministicVersionMatch: false`, authoritative `review.reviewerModel: "gemini-2.5-flash-lite"`, `realEmailSent: false`, `verifySupplyChainPassed: true`); OpenAI is supported by the host adapter (not yet exercised on this app).
-- **Expected startup output:** prints sanitized `Mode: LIVE`, `Primary Target`, `Reviewer Target`, AWS profile/region, `Credential Source`, and limits; finishes with `overallStatus: "CRITICAL_ESCALATION"`, `realEmailSent: false`, measured tokens, and `costMeasurement: "unknown"`.
+- **Verified provider & target status:** Local live `rf-llm-worker` with AWS Bedrock (`us.amazon.nova-micro-v1:0`, Primary Analyst, `1,202 ms`) + Google Gemini (`gemini-2.5-flash-lite`, Independent Reviewer, `621 ms`) verified PASS end-to-end (`overrideDeterministicVersionMatch: false`, authoritative `review.reviewerModel: "gemini-2.5-flash-lite"`, `realEmailSent: false`, `verifySupplyChainPassed: true`); OpenAI is supported via the same binding without editing `workflow.yaml` or WASM guests (not yet live-exercised on this app). Edge `async_tool` fails closed (`EDGE_ASYNC_TOOL_UNSUPPORTED`); Cloud (`../../bindings/cloud/`) is **UNVERIFIED** (`wasm-runtime-v1`).
+- **Hard ceilings vs. estimated spend guardrail:** `--max-requests` (per upstream attempt), `--max-retries` (`<= 1`, pre-acceptance only; HTTP `5xx` and timeouts halt without retry), `--max-input-tokens`, `--max-output-tokens`, and `--upstream-timeout-ms` are hard enforced ceilings; `--estimated-spend-guardrail-usd` (alias `--max-spend-usd`) is an estimated reference guardrail (`costMeasurement: "unknown"`, `billedCostUsd: null`).
+- **Expected startup output:** prints sanitized `Mode: LIVE`, worker URL, `Primary Target`, `Reviewer Target`, AWS profile/region, `Credential Source`, and limits; finishes with `overallStatus: "CRITICAL_ESCALATION"`, `realEmailSent: false`, measured tokens, and `costMeasurement: "unknown"`.
 - **Return to mock mode:** omit `--mode live` (or pass `--mode mock --representative`).
-- **Troubleshooting:** omitting or duplicating `--reviewer-provider`/`--reviewer-model` fails closed pre-run (`DISTINCT_REVIEWER_MODEL_REQUIRED`); missing credentials fail closed (`LIVE_LLM_MISSING_CREDENTIALS`); unavailable models return `LIVE_MODEL_ACCESS_ERROR`.
+- **Troubleshooting:** omitting or duplicating `--reviewer-provider`/`--reviewer-model` fails closed pre-run (`DISTINCT_REVIEWER_MODEL_REQUIRED`); missing credentials fail closed (`LIVE_LLM_MISSING_CREDENTIALS`); unavailable models return `LIVE_MODEL_ACCESS_ERROR`; unreachable worker returns `LIVE_LLM_WORKER_UNAVAILABLE`; upstream HTTP `5xx` / timeout halts conservatively (`LIVE_LLM_HALTED`).
 
 ### Additional Artifacts
 
