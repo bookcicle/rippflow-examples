@@ -23,17 +23,21 @@ Covers:
   9. Explicit job cancellation (`POST /v1/jobs/<jobKey>/cancel`) aborts inflight task before submission.
  10. Target capability enforcement: `--target edge` (`EDGE_ASYNC_TOOL_UNSUPPORTED`), `--target cloud`
      (`CLOUD_WASM_RUNTIME_UNVERIFIED`), and air-gapped `equipment-diagnostics --target edge --control-offline`.
+ 11. Simultaneous duplicate submissions (`POST /v1/jobs/submit` from 2 synchronized threads) produce
+     strictly 1 provider call (`providerSubmissions == 1`, `llmStats.totalFreshCalls == 1`).
 """
 
 from __future__ import annotations
 
 import http.client
+import http.server
 import json
 import os
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -223,7 +227,7 @@ def main() -> int:
         tmp = Path(tmp_str)
 
         # ── 1. All 5 AI apps' canonical workflow.yaml via representative mock runner ──
-        print("[1/10] Canonical workflow.yaml mock baseline across all 5 AI apps (credentials present in env)...")
+        print("[1/11] Canonical workflow.yaml mock baseline across all 5 AI apps (credentials present in env)...")
         rep_cases = [
             ("model-evaluation", []),
             ("software-engineering-agent", []),
@@ -272,7 +276,7 @@ def main() -> int:
         )
 
         # ── 2. Standalone zero-config bundled mock worker ignores RF_LLM_WORKER_URL ──
-        print("[2/10] Standalone zero-config bundled mock worker (ignores RF_LLM_WORKER_URL)...")
+        print("[2/11] Standalone zero-config bundled mock worker (ignores RF_LLM_WORKER_URL)...")
         s2_dir = tmp / "s2-bundled-mock"
         with MockBroker(eval_dataset, s2_dir / "out", s2_dir / "etl.db") as broker:
             inp = s2_dir / "input.json"
@@ -292,7 +296,7 @@ def main() -> int:
         results["2_standalone_bundled_mock_ignores_live_url"] = {"passed": True}
 
         # ── 3. Fail-closed external_worker binding (missing URL, unreachable URL, mock mismatch) ──
-        print("[3/10] Fail-closed handlers.local-live.json (no silent fallback to mock)...")
+        print("[3/11] Fail-closed handlers.local-live.json (no silent fallback to mock)...")
         s3_dir = tmp / "s3-fail-closed"
         with MockBroker(eval_dataset, s3_dir / "out", s3_dir / "etl.db") as broker, MockWorker(s3_dir / "mockw") as mock_w:
             inp = s3_dir / "input.json"
@@ -331,7 +335,7 @@ def main() -> int:
         }
 
         # ── 4 & 5. Invalid auth callback (403) + Duplicate (200 duplicate:true) + Mutated replay (409) ──
-        print("[4-5/10] Invalid callback auth (403), duplicate callback (200), mutated replay (409)...")
+        print("[4-5/11] Invalid callback auth (403), duplicate callback (200), mutated replay (409)...")
         s4_dir = tmp / "s4-auth-dup-mutated"
         with MockBroker(eval_dataset, s4_dir / "out", s4_dir / "etl.db") as broker, MockWorker(s4_dir / "w") as w:
             inp = s4_dir / "input.json"
@@ -389,7 +393,7 @@ def main() -> int:
         }
 
         # ── 6. Callback timeout + late callback rejection ──
-        print("[6/10] Callback deadline timeout + late callback rejection...")
+        print("[6/11] Callback deadline timeout + late callback rejection...")
         s6_dir = tmp / "s6-timeout-late"
         short_wf = s6_dir / "workflow-short-timeout.yaml"
         wf_text = (eval_dir / "workflow.yaml").read_text().replace("timeout: 120s", "timeout: 1s")
@@ -429,7 +433,7 @@ def main() -> int:
         }
 
         # ── 7. Restart after provider submission -> durable SQLite dedup (0 provider resubmission!) ──
-        print("[7/10] Restart after provider submission (providerSubmissions == 1, deduplicatedFromDurableStore == true)...")
+        print("[7/11] Restart after provider submission (providerSubmissions == 1, deduplicatedFromDurableStore == true)...")
         s7_dir = tmp / "s7-restart-dedup"
         s7_jobs_db = s7_dir / "persistent-worker-jobs.sqlite"
         short_wf7 = s7_dir / "workflow-restart.yaml"
@@ -496,7 +500,7 @@ def main() -> int:
         }
 
         # ── 8. Upstream HTTP 5xx unknown-billing-outcome -> retains reservation + halts worker ──
-        print("[8/10] Upstream HTTP 5xx unknown-billing-outcome -> halts worker (zero auto-retry)...")
+        print("[8/11] Upstream HTTP 5xx unknown-billing-outcome -> halts worker (zero auto-retry)...")
         s8_dir = tmp / "s8-upstream-5xx"
         with MockBroker(eval_dataset, s8_dir / "out", s8_dir / "etl.db") as broker, MockWorker(s8_dir / "w") as w:
             inp = s8_dir / "input.json"
@@ -530,7 +534,7 @@ def main() -> int:
         }
 
         # ── 9. Explicit job cancellation aborts inflight task prior to provider call ──
-        print("[9/10] Explicit job cancellation aborts inflight async task...")
+        print("[9/11] Explicit job cancellation aborts inflight async task...")
         s9_dir = tmp / "s9-cancel"
         with MockWorker(s9_dir / "w") as w:
             fake_req = {
@@ -572,7 +576,7 @@ def main() -> int:
         }
 
         # ── 10. Target capability checks (edge fail-closed, cloud fail-closed, air-gapped edge PASS) ──
-        print("[10/10] Target capability verification (edge fail-closed, cloud fail-closed, air-gapped edge PASS)...")
+        print("[10/11] Target capability verification (edge fail-closed, cloud fail-closed, air-gapped edge PASS)...")
         p_edge = run_cmd(
             [str(RF_EXAMPLES_BIN), "run", "model-evaluation", "--mode", "mock", "--target", "edge"],
             check=False,
@@ -609,6 +613,111 @@ def main() -> int:
             "edgeAsyncToolFailClosed": True,
             "cloudWasmUnverifiedFailClosed": True,
             "equipmentDiagnosticsAirGappedEdgePassed": True,
+        }
+
+        # ── 11. Simultaneous duplicate submissions produce strictly one provider call ──
+        print("[11/11] Simultaneous duplicate submissions -> strictly 1 provider call...")
+        s11_dir = tmp / "s11-concurrent-dup"
+        cb_received: list[dict[str, Any]] = []
+        cb_lock = threading.Lock()
+
+        class _CbHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                with cb_lock:
+                    cb_received.append(json.loads(raw) if raw.strip() else {})
+                resp = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp)))
+                self.end_headers()
+                self.wfile.write(resp)
+
+            def log_message(self, fmt: str, *args: Any) -> None:
+                return
+
+        cb_server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CbHandler)
+        cb_thread = threading.Thread(target=cb_server.serve_forever, daemon=True)
+        cb_thread.start()
+        try:
+            cb_url = f"http://127.0.0.1:{cb_server.server_address[1]}/v1/callbacks"
+            with MockWorker(s11_dir / "w") as w:
+                dup_req = {
+                    "tenantId": "t-concurrent",
+                    "workflowId": "wf-concurrent",
+                    "phaseId": "llm-evaluate",
+                    "iterationId": "iter-1",
+                    "operationId": "op-concurrent-dup-01",
+                    "dispatchGeneration": 1,
+                    "issuedOwnershipEpoch": 1,
+                    "issuedCellId": "cell-a",
+                    "callbackUrl": cb_url,
+                    "callbackToken": "rfacb_v1_ephemeral_concurrent_ci",
+                    "inputs": {
+                        "input": {
+                            "llmJobRequest": {
+                                "jobKey": "job-concurrent-dup-01",
+                                "role": "primary",
+                                "taskDomain": "model_eval",
+                                "prompt": "Return JSON for structured_extraction.",
+                                "mockFault": {"delayMs": 150},
+                            }
+                        }
+                    },
+                }
+                barrier = threading.Barrier(2)
+                responses: list[tuple[int, dict[str, Any]]] = []
+                resp_lock = threading.Lock()
+
+                def _submit_once() -> None:
+                    barrier.wait()
+                    st, body = http_json("POST", f"{w.url}/v1/jobs/submit", dup_req)
+                    with resp_lock:
+                        responses.append((st, body))
+
+                t1 = threading.Thread(target=_submit_once)
+                t2 = threading.Thread(target=_submit_once)
+                t1.start()
+                t2.start()
+                t1.join(timeout=10)
+                t2.join(timeout=10)
+
+                assert len(responses) == 2, f"expected 2 responses, got {responses}"
+                for st, body in responses:
+                    assert st == 202 and body.get("accepted") is True, f"unexpected response: {(st, body)}"
+                dispatched = [b for _, b in responses if b.get("deduplicated") is False and b.get("status") == "DISPATCHED"]
+                deduped = [b for _, b in responses if b.get("deduplicated") is True]
+                assert len(dispatched) == 1, f"strictly 1 submission must dispatch: {responses}"
+                assert len(deduped) == 1, f"strictly 1 submission must deduplicate: {responses}"
+
+                # Wait for single job completion & callback delivery
+                deadline = time.time() + 10.0
+                while time.time() < deadline:
+                    _, jrec = http_json("GET", f"{w.url}/v1/worker/jobs/job-concurrent-dup-01")
+                    with cb_lock:
+                        got_cb = len(cb_received)
+                    if jrec.get("status") == "COMPLETED" and got_cb >= 1:
+                        break
+                    time.sleep(0.05)
+
+                _, st11 = http_json("GET", f"{w.url}/v1/worker/stats")
+                assert st11["totalSubmits"] == 2, st11
+                assert st11["providerSubmissions"] == 1, f"MUST have strictly 1 provider call: {st11}"
+                assert st11["deduplicatedJobs"] == 1, st11
+                assert st11["llmStats"]["totalFreshCalls"] == 1, f"MUST have strictly 1 fresh LLM call: {st11}"
+                assert_no_callback_token_in_sqlite(w.jobs_db)
+        finally:
+            cb_server.shutdown()
+            cb_server.server_close()
+
+        results["11_concurrent_duplicate_submissions_single_provider_call"] = {
+            "passed": True,
+            "totalSubmits": 2,
+            "dispatchedCount": 1,
+            "deduplicatedCount": 1,
+            "providerSubmissions": 1,
+            "totalFreshLlmCalls": 1,
         }
 
     summary = {"allPassed": True, "liveRequestsUsed": 0, "checks": results}

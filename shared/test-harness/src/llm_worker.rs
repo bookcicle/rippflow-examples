@@ -21,7 +21,7 @@ use llm_providers::{
     DeterministicLlmBroker, LiveLlmConfig, LlmExecutionMode, LlmRequest, ResolvedLlmSummary,
 };
 use reqwest::Client;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -408,6 +408,80 @@ fn extract_llm_job_request(req: &Value, binding: &CallbackBinding) -> Value {
     job
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum JobAdmission {
+    /// This caller won the atomic `INSERT OR IGNORE` (`rows_changed == 1`) and is the sole owner allowed to start inference.
+    AdmittedNew,
+    /// A row already existed (or a concurrent request won the insert first); caller must NOT start inference.
+    Existing {
+        status: String,
+        result_json: Option<String>,
+        error_code: Option<String>,
+        error_message: Option<String>,
+    },
+    /// Callback deadline was already expired prior to admitting a new provider job.
+    ExpiredBeforeAdmit,
+}
+
+fn admit_job_atomically(
+    conn: &mut Connection,
+    job_key: &str,
+    operation_id: &str,
+    role: &str,
+    task_domain: &str,
+    callback_expires_at_epoch_ms: u64,
+    now: u64,
+) -> rusqlite::Result<JobAdmission> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some((status, result_json, error_code, error_message)) = tx
+        .query_row(
+            "SELECT status, result_json, error_code, error_message FROM worker_jobs WHERE job_key = ?1",
+            params![job_key],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?
+    {
+        tx.commit()?;
+        return Ok(JobAdmission::Existing {
+            status,
+            result_json,
+            error_code,
+            error_message,
+        });
+    }
+
+    if callback_expires_at_epoch_ms > 0 && now >= callback_expires_at_epoch_ms {
+        tx.commit()?;
+        return Ok(JobAdmission::ExpiredBeforeAdmit);
+    }
+
+    let inserted = tx.execute(
+        "INSERT OR IGNORE INTO worker_jobs
+            (job_key, operation_id, role, task_domain, status, created_at_ms, updated_at_ms)
+         VALUES (?1, ?2, ?3, ?4, 'RUNNING', ?5, ?5)",
+        params![job_key, operation_id, role, task_domain, now as i64],
+    )?;
+
+    if inserted == 1 {
+        tx.commit()?;
+        return Ok(JobAdmission::AdmittedNew);
+    }
+
+    // Concurrent insert won (`inserted == 0`); never start a second provider call.
+    let (status, result_json, error_code, error_message) = tx.query_row(
+        "SELECT status, result_json, error_code, error_message FROM worker_jobs WHERE job_key = ?1",
+        params![job_key],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    tx.commit()?;
+    Ok(JobAdmission::Existing {
+        status,
+        result_json,
+        error_code,
+        error_message,
+    })
+}
+
 async fn handle_job_submit(ctx: &WorkerContext, req: Value) -> (u16, Value) {
     let binding = match parse_callback_binding(&req) {
         Ok(b) => b,
@@ -452,19 +526,42 @@ async fn handle_job_submit(ctx: &WorkerContext, req: Value) -> (u16, Value) {
         c.total_submits += 1;
     }
 
-    // Check durable SQLite job state inside BEGIN IMMEDIATE transaction!
-    let existing: Option<(String, Option<String>, Option<String>, Option<String>)> = {
-        let conn = ctx.jobs_db.lock().expect("jobs db lock");
-        conn.query_row(
-            "SELECT status, result_json, error_code, error_message FROM worker_jobs WHERE job_key = ?1",
-            params![&job_key],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
-        .ok()
+    // Atomically check existing state, validate deadline, and insert `RUNNING` inside a single
+    // `BEGIN IMMEDIATE` transaction. Starting background inference is strictly conditioned on
+    // winning `INSERT OR IGNORE` (`rows_changed == 1`, i.e., `JobAdmission::AdmittedNew`).
+    let now = now_epoch_ms();
+    let admission = {
+        let mut conn = ctx.jobs_db.lock().expect("jobs db lock");
+        match admit_job_atomically(
+            &mut conn,
+            &job_key,
+            &binding.operation_id,
+            &role,
+            &task_domain,
+            binding.callback_expires_at_epoch_ms,
+            now,
+        ) {
+            Ok(ad) => ad,
+            Err(err) => {
+                return (
+                    500,
+                    json!({
+                        "ok": false,
+                        "code": "WORKER_DB_ERROR",
+                        "message": format!("failed to admit job atomically: {err}")
+                    }),
+                );
+            }
+        }
     };
 
-    if let Some((status, result_json, err_code, err_msg)) = existing {
-        match status.as_str() {
+    match admission {
+        JobAdmission::Existing {
+            status,
+            result_json,
+            error_code,
+            error_message,
+        } => match status.as_str() {
             "COMPLETED" => {
                 // Durable restart recovery / duplicate dispatch: NEVER resubmit to LLM provider!
                 {
@@ -508,6 +605,10 @@ async fn handle_job_submit(ctx: &WorkerContext, req: Value) -> (u16, Value) {
                 );
             }
             "CANCELLED" => {
+                {
+                    let mut c = ctx.counters.lock().expect("counters lock");
+                    c.deduplicated_jobs += 1;
+                }
                 let ctx_clone = ctx.clone();
                 let jk = job_key.clone();
                 tokio::spawn(async move {
@@ -532,10 +633,14 @@ async fn handle_job_submit(ctx: &WorkerContext, req: Value) -> (u16, Value) {
                 );
             }
             "FAILED" | "TIMED_OUT" => {
+                {
+                    let mut c = ctx.counters.lock().expect("counters lock");
+                    c.deduplicated_jobs += 1;
+                }
                 let ctx_clone = ctx.clone();
                 let jk = job_key.clone();
-                let ec = err_code.unwrap_or_else(|| "JOB_FAILED".to_string());
-                let em = err_msg.unwrap_or_else(|| "prior job failed".to_string());
+                let ec = error_code.unwrap_or_else(|| "JOB_FAILED".to_string());
+                let em = error_message.unwrap_or_else(|| "prior job failed".to_string());
                 tokio::spawn(async move {
                     deliver_authenticated_callback(
                         &ctx_clone,
@@ -569,54 +674,51 @@ async fn handle_job_submit(ctx: &WorkerContext, req: Value) -> (u16, Value) {
                         "accepted": true,
                         "deduplicated": true,
                         "jobKey": job_key,
+                        "operationId": binding.operation_id,
                         "status": "RUNNING"
                     }),
                 );
             }
-            _ => {}
+            other => {
+                return (
+                    500,
+                    json!({
+                        "ok": false,
+                        "code": "WORKER_INVALID_JOB_STATE",
+                        "message": format!("unexpected persisted job status '{other}' for '{job_key}'")
+                    }),
+                );
+            }
+        },
+        JobAdmission::ExpiredBeforeAdmit => {
+            {
+                let mut c = ctx.counters.lock().expect("counters lock");
+                c.timed_out_jobs += 1;
+            }
+            let ctx_clone = ctx.clone();
+            let jk = job_key.clone();
+            tokio::spawn(async move {
+                deliver_authenticated_callback(
+                    &ctx_clone,
+                    &jk,
+                    &binding,
+                    Err((
+                        "CALLBACK_DEADLINE_EXPIRED".into(),
+                        "callback deadline already expired prior to provider submission".into(),
+                    )),
+                    None,
+                )
+                .await;
+            });
+            return (
+                202,
+                json!({"ok": true, "accepted": true, "jobKey": job_key, "status": "TIMED_OUT"}),
+            );
         }
+        JobAdmission::AdmittedNew => {}
     }
 
-    // Check deadline BEFORE creating a new provider job!
-    let now = now_epoch_ms();
-    if binding.callback_expires_at_epoch_ms > 0 && now >= binding.callback_expires_at_epoch_ms {
-        {
-            let mut c = ctx.counters.lock().expect("counters lock");
-            c.timed_out_jobs += 1;
-        }
-        let ctx_clone = ctx.clone();
-        let jk = job_key.clone();
-        tokio::spawn(async move {
-            deliver_authenticated_callback(
-                &ctx_clone,
-                &jk,
-                &binding,
-                Err((
-                    "CALLBACK_DEADLINE_EXPIRED".into(),
-                    "callback deadline already expired prior to provider submission".into(),
-                )),
-                None,
-            )
-            .await;
-        });
-        return (
-            202,
-            json!({"ok": true, "accepted": true, "jobKey": job_key, "status": "TIMED_OUT"}),
-        );
-    }
-
-    // Insert durable RUNNING record BEFORE spawning background inference task!
-    {
-        let conn = ctx.jobs_db.lock().expect("jobs db lock");
-        let _ = conn.execute(
-            "INSERT OR IGNORE INTO worker_jobs
-                (job_key, operation_id, role, task_domain, status, created_at_ms, updated_at_ms)
-             VALUES (?1, ?2, ?3, ?4, 'RUNNING', ?5, ?5)",
-            params![&job_key, &binding.operation_id, &role, &task_domain, now as i64],
-        );
-    }
-
-    // Spawn asynchronous background execution task and immediately return HTTP 202!
+    // Spawn asynchronous background execution task strictly after winning durable admission!
     let ctx_bg = ctx.clone();
     let jk_bg = job_key.clone();
     let op_id_bg = binding.operation_id.clone();
@@ -1331,4 +1433,316 @@ fn build_stats_json(ctx: &WorkerContext) -> Value {
         "budgetSnapshot": budget,
         "jobs": jobs,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::sync::Barrier as AsyncBarrier;
+
+    static TEST_DIR_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+    struct TestTempDir(PathBuf);
+
+    impl TestTempDir {
+        fn new(label: &str) -> Self {
+            let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::SeqCst);
+            let dir = std::env::temp_dir().join(format!(
+                "rf-llm-worker-{label}-{}-{}-{seq}",
+                std::process::id(),
+                now_epoch_ms()
+            ));
+            std::fs::create_dir_all(&dir).expect("create test temp dir");
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestTempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    async fn spawn_callback_sink() -> (String, Arc<AtomicUsize>, JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind sink");
+        let addr = listener.local_addr().expect("sink addr");
+        let count = Arc::new(AtomicUsize::new(0));
+        let count_bg = count.clone();
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let c = count_bg.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 8192];
+                    let _ = stream.read(&mut buf).await;
+                    c.fetch_add(1, Ordering::SeqCst);
+                    let body = br#"{"ok":true}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                    let _ = stream.write_all(body).await;
+                    let _ = stream.flush().await;
+                });
+            }
+        });
+        (format!("http://{addr}/v1/callbacks"), count, handle)
+    }
+
+    fn make_submit_payload(job_key: &str, op_id: &str, callback_url: &str, delay_ms: u64) -> Value {
+        json!({
+            "tenantId": "t-concurrent",
+            "workflowId": "wf-concurrent",
+            "phaseId": "llm-evaluate",
+            "iterationId": "iter-1",
+            "operationId": op_id,
+            "dispatchGeneration": 1,
+            "issuedOwnershipEpoch": 1,
+            "issuedCellId": "cell-a",
+            "callbackUrl": callback_url,
+            "callbackToken": "rfacb_v1_ephemeral_concurrency_test",
+            "inputs": {
+                "input": {
+                    "llmJobRequest": {
+                        "jobKey": job_key,
+                        "role": "primary",
+                        "taskDomain": "model_eval",
+                        "prompt": "Return JSON with category structured_extraction.",
+                        "mockFault": { "delayMs": delay_ms }
+                    }
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn admit_job_atomically_allows_strictly_one_insert_across_concurrent_connections() {
+        let dir = TestTempDir::new("admit");
+        let db_path = dir.path().join("concurrent-admit.sqlite");
+        // Initialize schema once
+        let init = open_jobs_db(&db_path).expect("init db");
+        drop(init);
+
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let mut threads = Vec::new();
+        for _ in 0..2 {
+            let p = db_path.clone();
+            let b = barrier.clone();
+            threads.push(std::thread::spawn(move || {
+                let mut conn = open_jobs_db(&p).expect("open conn");
+                b.wait();
+                admit_job_atomically(
+                    &mut conn,
+                    "job-race-atomic-1",
+                    "op-race-atomic-1",
+                    "primary",
+                    "model_eval",
+                    0,
+                    now_epoch_ms(),
+                )
+                .expect("admit")
+            }));
+        }
+
+        let outcomes: Vec<JobAdmission> = threads
+            .into_iter()
+            .map(|h| h.join().expect("thread join"))
+            .collect();
+        let admitted_count = outcomes
+            .iter()
+            .filter(|o| matches!(o, JobAdmission::AdmittedNew))
+            .count();
+        let existing_running_count = outcomes
+            .iter()
+            .filter(|o| matches!(o, JobAdmission::Existing { status, .. } if status == "RUNNING"))
+            .count();
+        assert_eq!(admitted_count, 1, "strictly one connection may win admission: {outcomes:?}");
+        assert_eq!(existing_running_count, 1, "losing connection must observe Existing(RUNNING): {outcomes:?}");
+
+        // Subsequent call must never re-admit
+        let mut conn3 = open_jobs_db(&db_path).expect("open conn3");
+        let third = admit_job_atomically(
+            &mut conn3,
+            "job-race-atomic-1",
+            "op-race-atomic-1",
+            "primary",
+            "model_eval",
+            0,
+            now_epoch_ms(),
+        )
+        .expect("third admit");
+        assert!(matches!(third, JobAdmission::Existing { ref status, .. } if status == "RUNNING"));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn simultaneous_submissions_produce_exactly_one_provider_call() {
+        let dir = TestTempDir::new("http-dup");
+        let cfg = WorkerConfig {
+            bind_addr: "127.0.0.1:0".to_string(),
+            jobs_db_path: dir.path().join("worker-jobs.sqlite"),
+            swe_workspace: None,
+            budget_max_micro_usd: 1_000_000,
+            budget_max_tokens: 100_000,
+            llm_live: LiveLlmConfig::default(),
+        };
+        let (addr, _ctx, worker_handle) = start_worker(cfg).await.expect("start worker");
+        let (cb_url, cb_count, sink_handle) = spawn_callback_sink().await;
+        let client = Client::new();
+        let submit_url = format!("http://{addr}/v1/jobs/submit");
+
+        // Round 1: Two simultaneous HTTP submissions with identical jobKey & operationId (delayed inference)
+        let barrier2 = Arc::new(AsyncBarrier::new(2));
+        let mut tasks2 = Vec::new();
+        for _ in 0..2 {
+            let cli = client.clone();
+            let url = submit_url.clone();
+            let b = barrier2.clone();
+            let body = make_submit_payload("job-dup-2way", "op-dup-2way", &cb_url, 150);
+            tasks2.push(tokio::spawn(async move {
+                b.wait().await;
+                let resp = cli.post(&url).json(&body).send().await.expect("post submit");
+                let status = resp.status().as_u16();
+                let json: Value = resp.json().await.expect("json body");
+                (status, json)
+            }));
+        }
+        let mut res2 = Vec::new();
+        for t in tasks2 {
+            res2.push(t.await.expect("join"));
+        }
+        for (st, body) in &res2 {
+            assert_eq!(*st, 202, "expected 202 Accepted: {body}");
+            assert_eq!(body["accepted"], Value::Bool(true));
+        }
+        let dispatched_2 = res2
+            .iter()
+            .filter(|(_, b)| b["deduplicated"] == Value::Bool(false) && b["status"] == "DISPATCHED")
+            .count();
+        let deduped_2 = res2
+            .iter()
+            .filter(|(_, b)| b["deduplicated"] == Value::Bool(true))
+            .count();
+        assert_eq!(dispatched_2, 1, "strictly 1 of 2 simultaneous submits must dispatch: {res2:?}");
+        assert_eq!(deduped_2, 1, "strictly 1 of 2 simultaneous submits must deduplicate: {res2:?}");
+
+        // Wait until the single admitted job finishes and delivers its callback
+        let job_url = format!("http://{addr}/v1/worker/jobs/job-dup-2way");
+        let mut completed = false;
+        for _ in 0..50 {
+            let rec: Value = client
+                .get(&job_url)
+                .send()
+                .await
+                .expect("get job")
+                .json()
+                .await
+                .expect("job json");
+            if rec["status"] == "COMPLETED" && cb_count.load(Ordering::SeqCst) >= 1 {
+                completed = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        assert!(completed, "job-dup-2way did not complete in time");
+
+        let stats_url = format!("http://{addr}/v1/worker/stats");
+        let stats: Value = client
+            .get(&stats_url)
+            .send()
+            .await
+            .expect("get stats")
+            .json()
+            .await
+            .expect("stats json");
+        assert_eq!(stats["totalSubmits"], 2, "stats={stats}");
+        assert_eq!(
+            stats["providerSubmissions"], 1,
+            "two simultaneous submissions MUST produce strictly 1 provider call: {stats}"
+        );
+        assert_eq!(stats["deduplicatedJobs"], 1, "stats={stats}");
+        assert_eq!(
+            stats["llmStats"]["totalFreshCalls"], 1,
+            "underlying provider broker MUST observe strictly 1 fresh call: {stats}"
+        );
+
+        // Round 2: 8-way zero-delay simultaneous burst for a new jobKey
+        let barrier8 = Arc::new(AsyncBarrier::new(8));
+        let mut tasks8 = Vec::new();
+        for _ in 0..8 {
+            let cli = client.clone();
+            let url = submit_url.clone();
+            let b = barrier8.clone();
+            let body = make_submit_payload("job-dup-8way", "op-dup-8way", &cb_url, 0);
+            tasks8.push(tokio::spawn(async move {
+                b.wait().await;
+                let resp = cli.post(&url).json(&body).send().await.expect("post submit");
+                let status = resp.status().as_u16();
+                let json: Value = resp.json().await.expect("json body");
+                (status, json)
+            }));
+        }
+        let mut res8 = Vec::new();
+        for t in tasks8 {
+            res8.push(t.await.expect("join 8"));
+        }
+        let dispatched_8 = res8
+            .iter()
+            .filter(|(_, b)| b["deduplicated"] == Value::Bool(false) && b["status"] == "DISPATCHED")
+            .count();
+        let deduped_8 = res8
+            .iter()
+            .filter(|(_, b)| b["deduplicated"] == Value::Bool(true))
+            .count();
+        assert_eq!(dispatched_8, 1, "strictly 1 of 8 simultaneous submits must dispatch: {res8:?}");
+        assert_eq!(deduped_8, 7, "strictly 7 of 8 simultaneous submits must deduplicate: {res8:?}");
+
+        let job8_url = format!("http://{addr}/v1/worker/jobs/job-dup-8way");
+        let mut completed8 = false;
+        for _ in 0..50 {
+            let rec: Value = client
+                .get(&job8_url)
+                .send()
+                .await
+                .expect("get job8")
+                .json()
+                .await
+                .expect("job8 json");
+            if rec["status"] == "COMPLETED" {
+                completed8 = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(completed8, "job-dup-8way did not complete in time");
+
+        let stats2: Value = client
+            .get(&stats_url)
+            .send()
+            .await
+            .expect("get stats2")
+            .json()
+            .await
+            .expect("stats2 json");
+        assert_eq!(stats2["totalSubmits"], 10, "stats2={stats2}");
+        assert_eq!(
+            stats2["providerSubmissions"], 2,
+            "2-way + 8-way simultaneous bursts must produce strictly 2 total provider calls: {stats2}"
+        );
+        assert_eq!(stats2["deduplicatedJobs"], 8, "stats2={stats2}");
+        assert_eq!(
+            stats2["llmStats"]["totalFreshCalls"], 2,
+            "underlying provider broker must observe strictly 2 total fresh calls: {stats2}"
+        );
+
+        worker_handle.abort();
+        sink_handle.abort();
+    }
 }
