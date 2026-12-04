@@ -1,22 +1,28 @@
 #!/usr/bin/env python3
-"""Host-mediated least-privilege AWS Capability Proxy for WASM examples (`scoped-iam` & `s3-pipeline`).
+"""Host-mediated Local Simulation AWS Capability Proxy for WASM examples (`scoped-iam` & `s3-pipeline`).
 
-Security Architecture:
+Security Architecture & Simulation Scope:
 - Runs strictly on the host outside `wasm-micro` so WASM guests NEVER hold AWS IAM credentials,
   `boto3`, environment variables, or filesystem access.
-- Exposes role-scoped loopback endpoints (`/v1/roles/<role-alias>/...`) enforcing per-role
-  least-privilege authorization boundaries:
+- Exposes loopback simulation endpoints (`/v1/roles/<role-alias>/...`) enforcing per-role
+  least-privilege policy boundaries against a durable local filesystem store (`--backend local`):
     * `orders-reader`: ALLOW ONLY `dynamodb:GetItem` on `--allowed-table` (default `app-orders`).
       DENY (`403 ACCESS_DENIED`) any write (`dynamodb:PutItem`), other table, or S3 operation.
     * `s3-reader`: ALLOW ONLY `s3:GetObject` on `--allowed-bucket` under `<raw-prefix>/`.
       DENY (`403 ACCESS_DENIED`) writes, other prefixes/buckets, or DynamoDB.
     * `s3-writer`: ALLOW ONLY `s3:PutObject` on `--allowed-bucket` under `<processed-prefix>/`.
       DENY (`403 ACCESS_DENIED`) reads, writes to `<raw-prefix>/`, other buckets, or DynamoDB.
-- Supports two host backends:
-    * `--backend local` (default, Python stdlib only): durable local filesystem S3 object store
-      and DynamoDB item store under `--data-dir`, ideal for offline local dev and CI certification.
-    * `--backend aws`: assumes each role alias via `sts:AssumeRole` with Rippflow's least-privilege
-      session guardrail policy (`boto3`) against real AWS or LocalStack (`AWS_ENDPOINT_URL`).
+- **Local simulation only — AWS-backed STS execution (`--backend aws`) is intentionally deferred
+  and fails closed (`AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED`):**
+    * In the current pinned `rippflow` CLI (`rippflow-cli/src/handler.rs` and `src/wasm_cli.rs`),
+      `WasmInvocationRequest.auth_signer` is `None`, and `rippflow-core/src/wasm_runtime/host.rs`
+      fails closed if a WASM guest enables `sign_rippflow_auth: true` without a trusted host signer.
+    * Because local `rippflow dev` cannot yet attach host-attested `X-Rippflow-Auth` caller identity
+      binding each workflow phase to its single permitted role, selecting a role from the request path
+      on loopback is suitable **only** for local simulation — never for assuming real AWS IAM roles.
+    * Real AWS/LocalStack `sts:AssumeRole` execution remains disabled until host caller-auth signing
+      (`RippflowHttpAuthSigner` / Cloud `wasm-runtime-v1`) derives the permitted role strictly from an
+      authenticated caller identity and rejects cross-role access with `403` before any STS call.
 """
 
 from __future__ import annotations
@@ -26,7 +32,6 @@ from dataclasses import dataclass, field
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -47,7 +52,11 @@ def build_rippflow_session_policy(
     raw_prefix: str,
     processed_prefix: str,
 ) -> dict[str, Any]:
-    """Builds the least-privilege STS inline session policy enforcing Rippflow's hard guardrails."""
+    """Builds the reference least-privilege STS inline session guardrail policy (pure JSON, no AWS calls).
+
+    Preserved as a reference policy specification for operators and future authenticated Cloud/host
+    installations once `RippflowHttpAuthSigner` caller-to-role binding is enabled.
+    """
     deny_reserved = {
         "Sid": "RippflowDenyPrivilegedAndReserved",
         "Effect": "Deny",
@@ -82,15 +91,12 @@ def build_rippflow_session_policy(
 
 @dataclass
 class ProxyConfig:
-    backend: str = "local"  # "local" | "aws"
+    backend: str = "local"  # Only "local" simulation is permitted; "aws" fails closed.
     data_dir: Path = Path("/tmp/rippflow-aws-capability-proxy")
     allowed_table: str = "app-orders"
     allowed_bucket: str = "app-orders"
     raw_prefix: str = "raw"
     processed_prefix: str = "processed"
-    aws_endpoint_url: str | None = None
-    aws_region: str = "us-east-1"
-    installation_id: str = "local-dev"
     role_arns: dict[str, str] = field(
         default_factory=lambda: {
             "orders-reader": "arn:aws:iam::111122223333:role/orders-reader",
@@ -109,15 +115,29 @@ class CapabilityPolicyError(Exception):
 
 
 class AwsCapabilityStore:
-    """Enforces per-role IAM capability boundaries and executes local or AWS/LocalStack I/O."""
+    """Enforces per-role simulated IAM capability boundaries over a local filesystem backing store."""
 
     def __init__(self, cfg: ProxyConfig) -> None:
+        if cfg.backend == "aws":
+            raise CapabilityPolicyError(
+                501,
+                "AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED",
+                "AWS-backed STS execution (--backend aws) is deferred: local rippflow dev currently passes "
+                "auth_signer: None (rippflow-cli/src/handler.rs), so WASM guests cannot supply host-attested "
+                "X-Rippflow-Auth caller identity binding each phase to its single permitted role. "
+                "Use --backend local for local capability-proxy simulation.",
+            )
+        if cfg.backend != "local":
+            raise CapabilityPolicyError(
+                400,
+                "UNSUPPORTED_PROXY_BACKEND",
+                f"unsupported backend '{cfg.backend}'; only '--backend local' simulation is supported",
+            )
         self.cfg = cfg
         self._lock = threading.Lock()
         self.audit_log: list[dict[str, Any]] = []
-        if cfg.backend == "local":
-            (cfg.data_dir / "s3").mkdir(parents=True, exist_ok=True)
-            (cfg.data_dir / "dynamodb").mkdir(parents=True, exist_ok=True)
+        (cfg.data_dir / "s3").mkdir(parents=True, exist_ok=True)
+        (cfg.data_dir / "dynamodb").mkdir(parents=True, exist_ok=True)
 
     def _safe_rel(self, *parts: str) -> Path:
         for part in parts:
@@ -140,12 +160,14 @@ class AwsCapabilityStore:
                 {
                     "timestampMs": int(time.time() * 1000),
                     "roleAlias": role_alias,
-                    "roleArn": self.cfg.role_arns.get(role_alias),
+                    "simulatedRoleArn": self.cfg.role_arns.get(role_alias),
                     "action": action,
                     "resource": resource,
                     "allowed": allowed,
                     "httpStatus": status,
-                    "backend": self.cfg.backend,
+                    "backend": "local",
+                    "simulationOnly": True,
+                    "awsStsEnabled": False,
                     "reason": reason,
                 }
             )
@@ -163,7 +185,7 @@ class AwsCapabilityStore:
             raise CapabilityPolicyError(
                 403,
                 "UNKNOWN_ROLE_ALIAS",
-                f"role alias '{role_alias}' is not registered in the host capability catalog",
+                f"role alias '{role_alias}' is not registered in the local simulation capability catalog",
             )
 
         if role_alias == "orders-reader":
@@ -206,49 +228,7 @@ class AwsCapabilityStore:
 
         raise CapabilityPolicyError(403, "ACCESS_DENIED", f"role '{role_alias}' has no grant for '{action}'")
 
-    def _assume_scoped_aws_client(self, service: str, role_alias: str) -> Any:
-        try:
-            import boto3  # type: ignore[import-not-found]
-        except ImportError as exc:
-            raise CapabilityPolicyError(
-                500,
-                "AWS_BACKEND_BOTO3_MISSING",
-                "host --backend aws requires boto3 installed in the host Python environment (never inside WASM)",
-            ) from exc
-
-        endpoint = self.cfg.aws_endpoint_url or os.environ.get("AWS_ENDPOINT_URL")
-        sts_kwargs: dict[str, Any] = {"region_name": self.cfg.aws_region}
-        if endpoint:
-            sts_kwargs["endpoint_url"] = endpoint
-        sts = boto3.client("sts", **sts_kwargs)
-        role_arn = self.cfg.role_arns[role_alias]
-        policy = build_rippflow_session_policy(
-            role_alias=role_alias,
-            allowed_table=self.cfg.allowed_table,
-            allowed_bucket=self.cfg.allowed_bucket,
-            raw_prefix=self.cfg.raw_prefix,
-            processed_prefix=self.cfg.processed_prefix,
-        )
-        assumed = sts.assume_role(
-            RoleArn=role_arn,
-            RoleSessionName=f"rippflow-{role_alias}-{int(time.time())}",
-            Policy=json.dumps(policy),
-            Tags=[{"Key": "rippflow:installation", "Value": self.cfg.installation_id}],
-        )
-        creds = assumed["Credentials"]
-        client_kwargs: dict[str, Any] = {
-            "region_name": self.cfg.aws_region,
-            "aws_access_key_id": creds["AccessKeyId"],
-            "aws_secret_access_key": creds["SecretAccessKey"],
-            "aws_session_token": creds["SessionToken"],
-        }
-        if endpoint:
-            client_kwargs["endpoint_url"] = endpoint
-        return boto3.client(service, **client_kwargs)
-
     def seed_demo_data(self) -> None:
-        if self.cfg.backend != "local":
-            return
         self.seed_dynamodb_item(
             self.cfg.allowed_table,
             "order-123",
@@ -294,24 +274,6 @@ class AwsCapabilityStore:
     def dynamodb_get_item(self, role_alias: str, table: str, order_id: str) -> dict[str, Any]:
         self._authorize(role_alias, "dynamodb:GetItem", table=table)
         resource = f"dynamodb://{table}/{order_id}"
-        if self.cfg.backend == "aws":
-            ddb = self._assume_scoped_aws_client("dynamodb", role_alias)
-            resp = ddb.get_item(TableName=table, Key={"orderId": {"S": order_id}})
-            raw_item = resp.get("Item")
-            if not raw_item:
-                self._record_audit(role_alias=role_alias, action="dynamodb:GetItem", resource=resource, allowed=True, status=404, reason="item not found")
-                raise CapabilityPolicyError(404, "ITEM_NOT_FOUND", f"orderId '{order_id}' not found in '{table}'")
-            item = {k: next(iter(v.values())) for k, v in raw_item.items()}
-            self._record_audit(role_alias=role_alias, action="dynamodb:GetItem", resource=resource, allowed=True, status=200)
-            return {
-                "table": table,
-                "orderId": order_id,
-                "status": item.get("status", "ready"),
-                "item": item,
-                "roleAlias": role_alias,
-                "backend": "aws",
-            }
-
         rel = self._safe_rel(table, f"{order_id}.json")
         src = self.cfg.data_dir / "dynamodb" / rel
         if not src.is_file():
@@ -326,6 +288,8 @@ class AwsCapabilityStore:
             "item": item,
             "roleAlias": role_alias,
             "backend": "local",
+            "simulationOnly": True,
+            "awsStsEnabled": False,
         }
 
     def dynamodb_put_item(self, role_alias: str, table: str, order_id: str, item: dict[str, Any]) -> dict[str, Any]:
@@ -336,19 +300,6 @@ class AwsCapabilityStore:
     def s3_get_object(self, role_alias: str, bucket: str, key: str) -> dict[str, Any]:
         self._authorize(role_alias, "s3:GetObject", bucket=bucket, key=key)
         resource = f"s3://{bucket}/{key}"
-        if self.cfg.backend == "aws":
-            s3 = self._assume_scoped_aws_client("s3", role_alias)
-            obj = s3.get_object(Bucket=bucket, Key=key)
-            record = json.loads(obj["Body"].read().decode("utf-8"))
-            self._record_audit(role_alias=role_alias, action="s3:GetObject", resource=resource, allowed=True, status=200)
-            return {
-                "bucket": bucket,
-                "key": key,
-                "record": record,
-                "roleAlias": role_alias,
-                "backend": "aws",
-            }
-
         rel = self._safe_rel(bucket, key)
         src = self.cfg.data_dir / "s3" / rel
         if not src.is_file():
@@ -362,6 +313,8 @@ class AwsCapabilityStore:
             "record": record,
             "roleAlias": role_alias,
             "backend": "local",
+            "simulationOnly": True,
+            "awsStsEnabled": False,
         }
 
     def s3_put_object(
@@ -383,27 +336,6 @@ class AwsCapabilityStore:
         }
         raw_bytes = (json.dumps(body_doc, indent=2, sort_keys=True) + "\n").encode("utf-8")
         etag = hashlib.sha256(raw_bytes).hexdigest()[:32]
-
-        if self.cfg.backend == "aws":
-            s3 = self._assume_scoped_aws_client("s3", role_alias)
-            resp = s3.put_object(
-                Bucket=bucket,
-                Key=key,
-                Body=raw_bytes,
-                ContentType="application/json",
-            )
-            aws_etag = str(resp.get("ETag", etag)).strip('"')
-            self._record_audit(role_alias=role_alias, action="s3:PutObject", resource=resource, allowed=True, status=200)
-            return {
-                "bucket": bucket,
-                "key": key,
-                "written": True,
-                "etag": aws_etag,
-                "contentSha256": content_sha256,
-                "roleAlias": role_alias,
-                "backend": "aws",
-            }
-
         rel = self._safe_rel(bucket, key)
         dest = self.cfg.data_dir / "s3" / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -417,6 +349,8 @@ class AwsCapabilityStore:
             "contentSha256": content_sha256,
             "roleAlias": role_alias,
             "backend": "local",
+            "simulationOnly": True,
+            "awsStsEnabled": False,
         }
 
 
@@ -444,7 +378,15 @@ def make_handler_cls(store: AwsCapabilityStore) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             if parsed.path == "/healthz":
-                self._send_json(200, {"ok": True, "backend": store.cfg.backend})
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "backend": "local",
+                        "simulationOnly": True,
+                        "awsStsEnabled": False,
+                    },
+                )
                 return
             if parsed.path == "/v1/audit":
                 with store._lock:
@@ -527,26 +469,27 @@ def create_server(cfg: ProxyConfig, host: str = "127.0.0.1", port: int = 0) -> t
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Rippflow Host-Mediated Scoped AWS Capability Proxy")
+    parser = argparse.ArgumentParser(
+        description="Rippflow Host-Mediated Local Simulation Capability Proxy (AWS STS mode deferred pending host X-Rippflow-Auth caller signing)"
+    )
     parser.add_argument("--bind", default="127.0.0.1:4570", help="Loopback bind address host:port (default: 127.0.0.1:4570)")
-    parser.add_argument("--backend", choices=["local", "aws"], default="local", help="Host backend: local (filesystem + IAM policy) or aws (STS AssumeRole against AWS/LocalStack)")
-    parser.add_argument("--data-dir", default="/tmp/rippflow-aws-capability-proxy", help="Local store directory for --backend local")
-    parser.add_argument("--seed-demo", action="store_true", help="Seed sample app-orders DynamoDB item and S3 raw/{a,b}.json fixtures in local mode")
+    parser.add_argument(
+        "--backend",
+        choices=["local", "aws"],
+        default="local",
+        help="Host backend: only 'local' simulation is enabled ('aws' fails closed until host X-Rippflow-Auth caller-to-role binding is wired)",
+    )
+    parser.add_argument("--data-dir", default="/tmp/rippflow-aws-capability-proxy", help="Local simulation store directory for --backend local")
+    parser.add_argument("--seed-demo", action="store_true", help="Seed sample app-orders DynamoDB item and S3 raw/{a,b}.json fixtures in local simulation mode")
     parser.add_argument("--allowed-table", default="app-orders")
     parser.add_argument("--allowed-bucket", default="app-orders")
     parser.add_argument("--raw-prefix", default="raw")
     parser.add_argument("--processed-prefix", default="processed")
-    parser.add_argument("--aws-endpoint-url", default=os.environ.get("AWS_ENDPOINT_URL"))
-    parser.add_argument("--aws-region", default=os.environ.get("AWS_REGION", "us-east-1"))
-    parser.add_argument("--installation-id", default=os.environ.get("RIPPFLOW_INSTALLATION_ID", "local-dev"))
-    parser.add_argument("--orders-reader-role-arn", default="arn:aws:iam::111122223333:role/orders-reader")
-    parser.add_argument("--s3-reader-role-arn", default="arn:aws:iam::111122223333:role/s3-reader")
-    parser.add_argument("--s3-writer-role-arn", default="arn:aws:iam::111122223333:role/s3-writer")
     args = parser.parse_args(argv)
 
     host, port_str = args.bind.rsplit(":", 1)
     if host not in ("127.0.0.1", "localhost"):
-        raise SystemExit("Refusing non-loopback bind address for local dev capability proxy; use 127.0.0.1:<port>")
+        raise SystemExit("Refusing non-loopback bind address for local simulation capability proxy; use 127.0.0.1:<port>")
 
     cfg = ProxyConfig(
         backend=args.backend,
@@ -555,16 +498,13 @@ def main(argv: list[str] | None = None) -> int:
         allowed_bucket=args.allowed_bucket,
         raw_prefix=args.raw_prefix,
         processed_prefix=args.processed_prefix,
-        aws_endpoint_url=args.aws_endpoint_url,
-        aws_region=args.aws_region,
-        installation_id=args.installation_id,
-        role_arns={
-            "orders-reader": args.orders_reader_role_arn,
-            "s3-reader": args.s3_reader_role_arn,
-            "s3-writer": args.s3_writer_role_arn,
-        },
     )
-    server, store = create_server(cfg, host=host, port=int(port_str))
+    try:
+        server, store = create_server(cfg, host=host, port=int(port_str))
+    except CapabilityPolicyError as exc:
+        print(f"ERROR [{exc.code}]: {exc.message}", file=sys.stderr)
+        raise SystemExit(2) from exc
+
     if args.seed_demo:
         store.seed_demo_data()
     actual_port = server.server_address[1]
@@ -573,7 +513,9 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "ready": True,
                 "url": f"http://{host}:{actual_port}",
-                "backend": cfg.backend,
+                "backend": "local",
+                "simulationOnly": True,
+                "awsStsEnabled": False,
                 "dataDir": str(cfg.data_dir),
                 "roles": {
                     "orders-reader": f"http://{host}:{actual_port}/v1/roles/orders-reader",

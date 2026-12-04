@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -46,6 +48,19 @@ class TestAwsCapabilityProxy(unittest.TestCase):
         self.server.server_close()
         self.tmp.cleanup()
 
+    def test_healthz_reports_local_simulation_with_aws_sts_disabled(self) -> None:
+        code, body = _http_json("GET", f"{self.base}/healthz")
+        self.assertEqual(code, 200)
+        self.assertEqual(
+            body,
+            {
+                "ok": True,
+                "backend": "local",
+                "simulationOnly": True,
+                "awsStsEnabled": False,
+            },
+        )
+
     def test_scoped_iam_allows_intended_read_and_denies_out_of_scope_table_and_writes(self) -> None:
         code, body = _http_json(
             "GET",
@@ -54,6 +69,9 @@ class TestAwsCapabilityProxy(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(body["status"], "ready")
         self.assertEqual(body["roleAlias"], "orders-reader")
+        self.assertEqual(body["backend"], "local")
+        self.assertTrue(body["simulationOnly"])
+        self.assertFalse(body["awsStsEnabled"])
 
         # Out-of-scope table MUST be denied 403 without leaking item data
         code, body = _http_json(
@@ -82,6 +100,8 @@ class TestAwsCapabilityProxy(unittest.TestCase):
         code, body = _http_json("GET", f"{self.base}/v1/roles/s3-reader/s3/get?bucket=app-orders&key=raw/a.json")
         self.assertEqual(code, 200)
         self.assertEqual(body["record"]["orderId"], "a")
+        self.assertTrue(body["simulationOnly"])
+        self.assertFalse(body["awsStsEnabled"])
 
         # s3-reader CANNOT write to processed/
         code, body = _http_json(
@@ -114,13 +134,15 @@ class TestAwsCapabilityProxy(unittest.TestCase):
         )
         self.assertEqual(code, 200)
         self.assertTrue(body["written"])
+        self.assertTrue(body["simulationOnly"])
+        self.assertFalse(body["awsStsEnabled"])
         written_file = Path(self.tmp.name) / "s3" / "app-orders" / "processed" / "a.json"
         self.assertTrue(written_file.is_file())
         persisted = json.loads(written_file.read_text(encoding="utf-8"))
         self.assertEqual(persisted["enriched"]["totalCents"], 47630)
         self.assertEqual(persisted["writtenByRoleAlias"], "s3-writer")
 
-    def test_embedded_credentials_rejected_and_sts_session_policy_guardrails(self) -> None:
+    def test_embedded_credentials_rejected_and_reference_session_policy_guardrails(self) -> None:
         fake_key = "AKIA" + "1234567890ABCDEF"
         code, body = _http_json(
             "POST",
@@ -143,72 +165,39 @@ class TestAwsCapabilityProxy(unittest.TestCase):
         self.assertIn("iam:*", denies)
         self.assertIn("sts:AssumeRole", denies)
 
-    def test_aws_backend_assumes_scoped_role_and_dispatches_s3_and_dynamodb(self) -> None:
-        import io
-        from unittest.mock import patch
+    def test_aws_backend_fails_closed_deferred_with_zero_sts_calls(self) -> None:
+        boto3_calls: list[tuple[str, dict]] = []
 
-        sts_calls: list[dict] = []
-        s3_puts: list[dict] = []
-
-        class _FakeClient:
-            def __init__(self, service: str, kwargs: dict) -> None:
-                self.service = service
-                self.kwargs = kwargs
-
-            def assume_role(self, **kwargs):
-                sts_calls.append(kwargs)
-                return {
-                    "Credentials": {
-                        "AccessKeyId": "TEMP_ACCESS_KEY",
-                        "SecretAccessKey": "TEMP_SECRET_KEY",
-                        "SessionToken": "TEMP_SESSION_TOKEN",
-                    }
-                }
-
-            def get_item(self, **kwargs):
-                assert self.kwargs.get("aws_session_token") == "TEMP_SESSION_TOKEN"
-                assert kwargs["TableName"] == "app-orders"
-                return {"Item": {"orderId": {"S": "order-123"}, "status": {"S": "ready-aws"}}}
-
-            def get_object(self, **kwargs):
-                assert self.kwargs.get("aws_session_token") == "TEMP_SESSION_TOKEN"
-                return {"Body": io.BytesIO(b'{"orderId":"a","items":[{"sku":"X","qty":2,"unitPriceCents":1000}]}')}
-
-            def put_object(self, **kwargs):
-                assert self.kwargs.get("aws_session_token") == "TEMP_SESSION_TOKEN"
-                s3_puts.append(kwargs)
-                return {"ETag": '"etag-aws-001"'}
-
-        class _FakeBoto3:
+        class _ForbiddenBoto3:
             @staticmethod
             def client(service: str, **kwargs):
-                return _FakeClient(service, kwargs)
+                boto3_calls.append((service, kwargs))
+                raise AssertionError(f"boto3.client({service!r}) must NEVER be called while --backend aws is deferred")
 
-        aws_cfg = proxy.ProxyConfig(
-            backend="aws",
-            aws_endpoint_url="http://127.0.0.1:4566",
-            installation_id="inst-test-01",
-        )
-        aws_store = proxy.AwsCapabilityStore(aws_cfg)
-        with patch.dict(sys.modules, {"boto3": _FakeBoto3}):
-            ddb_out = aws_store.dynamodb_get_item("orders-reader", "app-orders", "order-123")
-            self.assertEqual(ddb_out["status"], "ready-aws")
-            self.assertEqual(ddb_out["backend"], "aws")
+        with patch.dict(sys.modules, {"boto3": _ForbiddenBoto3}):
+            with self.assertRaises(proxy.CapabilityPolicyError) as ctx:
+                proxy.AwsCapabilityStore(proxy.ProxyConfig(backend="aws"))
+            self.assertEqual(ctx.exception.status, 501)
+            self.assertEqual(ctx.exception.code, "AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED")
+            self.assertIn("X-Rippflow-Auth", ctx.exception.message)
 
-            s3_in = aws_store.s3_get_object("s3-reader", "app-orders", "raw/a.json")
-            self.assertEqual(s3_in["record"]["orderId"], "a")
+            with self.assertRaises(proxy.CapabilityPolicyError) as srv_ctx:
+                proxy.create_server(proxy.ProxyConfig(backend="aws"), host="127.0.0.1", port=0)
+            self.assertEqual(srv_ctx.exception.code, "AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED")
 
-            s3_out = aws_store.s3_put_object("s3-writer", "app-orders", "processed/a.json", {"totalCents": 2165}, "sha1")
-            self.assertTrue(s3_out["written"])
-            self.assertEqual(s3_out["etag"], "etag-aws-001")
+            stderr_buf = io.StringIO()
+            with patch.object(sys, "stderr", stderr_buf):
+                with self.assertRaises(SystemExit) as cli_ctx:
+                    proxy.main(["--backend", "aws"])
+            self.assertEqual(cli_ctx.exception.code, 2)
+            self.assertIn("AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED", stderr_buf.getvalue())
 
-        self.assertEqual(len(sts_calls), 3)
-        self.assertEqual(sts_calls[0]["RoleArn"], "arn:aws:iam::111122223333:role/orders-reader")
-        self.assertEqual(sts_calls[1]["RoleArn"], "arn:aws:iam::111122223333:role/s3-reader")
-        self.assertEqual(sts_calls[2]["RoleArn"], "arn:aws:iam::111122223333:role/s3-writer")
-        self.assertEqual(sts_calls[0]["Tags"], [{"Key": "rippflow:installation", "Value": "inst-test-01"}])
-        self.assertEqual(len(s3_puts), 1)
-        self.assertEqual(s3_puts[0]["Key"], "processed/a.json")
+            with self.assertRaises(proxy.CapabilityPolicyError) as bad_ctx:
+                proxy.AwsCapabilityStore(proxy.ProxyConfig(backend="unknown"))
+            self.assertEqual(bad_ctx.exception.status, 400)
+            self.assertEqual(bad_ctx.exception.code, "UNSUPPORTED_PROXY_BACKEND")
+
+        self.assertEqual(boto3_calls, [])
 
 
 if __name__ == "__main__":

@@ -148,4 +148,15 @@ This register records genuine runtime, CLI, SDK, and product capability gaps sur
 - **Observed behavior:** `rippflow run` / `rippflow dev` releases active handler capacity (`workerCapacityReleased: true`) while awaiting `scoped_token_hmac` callbacks and rejects forged (`403`), duplicate (`200 duplicate:true`), mutated (`409`), and late callbacks cleanly, but its in-process callback HTTP listener does not persist across a CLI process restart (`restartDurable: false`).
 - **Mitigation:** `rf-llm-worker` persists completed jobs in a durable SQLite WAL `worker_jobs` ledger (never storing `callbackToken` or credentials). When a workflow restarts and re-submits the same stable `jobKey`, `rf-llm-worker` replays the persisted `llmResult` via the new authenticated callback without resubmitting the provider request (`providerSubmissions == 1`, `deduplicatedFromDurableStore: true`). Full native durable callback resume across engine restarts awaits Rippflow Cloud (`wasm-runtime-v1`).
 
+---
+
+## GAP-13 — `rippflow dev` / `rippflow wasm test` Pass `auth_signer: None` (`X-Rippflow-Auth` Host Caller Signing Unwired Locally)
+
+- **Owning repository:** `bookcicle/rippflow-cli` (`src/handler.rs:1585`, `src/wasm_cli.rs:1573`) & `bookcicle/rippflow-core` (`src/wasm_runtime/host.rs:1638-1643`, `src/wasm_runtime/edge_invoker.rs:515`)
+- **Classification:** Missing product capability (host-attested outbound HTTP caller signing in local CLI / Edge)
+- **Severity:** High for host-mediated AWS STS capability proxies
+- **Observed behavior:** `rippflow-core` implements `RippflowHttpAuthSigner` (`sign_rippflow_auth: true`, gated by `grant.allow_rippflow_auth_signing`) and fails closed when `auth_signer.is_none()` (`"X-Rippflow-Auth requested, but no trusted host signer is configured (no interim unsigned fallback permitted)"`). However, `rippflow-cli` hardcodes `auth_signer: None` in both `rippflow dev` and `rippflow wasm test`, so WASM phases cannot attach host-attested caller identity `(workflow, phase, service)` to outbound loopback proxy requests.
+- **Impact & Mitigation:** Because multi-phase WASM workflows (`examples/s3-pipeline`: `s3.pull` vs `s3.push`) run inside `wasm-micro` (0 env vars) and cannot safely isolate per-phase caller credentials via shared workflow `--input` JSON, a loopback proxy selecting roles from the request path cannot safely back real AWS `sts:AssumeRole` calls. Accordingly, `examples/wasm-guests/aws_capability_proxy.py` restricts execution strictly to `--backend local` simulation (`simulationOnly: true`, `awsStsEnabled: false`) and fails closed on `--backend aws` with `AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED` (zero `boto3` / STS calls) until host `RippflowHttpAuthSigner` and Cloud `wasm-runtime-v1` bind authenticated caller identity to the permitted role and reject cross-role requests with `403` before any STS call.
+
+
 

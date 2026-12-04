@@ -265,11 +265,19 @@ def test_cloud_connectors(rf: str, tmpdir: Path) -> None:
     assert s3_unreachable.get("ok") is False or get_report(s3_unreachable).get("status") == "failed"
     print("  [PASS] explicit connectorMode=connected fails closed on missing or unreachable proxyUrl")
 
-    # 3. Start runnable host-side scoped AWS capability proxy on ephemeral loopback port
+    # 3. Verify AWS-backed STS mode fails closed (deferred pending host X-Rippflow-Auth caller signing)
     sys.path.insert(0, str(REPO_ROOT / "examples" / "wasm-guests"))
     import aws_capability_proxy as cap_proxy  # noqa: PLC0415
     import threading  # noqa: PLC0415
 
+    try:
+        cap_proxy.AwsCapabilityStore(cap_proxy.ProxyConfig(backend="aws"))
+    except cap_proxy.CapabilityPolicyError as exc:
+        assert exc.code == "AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED", exc
+    else:
+        raise AssertionError("Expected ProxyConfig(backend='aws') to fail closed with AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED")
+
+    # 4. Start runnable host-side local simulation capability proxy on ephemeral loopback port
     proxy_dir = tmpdir / "aws-cap-proxy"
     cfg = cap_proxy.ProxyConfig(backend="local", data_dir=proxy_dir)
     server, store = cap_proxy.create_server(cfg, host="127.0.0.1", port=0)
