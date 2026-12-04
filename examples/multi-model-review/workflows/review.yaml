@@ -1,28 +1,28 @@
 apiVersion: rippflow.dev/v1
 kind: Workflow
-defaultGroup: python-light
+defaultGroup: wasm-micro
 handlers:
   build:
-    runtime: python
-    runtimeVersion: "3.13"
+    runtime: wasm
+    runtimeVersion: wasip2
   publish_pr:
-    runtime: python
-    runtimeVersion: "3.13"
+    runtime: wasm
+    runtimeVersion: wasip2
   reviewer_a:
-    runtime: python
-    runtimeVersion: "3.13"
+    runtime: wasm
+    runtimeVersion: wasip2
   reviewer_b:
-    runtime: python
-    runtimeVersion: "3.13"
+    runtime: wasm
+    runtimeVersion: wasip2
   decision:
-    runtime: python
-    runtimeVersion: "3.13"
+    runtime: wasm
+    runtimeVersion: wasip2
   human_gate:
-    runtime: python
-    runtimeVersion: "3.13"
+    runtime: wasm
+    runtimeVersion: wasip2
 workflow:
   name: multi-model-review
-  version: "1.0.0"
+  version: 1.0.0
   phases:
     build:
       service: build
@@ -42,13 +42,13 @@ workflow:
     publish_pr:
       service: publish_pr
       requires:
-        - build
+      - build
       mode: sync_lambda
       scope: root
     reviewer_a:
       service: reviewer_a
       requires:
-        - publish_pr
+      - publish_pr
       type: async_tool
       tool: model-reviewer-alpha
       mode: async_sqs
@@ -65,7 +65,7 @@ workflow:
     reviewer_b:
       service: reviewer_b
       requires:
-        - publish_pr
+      - publish_pr
       type: async_tool
       tool: model-reviewer-beta
       mode: async_sqs
@@ -82,21 +82,21 @@ workflow:
     decision:
       service: decision
       requires:
-        - reviewer_a
-        - reviewer_b
+      - reviewer_a
+      - reviewer_b
       mode: sync_lambda
       scope: root
       outcomes:
         approved:
           next:
-            - human_gate
+          - human_gate
         changes_requested:
           rerun_phase: build
           max_loops: 9
     human_gate:
       service: human_gate
       requires:
-        - decision
+      - decision
       mode: sync_lambda
       scope: root
       terminal: true

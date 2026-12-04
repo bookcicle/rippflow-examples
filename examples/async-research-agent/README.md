@@ -8,7 +8,8 @@ Demonstrates a long-running AI research and publication pipeline with:
 
 ## Files
 
-- `workflow.yaml` / `workflow.json` — Async research workflow definition
+- `workflow.yaml` / `workflow.json` — Async research workflow definition (`default_group: wasm-micro`)
+- `handlers.json` — Binds `ingest-corpus` and `publish-brief` to `../wasm-guests/dist/classic_rust.wasm` (`wasm-micro`, `httpOutbound: false`) and `deep-research` to an external `async_tool` launcher
 - `customer_async_handler.rs` — Reference JSON callback payload builder
 
 ## Validate & Inspect Controls

@@ -2,19 +2,64 @@
   "version": 1,
   "handlers": {
     "ffmpeg.transcode_h264": {
-      "cwd": "../..",
-      "command": ["python3", "examples/python/handler.py"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/classic_rust.wasm",
+      "wasmSha256": "d3629902b87187774b6a463299eb0398b94ccdcafbcc175adc2bc9a342bad08f",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "audio.check_lufs": {
-      "cwd": "../..",
-      "command": ["python3", "examples/python/handler.py"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/classic_rust.wasm",
+      "wasmSha256": "d3629902b87187774b6a463299eb0398b94ccdcafbcc175adc2bc9a342bad08f",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "hls.build_master_playlist": {
-      "cwd": "../..",
-      "command": ["python3", "examples/python/handler.py"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/classic_rust.wasm",
+      "wasmSha256": "d3629902b87187774b6a463299eb0398b94ccdcafbcc175adc2bc9a342bad08f",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     }
   }
 }

@@ -19,7 +19,9 @@ from .phases import (
     handle_human_gate_async,
     handle_local_test_suite_async,
     handle_prepare_workspace,
+    handle_prepare_workspace_async,
     handle_publish_summary,
+    handle_publish_summary_async,
     handle_route_review_outcome,
     handle_route_test_outcome,
     run_detached_async_worker,
@@ -49,7 +51,11 @@ def dispatch_main(argv: list[str], *, repo_root: Path) -> int:
     try:
         envelope: dict[str, Any] = json.loads(raw_bytes.decode("utf-8"))
         if phase_name == "prepare_workspace":
-            out = handle_prepare_workspace(envelope, repo_root)
+            out = (
+                handle_prepare_workspace_async(envelope, repo_root)
+                if "callbackUrl" in envelope
+                else handle_prepare_workspace(envelope, repo_root)
+            )
         elif phase_name == "bind_shard":
             out = handle_bind_shard(envelope, repo_root)
         elif phase_name == "author_pr":
@@ -65,7 +71,11 @@ def dispatch_main(argv: list[str], *, repo_root: Path) -> int:
         elif phase_name == "human_gate":
             out = handle_human_gate_async(envelope, repo_root)
         elif phase_name == "publish_summary":
-            out = handle_publish_summary(envelope, repo_root)
+            out = (
+                handle_publish_summary_async(envelope, repo_root)
+                if "callbackUrl" in envelope
+                else handle_publish_summary(envelope, repo_root)
+            )
         else:
             raise ValueError(f"Unknown handler phase '{phase_name}'")
     except Exception as exc:

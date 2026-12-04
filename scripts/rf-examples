@@ -105,6 +105,37 @@ APPS = {
     },
 }
 
+CLASSIC_WASM_DIR = REPO_ROOT / "examples" / "wasm-guests"
+CLASSIC_WASM_RUST_GUESTS = [
+    ("classic-rust", "classic-examples-rust-wasm", "classic_rust.wasm", "dist/classic_rust.wasm"),
+    ("edge-wasm", "edge-examples-wasm", "edge_wasm.wasm", "dist/edge_wasm.wasm"),
+    ("cloud-connectors", "cloud-connectors-wasm", "cloud_connectors.wasm", "dist/cloud_connectors.wasm"),
+    ("dev-automation", "dev-automation-wasm", "dev_automation.wasm", "dist/dev_automation.wasm"),
+]
+CLASSIC_WASM_TS_GUESTS = [
+    ("classic-ts", "dist/classic_ts.wasm"),
+]
+CLASSIC_EXAMPLE_VALIDATIONS = [
+    ("examples/hello", ["workflow.json", "workflow.yaml"], "handlers.json", False, False),
+    ("examples/polyglot", ["polyglot.workflow.json", "polyglot.workflow.yaml"], "polyglot.handlers.json", False, False),
+    ("examples/media", ["media.workflow.json", "media.workflow.yaml"], "media.handlers.json", False, False),
+    ("examples/resume", ["resume.workflow.json", "resume.workflow.yaml"], "resume.handlers.json", False, False),
+    ("examples/failure", ["failure.workflow.json", "failure.workflow.yaml"], "failure.handlers.json", False, False),
+    ("examples/fintech-reconciliation", ["workflow.json", "workflow.yaml"], "handlers.json", False, False),
+    ("examples/edge-native/sensor", ["workflow.json"], "handlers.json", False, False),
+    ("examples/edge-native/vision", ["workflow.json"], "handlers.json", False, False),
+    ("examples/edge-native/document", ["workflow.json"], "handlers.json", False, False),
+    ("examples/edge-native/recovery", ["workflow.json"], "handlers.json", False, False),
+    ("examples/scoped-iam", ["workflow.json", "workflow.yaml"], "handlers.json", False, False),
+    ("examples/s3-pipeline", ["workflow.json", "workflow.yaml"], "handlers.json", False, False),
+    ("examples/async-research-agent", ["workflow.json", "workflow.yaml"], "handlers.json", False, False),
+    ("examples/local-async-tools", ["workflow.json"], "handlers.json", True, False),
+    ("examples/multi-model-review", ["workflows/review.yaml"], "handlers.json", True, False),
+    ("examples/pr-pipeline", ["workflow.yaml"], "handlers.json", False, True),
+    ("examples/release-train", ["workflow.yaml"], "handlers.json", False, True),
+    ("examples/nightwatch", ["workflow.yaml"], "handlers.json", False, True),
+]
+
 
 def find_rippflow_optional() -> str | None:
     env_bin = os.environ.get("RIPPFLOW_BIN")
@@ -441,6 +472,210 @@ def write_certified_digests_manifest(all_built: list[dict]):
     print(f"==> Updated certified digest manifest: {CERTIFIED_DIGESTS_PATH}")
 
 
+def get_classic_pinned_handler_digests() -> dict[str, set[str]]:
+    """Returns mapping of 'dist/<file>.wasm' under examples/wasm-guests -> set of pinned digests across examples/**/*handlers*.json."""
+    out: dict[str, set[str]] = {}
+    dist_dir = (CLASSIC_WASM_DIR / "dist").resolve()
+    for hfile in sorted((REPO_ROOT / "examples").rglob("*handlers*.json")):
+        if "node_modules" in hfile.parts or ".runs" in hfile.parts:
+            continue
+        data = json.loads(hfile.read_text())
+        for _svc, hspec in data.get("handlers", {}).items():
+            if "wasm" in hspec:
+                resolved = (hfile.parent / hspec["wasm"]).resolve()
+                if resolved.parent == dist_dir:
+                    rel = f"dist/{resolved.name}"
+                    out.setdefault(rel, set()).add(hspec.get("wasmSha256", ""))
+    return out
+
+
+def sync_classic_handler_pins(allowed_rels: set[str] | None = None) -> list[dict]:
+    """Updates wasmSha256 in examples/**/*handlers*.json for artifacts under examples/wasm-guests/dist/."""
+    diffs = []
+    dist_dir = (CLASSIC_WASM_DIR / "dist").resolve()
+    for hfile in sorted((REPO_ROOT / "examples").rglob("*handlers*.json")):
+        if "node_modules" in hfile.parts or ".runs" in hfile.parts:
+            continue
+        data = json.loads(hfile.read_text())
+        changed = False
+        for svc, hspec in data.get("handlers", {}).items():
+            if "wasm" in hspec:
+                wpath = (hfile.parent / hspec["wasm"]).resolve()
+                if wpath.parent != dist_dir:
+                    continue
+                rel = f"dist/{wpath.name}"
+                if allowed_rels is not None and rel not in allowed_rels:
+                    continue
+                if wpath.is_file():
+                    digest = sha256_file(wpath)
+                    old = hspec.get("wasmSha256")
+                    if old != digest:
+                        hspec["wasmSha256"] = digest
+                        changed = True
+                        diffs.append({
+                            "manifest": str(hfile.relative_to(REPO_ROOT)),
+                            "service": svc,
+                            "wasm": rel,
+                            "oldSha256": old,
+                            "newSha256": digest,
+                        })
+        if changed:
+            hfile.write_text(json.dumps(data, indent=2) + "\n")
+    return diffs
+
+
+def build_classic_wasm_guests(
+    certified_map: dict,
+    refresh_pins: bool = False,
+    sync_wizer_pins: bool = False,
+    clean_npm: bool = False,
+    skip_cli_validate: bool = False,
+) -> list[dict]:
+    rippflow = None if skip_cli_validate else find_rippflow()
+    pinned_handlers = get_classic_pinned_handler_digests()
+    rust_env = {"RUSTFLAGS": reproducible_rustflags()}
+    artifacts_built: list[dict] = []
+    mismatches: list[str] = []
+
+    print(f"==> Building classic/edge/cloud/dev-automation WASM guests ({CLASSIC_WASM_DIR})...")
+    for _guest_sub, pkg_name, crate_wasm, out_rel in CLASSIC_WASM_RUST_GUESTS:
+        out_path = CLASSIC_WASM_DIR / out_rel
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        run_cmd(
+            [
+                "cargo",
+                "build",
+                "--locked",
+                "--target",
+                "wasm32-wasip2",
+                "--release",
+                "--manifest-path",
+                str(REPO_ROOT / "Cargo.toml"),
+                "-p",
+                pkg_name,
+            ],
+            cwd=REPO_ROOT,
+            env=rust_env,
+            require_rippflow=not skip_cli_validate,
+        )
+        built_wasm = REPO_ROOT / "target" / "wasm32-wasip2" / "release" / crate_wasm
+        if not built_wasm.is_file():
+            raise RuntimeError(f"Expected compiled Rust WASM artifact missing: {built_wasm}")
+        shutil.copy2(built_wasm, out_path)
+        digest = sha256_file(out_path)
+        if rippflow is not None:
+            run_cmd([rippflow, "wasm", "validate", str(out_path), "--sha256", digest, "--json"], capture=True)
+
+        artifact_key = f"examples-wasm:{out_rel}"
+        cert_entry = (certified_map.get("artifacts") or {}).get(artifact_key)
+        expected_manifest_digests = pinned_handlers.get(out_rel, set())
+
+        if not refresh_pins:
+            if not cert_entry:
+                mismatches.append(
+                    f"[RUST] {artifact_key}: missing entry in certification/certified-wasm-digests.json (actual={digest})"
+                )
+            elif cert_entry.get("certifiedWasmSha256") != digest:
+                mismatches.append(
+                    f"[RUST] {artifact_key}: freshly built SHA-256 {digest} != certified {cert_entry.get('certifiedWasmSha256')}"
+                )
+            if not expected_manifest_digests or expected_manifest_digests != {digest}:
+                mismatches.append(
+                    f"[RUST] {artifact_key}: freshly built SHA-256 {digest} != examples/**/handlers*.json pinned {sorted(expected_manifest_digests)}"
+                )
+
+        artifacts_built.append({
+            "key": artifact_key,
+            "app": "examples-wasm",
+            "artifact": out_rel,
+            "language": "rust-wasm32-wasip2",
+            "reproducibility": "strict_sha256_bit_reproducible",
+            "bytes": out_path.stat().st_size,
+            "certifiedWasmSha256": digest,
+        })
+        print(f"    [rust-wasm] examples/wasm-guests/{out_rel}: {out_path.stat().st_size} bytes (sha256={digest[:16]}...)")
+
+    ts_rels_for_sync: set[str] = set()
+    for guest_sub, out_rel in CLASSIC_WASM_TS_GUESTS:
+        gdir = CLASSIC_WASM_DIR / guest_sub
+        out_path = CLASSIC_WASM_DIR / out_rel
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        lockfile = gdir / "package-lock.json"
+        if not lockfile.is_file():
+            raise SystemExit(
+                f"ERROR: Missing locked npm dependency file {lockfile}. Refusing unlocked npm install."
+            )
+        if clean_npm or not (gdir / "node_modules").is_dir():
+            run_cmd(["npm", "ci", "--no-audit", "--no-fund"], cwd=gdir, require_rippflow=not skip_cli_validate)
+
+        lock_sha = sha256_file(lockfile)
+        src_bundle_sha = compute_ts_source_bundle_sha256(gdir)
+        run_cmd(["node", "build.mjs"], cwd=gdir, require_rippflow=not skip_cli_validate)
+        digest = sha256_file(out_path)
+        if rippflow is not None:
+            run_cmd([rippflow, "wasm", "validate", str(out_path), "--sha256", digest, "--json"], capture=True)
+
+        artifact_key = f"examples-wasm:{out_rel}"
+        cert_entry = (certified_map.get("artifacts") or {}).get(artifact_key)
+        if not refresh_pins:
+            if not cert_entry:
+                mismatches.append(
+                    f"[TS] {artifact_key}: missing entry in certification/certified-wasm-digests.json"
+                )
+            else:
+                if cert_entry.get("packageLockSha256") != lock_sha:
+                    mismatches.append(
+                        f"[TS] {artifact_key}: package-lock.json SHA-256 {lock_sha} != certified {cert_entry.get('packageLockSha256')}"
+                    )
+                if cert_entry.get("certifiedSourceBundleSha256") != src_bundle_sha:
+                    mismatches.append(
+                        f"[TS] {artifact_key}: source+WIT+lockfile bundle SHA-256 {src_bundle_sha} != certified {cert_entry.get('certifiedSourceBundleSha256')}"
+                    )
+
+        ts_rels_for_sync.add(out_rel)
+        artifacts_built.append({
+            "key": artifact_key,
+            "app": "examples-wasm",
+            "artifact": out_rel,
+            "language": "typescript-componentize-js",
+            "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
+            "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
+            "bytes": out_path.stat().st_size,
+            "packageLockSha256": lock_sha,
+            "certifiedSourceBundleSha256": src_bundle_sha,
+            "lastValidatedWasmSha256": digest,
+        })
+        print(
+            f"    [ts-wasm]   examples/wasm-guests/{out_rel}: {out_path.stat().st_size} bytes "
+            f"(srcBundle={src_bundle_sha[:16]}..., wizerWasm={digest[:16]}...)"
+        )
+
+    if mismatches:
+        msg = "\n  - ".join(mismatches)
+        raise SystemExit(
+            f"ERROR: Certified digest verification FAILED BEFORE any pin refresh for 'examples-wasm':\n  - {msg}\n"
+            "If you intentionally changed guest source code or locked dependencies, re-run with "
+            "`scripts/rf-examples build --refresh-pins` and re-run full certification."
+        )
+
+    if refresh_pins:
+        diffs = sync_classic_handler_pins(allowed_rels=None)
+        for d in diffs:
+            print(
+                f"    [pin-refresh] {d['manifest']} ({d['service']}): "
+                f"{str(d['oldSha256'])[:16]}... -> {d['newSha256'][:16]}..."
+            )
+    elif sync_wizer_pins and ts_rels_for_sync:
+        diffs = sync_classic_handler_pins(allowed_rels=ts_rels_for_sync)
+        for d in diffs:
+            print(
+                f"    [wizer-pin-sync] {d['manifest']} ({d['service']}): "
+                f"{str(d['oldSha256'])[:16]}... -> {d['newSha256'][:16]}..."
+            )
+
+    return artifacts_built
+
+
 def cmd_build(args):
     if args.refresh_pins and args.verify_certified_digests:
         raise SystemExit("ERROR: --refresh-pins and --verify-certified-digests are mutually exclusive.")
@@ -448,14 +683,10 @@ def cmd_build(args):
         raise SystemExit("ERROR: --refresh-pins requires rippflow CLI validation (cannot combine with --skip-cli-validate).")
     build_shared(require_rippflow=not args.skip_cli_validate)
     certified_map = load_certified_digests()
-    targets = list(APPS.keys()) if args.app == "all" else [args.app]
     all_built: list[dict] = []
-    for name in targets:
-        if name not in APPS:
-            raise SystemExit(f"Unknown app '{name}'. Valid: {', '.join(APPS.keys())}")
+    if args.app == "examples-wasm":
         all_built.extend(
-            build_app(
-                name,
+            build_classic_wasm_guests(
                 certified_map=certified_map,
                 refresh_pins=args.refresh_pins,
                 sync_wizer_pins=args.sync_wizer_pins,
@@ -463,10 +694,35 @@ def cmd_build(args):
                 skip_cli_validate=args.skip_cli_validate,
             )
         )
+    else:
+        targets = list(APPS.keys()) if args.app == "all" else [args.app]
+        for name in targets:
+            if name not in APPS:
+                raise SystemExit(f"Unknown app '{name}'. Valid: {', '.join(list(APPS.keys()) + ['examples-wasm'])}")
+            all_built.extend(
+                build_app(
+                    name,
+                    certified_map=certified_map,
+                    refresh_pins=args.refresh_pins,
+                    sync_wizer_pins=args.sync_wizer_pins,
+                    clean_npm=args.clean_npm,
+                    skip_cli_validate=args.skip_cli_validate,
+                )
+            )
+        if args.app == "all":
+            all_built.extend(
+                build_classic_wasm_guests(
+                    certified_map=certified_map,
+                    refresh_pins=args.refresh_pins,
+                    sync_wizer_pins=args.sync_wizer_pins,
+                    clean_npm=args.clean_npm,
+                    skip_cli_validate=args.skip_cli_validate,
+                )
+            )
     if args.refresh_pins and args.app == "all":
         write_certified_digests_manifest(all_built)
     print(
-        "OK: All shared tools and WASM guest components compiled, validated, and checked against certified digests."
+        f"OK: All shared tools and {len(all_built)} WASM guest components compiled, validated, and checked against certified digests."
     )
 
 
@@ -514,6 +770,33 @@ def cmd_validate(_args):
                 run_cmd([rippflow, "controls", "validate", str(cwf), "--json"], cwd=app_dir, capture=True)
         results.append({"app": name, "status": "VALID"})
         print(f"  [PASS] {name}: workflows, handlers, doctor, wasm-validate, and pinned SHA-256 verified")
+
+    for rel_dir, workflows, handlers_name, is_project, has_controls in CLASSIC_EXAMPLE_VALIDATIONS:
+        ex_dir = REPO_ROOT / rel_dir
+        handlers_path = ex_dir / handlers_name
+        handlers = json.loads(handlers_path.read_text())
+        for svc, hspec in handlers.get("handlers", {}).items():
+            if "wasm" in hspec:
+                wpath = (ex_dir / hspec["wasm"]).resolve()
+                digest = sha256_file(wpath)
+                pinned = hspec.get("wasmSha256", "")
+                if pinned and pinned != digest:
+                    raise SystemExit(
+                        f"SHA-256 mismatch in {rel_dir}/{handlers_name} for {svc}: pinned={pinned}, actual={digest}"
+                    )
+                run_cmd([rippflow, "wasm", "validate", str(wpath), "--sha256", digest, "--json"], capture=True)
+        if is_project:
+            run_cmd([rippflow, "validate"], cwd=ex_dir, capture=True)
+        else:
+            for wf_name in workflows:
+                wf_path = ex_dir / wf_name
+                run_cmd([rippflow, "validate", str(wf_path), "--handlers", str(handlers_path)], cwd=ex_dir, capture=True)
+        run_cmd([rippflow, "doctor", "--handlers", str(handlers_path)], cwd=ex_dir, capture=True)
+        if has_controls:
+            run_cmd([rippflow, "controls", "validate", str(ex_dir / workflows[0]), "--json"], cwd=ex_dir, capture=True)
+        results.append({"app": rel_dir, "status": "VALID"})
+        print(f"  [PASS] {rel_dir}: workflows, handlers, doctor, wasm-validate, and pinned SHA-256 verified")
+
     print(json.dumps({"ok": True, "validated": results}, indent=2))
 
 

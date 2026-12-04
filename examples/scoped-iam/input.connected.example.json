@@ -1,0 +1,6 @@
+{
+  "connectorMode": "connected",
+  "proxyUrl": "http://127.0.0.1:4570/v1/roles/orders-reader",
+  "table": "app-orders",
+  "orderId": "order-123"
+}

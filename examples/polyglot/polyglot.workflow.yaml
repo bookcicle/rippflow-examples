@@ -1,6 +1,6 @@
 name: mixed-polyglot-pipeline
 version: 2.0.0
-default_group: python-standard
+default_group: wasm-micro
 phases:
   ingest-packet:
     requires: []
@@ -8,19 +8,19 @@ phases:
     scope: root
     inputs:
       simulated: true
-    group: rust-light
+    group: wasm-micro
   parse-statement:
     requires:
-      - ingest-packet
+    - ingest-packet
     service: simulated.ocr_extract
     scope: per_shard
     inputs:
       dpi: 300
       simulated: true
-    group: python-standard
+    group: wasm-micro
   verify-balance:
     requires:
-      - parse-statement
+    - parse-statement
     service: simulated.balance_auditor
     scope: per_shard
     outcomes:
@@ -32,11 +32,11 @@ phases:
         override_inputs:
           dpi: 600
           high_accuracy_table_mode: true
-    group: node-standard
+    group: wasm-micro
   emit-underwriting-summary:
     requires:
-      - verify-balance
+    - verify-balance
     service: simulated.underwriter_summary
     scope: fan_in_all
     terminal: true
-    group: java-standard
+    group: wasm-micro

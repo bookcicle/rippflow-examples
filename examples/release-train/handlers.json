@@ -2,62 +2,154 @@
   "version": 1,
   "handlers": {
     "detect_drift": {
-      "command": ["python3", "scripts/dispatch.py", "detect_drift"],
-      "timeoutSeconds": 60,
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "detect_drift"
+      ],
+      "timeoutSeconds": 30,
       "environments": {
         "local": {
-          "env": { "AI_CHANGELOG_DEFAULT": "enabled" }
+          "env": {
+            "AI_CHANGELOG_DEFAULT": "enabled"
+          }
         },
         "cloud": {
-          "env": { "AI_CHANGELOG_DEFAULT": "disabled" }
+          "env": {
+            "AI_CHANGELOG_DEFAULT": "disabled"
+          }
         }
       }
     },
     "bind_shard": {
-      "command": ["python3", "scripts/dispatch.py", "bind_shard"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/dev_automation.wasm",
+      "wasmSha256": "bb58ec8ade9c95d50b3fb31042b04048c58e91dee16bd46eaa98edd98137b9e0",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "bump_and_changelog": {
-      "command": ["python3", "scripts/dispatch.py", "bump_and_changelog"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "bump_and_changelog"
+      ],
       "timeoutSeconds": 30,
       "environments": {
         "local": {
-          "command": ["python3", "scripts/dispatch.py", "bump_and_changelog", "--tier=local"],
-          "env": { "AI_CHANGELOG_DEFAULT": "enabled" }
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "bump_and_changelog",
+            "--tier=local"
+          ],
+          "env": {
+            "AI_CHANGELOG_DEFAULT": "enabled"
+          }
         },
         "cloud": {
-          "command": ["python3", "scripts/dispatch.py", "bump_and_changelog", "--tier=cloud"],
-          "env": { "AI_CHANGELOG_DEFAULT": "disabled" }
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "bump_and_changelog",
+            "--tier=cloud"
+          ],
+          "env": {
+            "AI_CHANGELOG_DEFAULT": "disabled"
+          }
         }
       }
     },
     "verify_build_and_checksums": {
-      "command": ["python3", "scripts/dispatch.py", "verify_build_and_checksums"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "verify_build_and_checksums"
+      ],
       "timeoutSeconds": 30,
       "environments": {
         "local": {
-          "command": ["python3", "scripts/dispatch.py", "verify_build_and_checksums", "--tier=local"]
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "verify_build_and_checksums",
+            "--tier=local"
+          ]
         },
         "cloud": {
-          "command": ["python3", "scripts/dispatch.py", "verify_build_and_checksums", "--tier=cloud"]
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "verify_build_and_checksums",
+            "--tier=cloud"
+          ]
         }
       }
     },
     "release_signoff_gate": {
-      "command": ["python3", "scripts/dispatch.py", "release_signoff_gate"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "release_signoff_gate"
+      ],
       "timeoutSeconds": 30,
       "environments": {
         "local": {
-          "command": ["python3", "scripts/dispatch.py", "release_signoff_gate", "--tier=local"]
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "release_signoff_gate",
+            "--tier=local"
+          ]
         },
         "cloud": {
-          "command": ["python3", "scripts/dispatch.py", "release_signoff_gate", "--tier=cloud"]
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "release_signoff_gate",
+            "--tier=cloud"
+          ]
         }
       }
     },
     "publish_and_sync_docs": {
-      "command": ["python3", "scripts/dispatch.py", "publish_and_sync_docs"],
-      "timeoutSeconds": 60
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "publish_and_sync_docs"
+      ],
+      "timeoutSeconds": 30,
+      "environments": {
+        "local": {
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "publish_and_sync_docs",
+            "--tier=local"
+          ]
+        },
+        "cloud": {
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "publish_and_sync_docs",
+            "--tier=cloud"
+          ]
+        }
+      }
     }
   }
 }

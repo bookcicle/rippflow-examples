@@ -1,6 +1,6 @@
 name: deliberate-failure-retry
 version: 2.0.0
-default_group: python-standard
+default_group: wasm-micro
 phases:
   process-item:
     requires: []
@@ -10,11 +10,11 @@ phases:
       simulated: true
       strict: true
     sla:
-      timeout_secs: 60
+      timeout_secs: 5
       max_attempts: 2
   audit-item:
     requires:
-      - process-item
+    - process-item
     service: simulated.auditor
     scope: per_shard
     outcomes:
@@ -28,7 +28,7 @@ phases:
           fallback_mode: true
   finalize-batch:
     requires:
-      - audit-item
+    - audit-item
     service: simulated.finalizer
     scope: fan_in_all
     mode: sync_lambda

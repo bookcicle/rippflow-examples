@@ -1,23 +1,23 @@
 {
   "apiVersion": "rippflow.dev/v1",
   "kind": "Workflow",
-  "defaultGroup": "python-light",
+  "defaultGroup": "wasm-micro",
   "handlers": {
     "build": {
-      "runtime": "python",
-      "runtimeVersion": "3.13"
+      "runtime": "wasm",
+      "runtimeVersion": "wasip2"
     },
     "review_a": {
-      "runtime": "python",
-      "runtimeVersion": "3.13"
+      "runtime": "wasm",
+      "runtimeVersion": "wasip2"
     },
     "review_b": {
-      "runtime": "python",
-      "runtimeVersion": "3.13"
+      "runtime": "wasm",
+      "runtimeVersion": "wasip2"
     },
     "finish": {
-      "runtime": "python",
-      "runtimeVersion": "3.13"
+      "runtime": "wasm",
+      "runtimeVersion": "wasip2"
     }
   },
   "workflow": {

@@ -1,7 +1,7 @@
 {
   "name": "resume-analysis",
   "version": "2.0.0",
-  "default_group": "python-standard",
+  "default_group": "wasm-micro",
   "phases": {
     "resume-analysis": {
       "requires": [],

@@ -2,12 +2,14 @@ name: Examples Validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/wasm-examples]
   pull_request:
 
 jobs:
   validate-examples:
     runs-on: ubuntu-latest
+    env:
+      PINNED_RUST_TOOLCHAIN: "1.100.1"
     steps:
       - uses: actions/checkout@v4
 
@@ -19,54 +21,27 @@ jobs:
       - name: Install PyYAML
         run: pip install pyyaml
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - name: Set up locked Rust toolchain (${{ env.PINNED_RUST_TOOLCHAIN }})
+        uses: dtolnay/rust-toolchain@master
         with:
-          node-version: "22"
+          toolchain: ${{ env.PINNED_RUST_TOOLCHAIN }}
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
+      - name: Run Rust workspace unit tests (all 12 WASM guest crates)
+        run: cargo test --locked --workspace
 
-      - name: Build and test Rust handlers
-        run: |
-          cargo build --locked --bins
-          cargo test --locked --workspace
-
-      - name: Compile Java handler and run polyglot handler smoke suite
-        run: |
-          javac examples/java/RippflowHandler.java
-          python3 - <<'PY'
-          import json, subprocess
-
-          handlers = [
-              ["./target/debug/rust-example-handler"],
-              ["python3", "examples/python/handler.py"],
-              ["node", "examples/node/handler.mjs"],
-              ["java", "-cp", "examples/java", "RippflowHandler"],
-          ]
-          for cmd in handlers:
-              r0 = subprocess.run(cmd, input=json.dumps({"requestId": "ci", "phase": "audit-item", "shard": "recoverable-item.bin", "loopCount": 0}), text=True, capture_output=True, check=True)
-              assert json.loads(r0.stdout)["outcome"] == "rework", (cmd, r0.stdout)
-              r1 = subprocess.run(cmd, input=json.dumps({"requestId": "ci", "phase": "audit-item", "shard": "recoverable-item.bin", "loopCount": 1}), text=True, capture_output=True, check=True)
-              assert json.loads(r1.stdout)["outcome"] == "completed", (cmd, r1.stdout)
-              rf = subprocess.run(cmd, input=json.dumps({"requestId": "ci", "phase": "process-item", "shard": "fatal-crash.bin", "loopCount": 0}), text=True, capture_output=True)
-              assert rf.returncode != 0, (cmd, rf.returncode)
-          print("All 4 polyglot handlers passed recoverable + fatal smoke checks")
-          PY
-          rm -f examples/java/*.class
-
-      - name: Validate JSON/YAML syntax and paired workflow equivalence
+      - name: Validate JSON/YAML syntax, paired workflow equivalence, and 100% WASM-only contract
         run: |
           python3 - <<'PY'
           import json, pathlib, yaml
 
           for p in sorted(pathlib.Path("examples").rglob("*.json")):
-              json.loads(p.read_text())
+              if "node_modules" in p.parts:
+                  continue
+              json.loads(p.read_text(encoding="utf-8"))
           for p in sorted(pathlib.Path("examples").rglob("*.yaml")):
-              yaml.safe_load(p.read_text())
+              if "node_modules" in p.parts:
+                  continue
+              yaml.safe_load(p.read_text(encoding="utf-8"))
 
           pairs = [
               ("examples/polyglot/polyglot.workflow.json", "examples/polyglot/polyglot.workflow.yaml"),
@@ -76,21 +51,69 @@ jobs:
               ("examples/fintech-reconciliation/workflow.json", "examples/fintech-reconciliation/workflow.yaml"),
               ("examples/hello/workflow.json", "examples/hello/workflow.yaml"),
               ("examples/scoped-iam/workflow.json", "examples/scoped-iam/workflow.yaml"),
+              ("examples/s3-pipeline/workflow.json", "examples/s3-pipeline/workflow.yaml"),
               ("examples/async-research-agent/workflow.json", "examples/async-research-agent/workflow.yaml"),
           ]
           for jp, yp in pairs:
-              j = json.loads(pathlib.Path(jp).read_text())
-              y = yaml.safe_load(pathlib.Path(yp).read_text())
+              j = json.loads(pathlib.Path(jp).read_text(encoding="utf-8"))
+              y = yaml.safe_load(pathlib.Path(yp).read_text(encoding="utf-8"))
               assert j == y, f"Mismatch between {jp} and {yp}"
-          print(f"Verified {len(pairs)} JSON/YAML workflow pairs")
+
+          # 100% WASM-only architecture guard: zero removed legacy handler dirs/files
+          for legacy in ("handlers", "examples/python", "examples/node", "examples/java", "examples/native-handlers"):
+              assert not pathlib.Path(legacy).exists(), f"Legacy non-WASM path still exists: {legacy}"
+
+          # 100% WASM-only architecture guard: zero legacy runtime groups in workflows or catalogs
+          legacy_groups = {"python-light", "python-standard", "node-standard", "java-standard", "rust-light", "rust-standard"}
+          for root in ("ai", "deterministic", "examples"):
+              for p in sorted(pathlib.Path(root).rglob("*")):
+                  if not p.is_file() or "node_modules" in p.parts or "target" in p.parts:
+                      continue
+                  if p.name.endswith((".workflow.json", ".workflow.yaml", "workflow.json", "workflow.yaml", "workflow.edge.json", "workflow.offline.json", "workflow.remediation.yaml", "installed-groups.json")) or p.parts[-2:] == ("workflows", "review.yaml"):
+                      doc = json.loads(p.read_text(encoding="utf-8")) if p.suffix == ".json" else yaml.safe_load(p.read_text(encoding="utf-8"))
+                      text = json.dumps(doc)
+                      for grp in legacy_groups:
+                          assert f'"{grp}"' not in text, f"Legacy runtime group '{grp}' found in {p}"
+
+          # Every non-async_tool phase in every workflow with *handlers*.json MUST bind to a wasm-micro component
+          for hpath in sorted(pathlib.Path("examples").rglob("*handlers*.json")):
+              if "node_modules" in hpath.parts:
+                  continue
+              hdoc = json.loads(hpath.read_text(encoding="utf-8"))
+              ex_dir = hpath.parent
+              wf_candidates = (
+                  list(ex_dir.glob("*.workflow.yaml"))
+                  + list(ex_dir.glob("workflow.yaml"))
+                  + list(ex_dir.glob("workflow.json"))
+                  + list((ex_dir / "workflows").glob("*.yaml"))
+              )
+              if not wf_candidates:
+                  continue
+              wf_raw = wf_candidates[0]
+              wf = json.loads(wf_raw.read_text(encoding="utf-8")) if wf_raw.suffix == ".json" else yaml.safe_load(wf_raw.read_text(encoding="utf-8"))
+              phases = (wf.get("workflow") or wf).get("phases") or {}
+              phase_entries = phases.items() if isinstance(phases, dict) else [(p.get("id") or "", p) for p in phases if isinstance(p, dict)]
+              async_services = {
+                  str(p.get("service") or p.get("handler") or pname)
+                  for pname, p in phase_entries
+                  if isinstance(p, dict) and p.get("type") == "async_tool"
+              }
+              for svc, spec in (hdoc.get("handlers") or {}).items():
+                  if svc not in async_services:
+                      assert "wasm" in spec and "wasmSha256" in spec, f"Non-async_tool service '{svc}' in {hpath} must be a pinned WASM component"
+                      assert spec.get("runtimeGroup") == "wasm-micro", f"Service '{svc}' in {hpath} must use runtimeGroup=wasm-micro"
+
+          print(f"Verified {len(pairs)} JSON/YAML workflow pairs and 100% WASM-only contract across all examples")
           PY
 
-      - name: Run async-callback unit tests
-        run: python3 -m unittest discover -s examples/async-callback -p 'test_*.py'
+      - name: Run async-callback and AWS capability proxy unit tests
+        run: |
+          python3 -m unittest discover -s examples/async-callback -p 'test_*.py'
+          python3 -m unittest discover -s examples/wasm-guests -p 'test_*.py'
 
       - name: Verify public repository hygiene
         run: |
-          if grep -rnE '343016231641|rippflow-tasks-test|rippflow-local|git clone https://github\.com/bookcicle/rippflow-(core|runner|cli|starter|controller|orchestrator|docs)|mcp servers --json|operations list|--group-id' README.md examples handlers; then
+          if grep -rnE '343016231641|rippflow-tasks-test|rippflow-local|git clone https://github\.com/bookcicle/rippflow-(core|runner|cli|starter|controller|orchestrator|docs)|mcp servers --json|operations list|--group-id' README.md examples; then
             echo "Forbidden internal/invalid reference found in public repository"
             exit 1
           fi
@@ -105,8 +128,9 @@ jobs:
     steps:
       # Public PR checks remain strictly credential-free: zero private companion checkouts or tokens.
       # Full end-to-end certification against the private `rippflow` CLI (`scripts/rf-examples validate`,
-      # `scripts/test_async_llm_worker.py`, and `certification/run_certification_matrix.py`) runs from
-      # trusted private companion workflows and local clean-checkout certification runs.
+      # `scripts/test_classic_wasm_examples.py`, `scripts/test_async_llm_worker.py`, and
+      # `certification/run_certification_matrix.py`) runs from trusted private companion workflows
+      # and local clean-checkout certification runs.
       - name: Checkout rippflow-examples (clean checkout, zero prebuilt .wasm or node_modules)
         uses: actions/checkout@v4
 
@@ -129,14 +153,14 @@ jobs:
       - name: Install PyYAML
         run: pip install pyyaml
 
-      - name: Verify clean checkout has zero prebuilt portfolio .wasm artifacts or node_modules
+      - name: Verify clean checkout has zero prebuilt .wasm artifacts or node_modules
         run: |
-          test -z "$(find ai deterministic -name '*.wasm' -o -name 'node_modules')"
+          test -z "$(find ai deterministic examples -name '*.wasm' -o -name 'node_modules')"
 
-      - name: Clean-checkout locked build & fail-closed certified digest verification (credential-free)
+      - name: Clean-checkout locked build & fail-closed certified digest verification (all 16 WASM components)
         run: |
-          # Compiles shared host binaries, all 8 Rust wasm32-wasip2 components (--locked with
-          # canonical path remapping), and all 3 TS components (npm ci) and verifies digests against
+          # Compiles shared host binaries, all 12 Rust wasm32-wasip2 components (--locked with
+          # canonical path remapping), and all 4 TS components (npm ci) and verifies digests against
           # committed handlers*.json & certification/certified-wasm-digests.json BEFORE any refresh.
           scripts/rf-examples build --clean-npm --verify-certified-digests --skip-cli-validate
           git diff --exit-code
@@ -145,12 +169,13 @@ jobs:
         run: |
           cargo test --locked --release --manifest-path shared/Cargo.toml
 
-      - name: Run TypeScript WASM guest unit tests (all 3 polyglot apps)
+      - name: Run TypeScript WASM guest unit tests (all 4 TS WASM crates)
         run: |
           for dir in \
             ai/model-evaluation/guest-ts \
             ai/insurance-claims/guest-ts \
-            ai/software-supply-chain-security/guest-ts; do
+            ai/software-supply-chain-security/guest-ts \
+            examples/wasm-guests/classic-ts; do
             echo "==> npm test in $dir"
             (cd "$dir" && npm test)
           done
@@ -162,7 +187,7 @@ jobs:
 
           json_count = 0
           yaml_count = 0
-          for root in ("ai", "deterministic", "bindings", "certification"):
+          for root in ("ai", "deterministic", "examples", "bindings", "certification"):
               for p in sorted(pathlib.Path(root).rglob("*")):
                   if not p.is_file() or "node_modules" in p.parts or "target" in p.parts:
                       continue
@@ -172,11 +197,11 @@ jobs:
                   elif p.suffix in (".yaml", ".yml"):
                       yaml.safe_load(p.read_text(encoding="utf-8"))
                       yaml_count += 1
-          assert json_count >= 25 and yaml_count >= 5, (json_count, yaml_count)
-          print(f"Validated {json_count} JSON and {yaml_count} YAML portfolio manifests")
+          assert json_count >= 45 and yaml_count >= 15, (json_count, yaml_count)
+          print(f"Validated {json_count} JSON and {yaml_count} YAML manifests")
           PY
           if grep -rnE '343016231641|rfacb_v1_[A-Za-z0-9._-]{16,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|ASIA[0-9A-Z]{16}|AKIA[0-9A-Z]{16}|Bearer [A-Za-z0-9._-]{16,}' \
-            README.md ai/*/README.md docs/ASYNC-LLM-*.md bindings/ certification/async-llm-live-evidence.json scripts/rf-examples scripts/live_runner.py scripts/llm_async_launcher.py; then
+            README.md ai/*/README.md docs/ASYNC-LLM-*.md bindings/ certification/async-llm-live-evidence.json scripts/rf-examples scripts/live_runner.py scripts/llm_async_launcher.py scripts/test_classic_wasm_examples.py; then
             echo "Forbidden secret or internal account ID found in public portfolio files"
             exit 1
           fi

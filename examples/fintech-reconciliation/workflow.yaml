@@ -1,6 +1,6 @@
 name: fintech-statement-reconciliation
 version: 1.0.0
-default_group: python-standard
+default_group: wasm-micro
 phases:
   ingest-packet:
     requires: []
@@ -11,14 +11,14 @@ phases:
       source: s3://statement-uploads/q1-packet.zip
   parse-statement:
     requires:
-      - ingest-packet
+    - ingest-packet
     service: pdf.ocr_extract
     scope: per_shard
     inputs:
       dpi: 300
   verify-balance:
     requires:
-      - parse-statement
+    - parse-statement
     service: auditor.reconcile_math
     scope: per_shard
     outcomes:
@@ -32,7 +32,7 @@ phases:
           high_accuracy_table_mode: true
   emit-underwriting-summary:
     requires:
-      - verify-balance
+    - verify-balance
     service: underwriter.summarize
     scope: fan_in_all
     mode: sync_lambda
