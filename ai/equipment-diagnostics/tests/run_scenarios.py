@@ -24,10 +24,9 @@ import urllib.request
 APP_DIR = Path(__file__).resolve().parent.parent
 WORKTREE_ROOT = APP_DIR.parent.parent.parent
 RIPPFLOW = Path(
-    os.environ.get(
-        "RIPPFLOW",
-        str(WORKTREE_ROOT / "rippflow-cli/target/release/rippflow"),
-    )
+    os.environ.get("RIPPFLOW_BIN")
+    or os.environ.get("RIPPFLOW")
+    or str(WORKTREE_ROOT / "rippflow-cli/target/release/rippflow")
 )
 SHARED_BIN = WORKTREE_ROOT / "rippflow-examples/shared/target/release"
 MERIDIAN_GEN = SHARED_BIN / "meridian-gen"

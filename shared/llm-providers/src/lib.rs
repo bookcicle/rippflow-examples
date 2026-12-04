@@ -1,11 +1,17 @@
-//! Shared LLM provider abstraction for the four AI-enabled Rippflow WASM reference applications.
+//! Shared LLM provider abstraction for the AI-enabled Rippflow WASM reference applications.
 //!
-//! - Deterministic mock provider is ALWAYS the default for local dev & CI (zero paid keys).
-//! - Live OpenAI-compatible provider execution is fail-closed unless explicitly enabled via
-//!   `RIPPFLOW_EXAMPLES_ALLOW_LIVE_LLM=1` AND `RIPPFLOW_EXAMPLES_MAX_SPEND_USD` > 0.
-//! - Supports per-model pricing, per-provider concurrency tracking, structured JSON outputs,
-//!   idempotency/correlation caching (proving recovery does not duplicate completed LLM calls),
-//!   rate-limit (429), outage (503), and post-submission timeout accounting.
+//! - Deterministic mock provider is ALWAYS the default for local dev & CI (zero paid keys,
+//!   zero outbound calls, never auto-enabled by credentials in the environment).
+//! - Explicit per-run live mode (`--llm-mode live`) supports Amazon Bedrock (AWS SSO / default
+//!   credential chain + SigV4), Google Gemini, and OpenAI host-side inside `rf-broker`, with
+//!   hard request/token/spend ceilings, at most one retry per logical call, fail-closed startup
+//!   validation, and zero silent fallback to mock.
+
+pub mod live;
+
+pub use live::{
+    LiveLlmConfig, LiveLlmRuntime, LiveProviderKind, LlmExecutionMode, ResolvedLlmSummary,
+};
 
 use anyhow::{bail, Result};
 use budget_accounting::{AtomicBudgetLedger, ReconcileRequest, ReleaseRequest, ReserveRequest};
@@ -56,6 +62,10 @@ pub struct LlmUsage {
     pub completion_tokens: u64,
     pub total_tokens: u64,
     pub cost_micro_usd: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_measurement: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,6 +131,11 @@ struct ProviderState {
     idempotency_cache: BTreeMap<String, LlmResponse>,
     total_fresh_calls: u64,
     total_cache_hits: u64,
+    total_prompt_tokens: u64,
+    total_completion_tokens: u64,
+    total_tokens: u64,
+    malformed_output_count: u64,
+    halted_reason: Option<String>,
     call_log: Vec<Value>,
 }
 
@@ -129,6 +144,8 @@ pub struct DeterministicLlmBroker {
     state: Arc<Mutex<ProviderState>>,
     budget: Option<AtomicBudgetLedger>,
     faults: FaultInjector,
+    live: Option<LiveLlmRuntime>,
+    live_attempts_used: Arc<Mutex<u64>>,
 }
 
 impl DeterministicLlmBroker {
@@ -144,10 +161,260 @@ impl DeterministicLlmBroker {
                 idempotency_cache: BTreeMap::new(),
                 total_fresh_calls: 0,
                 total_cache_hits: 0,
+                total_prompt_tokens: 0,
+                total_completion_tokens: 0,
+                total_tokens: 0,
+                malformed_output_count: 0,
+                halted_reason: None,
                 call_log: Vec::new(),
             })),
             budget,
             faults,
+            live: None,
+            live_attempts_used: Arc::new(Mutex::new(0)),
+        }
+    }
+
+    pub fn new_with_live(
+        budget: Option<AtomicBudgetLedger>,
+        faults: FaultInjector,
+        live_cfg: &LiveLlmConfig,
+    ) -> Result<Self> {
+        let mut broker = Self::new(budget, faults);
+        if live_cfg.mode == LlmExecutionMode::Live {
+            broker.live = Some(LiveLlmRuntime::validate_and_build(live_cfg)?);
+        }
+        Ok(broker)
+    }
+
+    pub fn is_live_enabled(&self) -> bool {
+        self.live.is_some()
+    }
+
+    pub fn config_summary(&self) -> ResolvedLlmSummary {
+        match &self.live {
+            Some(rt) => rt.summary.clone(),
+            None => ResolvedLlmSummary::mock_default(),
+        }
+    }
+
+    pub fn set_swe_fixture_files(&self, files: BTreeMap<String, String>) {
+        if let Some(ref rt) = self.live {
+            rt.set_swe_fixture_files(files);
+        }
+    }
+
+    pub async fn invoke_async(
+        &self,
+        req: &LlmRequest,
+    ) -> std::result::Result<LlmResponse, LlmErrorResponse> {
+        // Check idempotency cache first (both mock and live honor crash-recovery idempotency!)
+        if let Some(ref idem) = req.idempotency_key {
+            let mut g = self.state.lock().expect("llm state lock");
+            if let Some(cached) = g.idempotency_cache.get(idem).cloned() {
+                let mut hit = cached;
+                hit.idempotency_cache_hit = true;
+                g.total_cache_hits += 1;
+                return Ok(hit);
+            }
+        }
+
+        let Some(ref rt) = self.live else {
+            // Mock mode: NEVER silently fake a response for a live provider request!
+            if !req.provider.trim().starts_with("mock-") {
+                return Err(LlmErrorResponse {
+                    status: 403,
+                    code: "LIVE_LLM_HOST_CAPABILITY_DENIED".into(),
+                    retryable: false,
+                    retry_after_ms: None,
+                    unknown_billing_outcome: false,
+                    message: format!(
+                        "broker is running in deterministic mock mode; refusing live provider '{}:{}'. Restart explicitly with --llm-mode live",
+                        req.provider, req.model
+                    ),
+                });
+            }
+            return self.invoke(req);
+        };
+
+        // Check halt latch (budget breach or unknown billing outcome halts all subsequent live calls!)
+        {
+            let g = self.state.lock().expect("llm state lock");
+            if let Some(ref reason) = g.halted_reason {
+                return Err(LlmErrorResponse {
+                    status: 402,
+                    code: "LIVE_LLM_HALTED".into(),
+                    retryable: false,
+                    retry_after_ms: None,
+                    unknown_billing_outcome: false,
+                    message: format!("live LLM submission halted: {reason}"),
+                });
+            }
+        }
+
+        // Validate target provider & model against explicit live configuration (never falls back to mock!)
+        let (provider_kind, resolved_model) = rt.resolve_target_for_request(req)?;
+
+        let op_id = req.idempotency_key.clone().unwrap_or_else(|| {
+            let mut h = Sha256::new();
+            h.update(provider_kind.as_str().as_bytes());
+            h.update(resolved_model.as_bytes());
+            h.update(req.prompt.as_bytes());
+            h.update(req.iteration.to_le_bytes());
+            format!("live-{}", &hex::encode(h.finalize())[..16])
+        });
+
+        let est_prompt_tokens = ((req.prompt.len() as u64) / 3).max(32);
+        let est_out_tokens = req
+            .max_output_tokens
+            .unwrap_or(rt.max_output_tokens)
+            .min(rt.max_output_tokens);
+        // Conservative upper-bound guardrail estimate strictly for fail-closed spending caps
+        // (NEVER reported as measured billed cost).
+        let guardrail_est_micro_usd = (est_prompt_tokens * 500 + est_out_tokens * 1_500)
+            .div_ceil(1_000)
+            .max(50);
+
+        if let Some(ref ledger) = self.budget {
+            let dec = ledger.reserve(ReserveRequest {
+                operation_id: op_id.clone(),
+                provider: provider_kind.as_str().to_string(),
+                model: resolved_model.clone(),
+                attempt: req.iteration.max(1),
+                estimated_micro_usd: guardrail_est_micro_usd,
+                estimated_tokens: est_prompt_tokens + est_out_tokens,
+            });
+            if !dec.admitted {
+                let mut g = self.state.lock().expect("llm state lock");
+                g.halted_reason = Some(format!("budget breach: {}", dec.reason));
+                return Err(LlmErrorResponse {
+                    status: 402,
+                    code: "BUDGET_EXHAUSTED".into(),
+                    retryable: false,
+                    retry_after_ms: None,
+                    unknown_billing_outcome: false,
+                    message: dec.reason,
+                });
+            }
+        }
+
+        let live_res = rt
+            .execute_live_request(req, provider_kind, &resolved_model, &self.live_attempts_used)
+            .await;
+
+        match live_res {
+            Ok(out) => {
+                let pt = out.prompt_tokens.unwrap_or(0);
+                let ct = out.completion_tokens.unwrap_or(0);
+                let tt = out.total_tokens.unwrap_or(pt + ct);
+                let usage_source = if out.total_tokens.is_some()
+                    || out.prompt_tokens.is_some()
+                    || out.completion_tokens.is_some()
+                {
+                    "provider_reported"
+                } else {
+                    "unknown"
+                };
+
+                if let Some(ref ledger) = self.budget {
+                    let guardrail_actual_micro_usd = (pt * 500 + ct * 1_500).div_ceil(1_000).max(1);
+                    let _ = ledger.reconcile(ReconcileRequest {
+                        operation_id: op_id.clone(),
+                        actual_micro_usd: guardrail_actual_micro_usd,
+                        actual_tokens: tt.max(1),
+                        note: Some(format!(
+                            "live {}:{}:{} (billed cost unknown; guardrail estimate recorded in ledger)",
+                            out.provider, out.model, req.task_domain
+                        )),
+                    });
+                }
+
+                let response_text = if out.malformed_output {
+                    out.raw_text.clone()
+                } else {
+                    serde_json::to_string(&out.structured_output)
+                        .unwrap_or_else(|_| out.raw_text.clone())
+                };
+
+                let resp = LlmResponse {
+                    provider: out.provider.clone(),
+                    model: out.model.clone(),
+                    mode: out.mode.clone(),
+                    response_id: out.response_id.clone(),
+                    idempotency_cache_hit: false,
+                    latency_ms: out.latency_ms,
+                    structured_output: out.structured_output.clone(),
+                    text: response_text,
+                    usage: LlmUsage {
+                        prompt_tokens: pt,
+                        completion_tokens: ct,
+                        total_tokens: tt,
+                        cost_micro_usd: 0,
+                        usage_source: Some(usage_source.to_string()),
+                        cost_measurement: Some("unknown".to_string()),
+                    },
+                };
+
+                let mut g = self.state.lock().expect("llm state lock");
+                g.total_fresh_calls += 1;
+                g.total_prompt_tokens = g.total_prompt_tokens.saturating_add(pt);
+                g.total_completion_tokens = g.total_completion_tokens.saturating_add(ct);
+                g.total_tokens = g.total_tokens.saturating_add(tt);
+                if out.malformed_output {
+                    g.malformed_output_count += 1;
+                }
+                g.call_log.push(json!({
+                    "responseId": resp.response_id,
+                    "provider": resp.provider,
+                    "model": resp.model,
+                    "mode": resp.mode,
+                    "taskDomain": req.task_domain,
+                    "iteration": req.iteration,
+                    "attemptsUsed": out.attempts_used,
+                    "latencyMs": resp.latency_ms,
+                    "idempotencyKey": req.idempotency_key,
+                    "promptTokens": out.prompt_tokens,
+                    "completionTokens": out.completion_tokens,
+                    "totalTokens": out.total_tokens,
+                    "usageSource": usage_source,
+                    "costMeasurement": "unknown",
+                    "billedCostUsd": Value::Null,
+                    "malformedOutput": out.malformed_output,
+                    "status": "ok",
+                }));
+                if let Some(ref idem) = req.idempotency_key {
+                    g.idempotency_cache.insert(idem.clone(), resp.clone());
+                }
+                Ok(resp)
+            }
+            Err(err) => {
+                if let Some(ref ledger) = self.budget {
+                    let _ = ledger.release(ReleaseRequest {
+                        operation_id: op_id,
+                        cancelled: false,
+                        unknown_provider_outcome: err.unknown_billing_outcome,
+                        reason: err.message.clone(),
+                    });
+                }
+                let mut g = self.state.lock().expect("llm state lock");
+                if err.unknown_billing_outcome || err.code == "LIVE_REQUEST_BUDGET_EXCEEDED" {
+                    g.halted_reason = Some(format!("{}: {}", err.code, err.message));
+                }
+                g.call_log.push(json!({
+                    "provider": provider_kind.as_str(),
+                    "model": resolved_model,
+                    "mode": provider_kind.mode_label(),
+                    "taskDomain": req.task_domain,
+                    "iteration": req.iteration,
+                    "idempotencyKey": req.idempotency_key,
+                    "status": "error",
+                    "httpStatus": err.status,
+                    "errorCode": err.code,
+                    "unknownBillingOutcome": err.unknown_billing_outcome,
+                    "errorMessage": err.message,
+                }));
+                Err(err)
+            }
         }
     }
 
@@ -364,20 +631,33 @@ impl DeterministicLlmBroker {
                 completion_tokens,
                 total_tokens: prompt_tokens + completion_tokens,
                 cost_micro_usd: actual_cost,
+                usage_source: Some("simulated_mock".to_string()),
+                cost_measurement: Some("simulated_mock_rate_card".to_string()),
             },
         };
 
         let mut g = self.state.lock().expect("llm state lock");
         g.total_fresh_calls += 1;
+        g.total_prompt_tokens = g.total_prompt_tokens.saturating_add(prompt_tokens);
+        g.total_completion_tokens = g.total_completion_tokens.saturating_add(completion_tokens);
+        g.total_tokens = g
+            .total_tokens
+            .saturating_add(prompt_tokens + completion_tokens);
         g.call_log.push(json!({
             "responseId": resp.response_id,
             "provider": resp.provider,
             "model": resp.model,
+            "mode": resp.mode,
             "taskDomain": req.task_domain,
             "iteration": req.iteration,
             "idempotencyKey": req.idempotency_key,
             "costMicroUsd": resp.usage.cost_micro_usd,
+            "promptTokens": resp.usage.prompt_tokens,
+            "completionTokens": resp.usage.completion_tokens,
             "totalTokens": resp.usage.total_tokens,
+            "usageSource": "simulated_mock",
+            "costMeasurement": "simulated_mock_rate_card",
+            "status": "ok",
         }));
         if let Some(ref idem) = req.idempotency_key {
             g.idempotency_cache.insert(idem.clone(), resp.clone());
@@ -387,9 +667,22 @@ impl DeterministicLlmBroker {
 
     pub fn stats(&self) -> Value {
         let g = self.state.lock().expect("llm state lock");
+        let live_attempts = *self.live_attempts_used.lock().expect("live attempts lock");
+        let summary = self.config_summary();
         json!({
+            "mode": summary.mode,
+            "liveEnabled": summary.live_enabled,
+            "configuredProvider": summary.provider,
+            "configuredModel": summary.model,
             "totalFreshCalls": g.total_fresh_calls,
             "totalIdempotencyCacheHits": g.total_cache_hits,
+            "liveAttemptsUsed": live_attempts,
+            "maxLiveRequests": summary.max_live_requests,
+            "totalPromptTokens": g.total_prompt_tokens,
+            "totalCompletionTokens": g.total_completion_tokens,
+            "totalTokens": g.total_tokens,
+            "malformedOutputCount": g.malformed_output_count,
+            "haltedReason": g.halted_reason,
             "cachedKeys": g.idempotency_cache.len(),
             "recentCalls": g.call_log,
         })
@@ -719,5 +1012,36 @@ mod tests {
     #[test]
     fn live_llm_fails_closed_by_default() {
         assert!(DeterministicLlmBroker::validate_live_provider_gate().is_err());
+    }
+
+    #[tokio::test]
+    async fn default_mock_broker_never_auto_enables_live_and_rejects_live_provider_calls() {
+        let ledger = AtomicBudgetLedger::new("llm-mock-guard", 10_000, 100_000);
+        let broker = DeterministicLlmBroker::new_with_live(
+            Some(ledger),
+            FaultInjector::new(),
+            &LiveLlmConfig::default(),
+        )
+        .unwrap();
+        assert!(!broker.is_live_enabled());
+        assert_eq!(broker.config_summary().mode, "mock");
+
+        let live_req = LlmRequest {
+            provider: "openai".into(),
+            model: "gpt-4o-mini".into(),
+            task_domain: "model_eval".into(),
+            prompt: "hello".into(),
+            system_prompt: None,
+            iteration: 1,
+            idempotency_key: Some("mock-guard-1".into()),
+            correlation_id: None,
+            max_output_tokens: Some(64),
+            context: json!({}),
+        };
+        let err = broker.invoke_async(&live_req).await.unwrap_err();
+        assert_eq!(err.status, 403);
+        assert_eq!(err.code, "LIVE_LLM_HOST_CAPABILITY_DENIED");
+        assert_eq!(broker.stats()["totalFreshCalls"], 0);
+        assert_eq!(broker.stats()["liveAttemptsUsed"], 0);
     }
 }

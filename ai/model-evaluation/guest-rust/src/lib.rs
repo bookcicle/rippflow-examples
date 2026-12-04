@@ -8,9 +8,9 @@ wit_bindgen::generate!({
 use exports::rippflow::handler::guest::Guest;
 use logic::{
     build_completed_cell_artifact, build_idempotency_key, build_matrix_document,
-    build_non_completed_cell_artifact, parse_model_spec, resolve_shard_cell,
-    validate_provider_mode_fail_closed, BUDGET_ENFORCEMENT_SCOPE, DEFAULT_DATASET_REL_PATH,
-    DEFAULT_MODELS, DEFAULT_PROVIDER_MODE,
+    build_non_completed_cell_artifact, parse_model_spec, requests_live_provider,
+    resolve_shard_cell, validate_provider_mode_with_broker, BUDGET_ENFORCEMENT_SCOPE,
+    DEFAULT_DATASET_REL_PATH, DEFAULT_MODELS, DEFAULT_PROVIDER_MODE,
 };
 use rippflow::handler::host;
 use rippflow::handler::types::{
@@ -20,7 +20,7 @@ use rippflow::handler::types::{
 use serde_json::{json, Value};
 use wasm_guest_common::{extract_config_str, extract_config_val};
 
-const HTTP_TIMEOUT_MS: u32 = 2_500;
+const HTTP_TIMEOUT_MS: u32 = 2_900;
 
 struct ModelEvaluatorHandler;
 
@@ -112,13 +112,33 @@ fn handle_load_matrix(
         None => None,
     };
 
-    // Fail-closed live provider guard (Scenario 10)
-    validate_provider_mode_fail_closed(
+    // Fail-closed live provider guard (Scenario 10 & explicit host-brokered live mode).
+    // Only queries host broker `/v1/llm/config` when live mode is explicitly opted in with a positive budget.
+    let broker_live_enabled = if requests_live_provider(
+        &provider_mode,
+        &parsed_models,
+        parsed_fallback.as_ref(),
+    ) && allow_live_llm
+        && max_spend_usd.is_some_and(|v| v.is_finite() && v > 0.0)
+    {
+        match get_json(&format!("{broker_url}/v1/llm/config")) {
+            Ok(resp) if resp.status == 200 => serde_json::from_slice::<Value>(&resp.body)
+                .ok()
+                .and_then(|v| v.get("liveEnabled").and_then(Value::as_bool))
+                .unwrap_or(false),
+            _ => false,
+        }
+    } else {
+        false
+    };
+
+    validate_provider_mode_with_broker(
         &provider_mode,
         &parsed_models,
         parsed_fallback.as_ref(),
         allow_live_llm,
         max_spend_usd,
+        broker_live_enabled,
     )
     .map_err(|(code, msg)| permanent_err(&code, &msg))?;
 
@@ -356,6 +376,7 @@ fn handle_evaluate_cell(
         &cell.category,
         &cell.task_id,
         &cell.cell_id,
+        &cell.expected_json_keys,
         ctx.metadata.attempt.max(1),
         &primary_idem_key,
         &ctx.metadata.correlation_id,
@@ -436,6 +457,7 @@ fn handle_evaluate_cell(
                         &cell.category,
                         &cell.task_id,
                         &cell.cell_id,
+                        &cell.expected_json_keys,
                         ctx.metadata.attempt.max(1),
                         &fb_idem_key,
                         &ctx.metadata.correlation_id,
@@ -630,6 +652,7 @@ fn handle_evaluate_cell(
                     &cell.category,
                     &cell.task_id,
                     &cell.cell_id,
+                    &cell.expected_json_keys,
                     ctx.metadata.attempt.max(1),
                     &fb_idem_key,
                     &ctx.metadata.correlation_id,
@@ -817,6 +840,7 @@ fn build_llm_request(
     category: &str,
     task_id: &str,
     cell_id: &str,
+    expected_json_keys: &[String],
     iteration: u32,
     idempotency_key: &str,
     correlation_id: &str,
@@ -834,12 +858,28 @@ fn build_llm_request(
             "category": category,
             "taskId": task_id,
             "cellId": cell_id,
+            "expectedJsonKeys": expected_json_keys,
         }
     });
     if let Some(max_tok) = max_output_tokens {
         req["maxOutputTokens"] = json!(max_tok);
     }
     req
+}
+
+fn get_json(url: &str) -> Result<HttpResponse, HandlerError> {
+    host::http_invoke(&HttpRequest {
+        method: "GET".to_string(),
+        url: url.to_string(),
+        headers: vec![HttpHeader {
+            name: "accept".to_string(),
+            value: "application/json".to_string(),
+        }],
+        body: Vec::new(),
+        timeout_ms: Some(HTTP_TIMEOUT_MS),
+        idempotency_key: None,
+        sign_rippflow_auth: false,
+    })
 }
 
 fn require_broker_url(payload: &Value, options: &Value) -> Result<String, HandlerError> {

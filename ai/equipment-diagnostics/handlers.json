@@ -3,7 +3,7 @@
   "handlers": {
     "diag.offline": {
       "wasm": "dist/offline_diag.wasm",
-      "wasmSha256": "fcf8539e5881f07ccd0539c320a61fb634fe259c12f95d45266ca4d41e38162d",
+      "wasmSha256": "5ad691b36679abe16e30cc186df60c24fc55401f4e18ff73c20f51d0c48b1b7f",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
@@ -28,7 +28,7 @@
     },
     "diag.cloud": {
       "wasm": "dist/cloud_diag.wasm",
-      "wasmSha256": "8f0b13f1a4d981138495af23d100dd1e2b5b17b677594b9c697b35625117ff36",
+      "wasmSha256": "0fe79d4742fa9a899f60ab132b1aa5cab9f5f6a7b417bef45b24041c0274e50e",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {

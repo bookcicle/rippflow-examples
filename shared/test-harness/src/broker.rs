@@ -12,7 +12,7 @@ use artifact_adapters::{
 };
 use budget_accounting::{AtomicBudgetLedger, ReconcileRequest, ReleaseRequest, ReserveRequest};
 use failure_injection::{FaultInjector, FaultRule};
-use llm_providers::{DeterministicLlmBroker, LlmRequest};
+use llm_providers::{DeterministicLlmBroker, LiveLlmConfig, LlmRequest};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -54,6 +54,7 @@ pub struct BrokerConfig {
     pub swe_isolated_workspace: Option<PathBuf>,
     pub budget_max_micro_usd: u64,
     pub budget_max_tokens: u64,
+    pub llm_live: LiveLlmConfig,
 }
 
 impl BrokerContext {
@@ -70,15 +71,30 @@ impl BrokerContext {
             cfg.budget_max_micro_usd,
             cfg.budget_max_tokens,
         );
-        let llm = DeterministicLlmBroker::new(Some(budget.clone()), faults.clone());
+        let llm = DeterministicLlmBroker::new_with_live(
+            Some(budget.clone()),
+            faults.clone(),
+            &cfg.llm_live,
+        )?;
 
         let swe = if let Some(ref dest) = cfg.swe_isolated_workspace {
             let src_repo = cfg.dataset_root.join("repos/meridian-calibrator");
             if src_repo.is_dir() {
-                Some(IsolatedSweWorkspaceAdapter::from_synthetic_repo(
+                let adapter = IsolatedSweWorkspaceAdapter::from_synthetic_repo(
                     &src_repo,
                     dest.clone(),
-                )?)
+                )?;
+                if llm.is_live_enabled() {
+                    let mut swe_files = BTreeMap::new();
+                    for rel in ["task.json", "src/calibrator.py", "tests/test_calibrator.py"] {
+                        let full = dest.join(rel);
+                        if let Ok(text) = std::fs::read_to_string(&full) {
+                            swe_files.insert(rel.to_string(), text);
+                        }
+                    }
+                    llm.set_swe_fixture_files(swe_files);
+                }
+                Some(adapter)
             } else {
                 None
             }
@@ -190,7 +206,7 @@ async fn handle_connection(mut stream: TcpStream, ctx: BrokerContext) -> Result<
     body.truncate(content_length);
 
     let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-    let (status, payload) = route_request(&ctx, &method, path, query, &body);
+    let (status, payload) = route_request(&ctx, &method, path, query, &body).await;
     write_http(&mut stream, status, &payload).await?;
     Ok(())
 }
@@ -231,7 +247,7 @@ fn parse_query_param(query: &str, key: &str) -> Option<String> {
     None
 }
 
-fn route_request(ctx: &BrokerContext, method: &str, path: &str, query: &str, body: &[u8]) -> (u16, Value) {
+async fn route_request(ctx: &BrokerContext, method: &str, path: &str, query: &str, body: &[u8]) -> (u16, Value) {
     let json_body: Value = if body.is_empty() {
         json!({})
     } else {
@@ -354,8 +370,12 @@ fn route_request(ctx: &BrokerContext, method: &str, path: &str, query: &str, bod
         ),
 
         // ── Shared LLM Provider Broker ───────────────────────────────────────
+        ("GET", "/v1/llm/config") => (
+            200,
+            serde_json::to_value(ctx.llm.config_summary()).unwrap_or_else(|_| json!({})),
+        ),
         ("POST", "/v1/llm/invoke") => match serde_json::from_value::<LlmRequest>(json_body) {
-            Ok(req) => match ctx.llm.invoke(&req) {
+            Ok(req) => match ctx.llm.invoke_async(&req).await {
                 Ok(resp) => (200, serde_json::to_value(resp).unwrap_or_else(|_| json!({}))),
                 Err(err) => (
                     err.status,

@@ -95,11 +95,37 @@ rippflow edge validate --workflow-def workflow.edge.json --handlers handlers.jso
 rippflow doctor --handlers handlers.json
 ```
 
-### 3. Run the Full 9-Scenario Certification & Failure-Injection Suite
+### 3. Run the Full 9-Scenario Certification & Failure-Injection Suite (Default Mock Mode)
 
 ```bash
 python3 ai/software-engineering-agent/tests/run_scenarios.py
+# Or from repository root:
+scripts/rf-examples run software-engineering-agent
+scripts/rf-examples run software-engineering-agent --representative
 ```
+
+### 4. Run with a real model
+
+Mock mode is strictly the default and never auto-switches when credentials exist. To run the isolated synthetic `meridian-calibrator` task (`ENG-4021`) with a real LLM — retaining the isolated repo tool boundary, `python3 -m unittest` verification, and authenticated HMAC `human-approval-gate` — pass `--mode live` from the repository root:
+
+```bash
+# Google Gemini (verified PASS end-to-end: swe_plan -> swe_patch -> unittest -> swe_review -> HMAC approval)
+# Requires GEMINI_API_KEY or GOOGLE_GEMINI_API_KEY
+scripts/rf-examples run software-engineering-agent --mode live \
+  --provider gemini --model gemini-2.5-flash-lite \
+  --max-requests 5 --max-retries 1 --max-output-tokens 640 --max-spend-usd 0.25
+
+# AWS Bedrock (not yet exercised end-to-end on this app; requires active AWS SSO profile)
+scripts/rf-examples run software-engineering-agent --mode live \
+  --provider bedrock --model us.amazon.nova-micro-v1:0 \
+  --aws-profile <your-sso-profile> --aws-region us-east-1 \
+  --max-requests 5 --max-retries 1 --max-output-tokens 640 --max-spend-usd 0.25
+```
+
+- **Provider latency note (`wasm-micro` 3,000 ms outbound HTTP cap):** Full-file code generation (`swe_patch`) must finish within `--live-http-timeout-ms` (<= 2,900 ms inside `wasm-micro`'s 3 s outbound cap). `gemini-2.5-flash-lite` completed all 3 phases (`868 ms` / `841 ms` / `712 ms`) and passed `rf-cert-harness verify-swe`. `openai:gpt-4o-mini` completed `swe_plan` (`1,685 ms`) but timed out on `swe_patch` (> `2,850 ms`), triggering `LLM_TIMEOUT_UNKNOWN_OUTCOME` and halting blind retries cleanly.
+- **Expected startup output:** prints sanitized `Mode: LIVE`, target model, `Credential Source`, and limits; suspends at `human-approval-gate`, resumes after approval, and reports `independentUnittestAndVerifySwePassed: true` with `costMeasurement: "unknown"`.
+- **Return to mock mode:** omit `--mode live` (or pass `--mode mock --representative`).
+- **Troubleshooting:** `LIVE_LLM_MISSING_CREDENTIALS` indicates missing API key/SSO session; `LIVE_MODEL_ACCESS_ERROR` indicates unavailable model; `LLM_TIMEOUT_UNKNOWN_OUTCOME` halts retries conservatively when a model exceeds `wasm-micro`'s 3 s outbound HTTP timeout.
 
 ---
 

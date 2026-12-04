@@ -7,7 +7,7 @@ Usage:
   scripts/rf-examples build [--app all|<name>] [--verify-certified-digests] [--sync-wizer-pins] [--refresh-pins] [--clean-npm]
   scripts/rf-examples validate
   scripts/rf-examples data [--profile smoke|small|standard|large|enterprise] [--out <dir>]
-  scripts/rf-examples run <app>
+  scripts/rf-examples run <app> [--mode mock|live] [--representative] [--provider bedrock|gemini|openai] [--model <id>] ...
   scripts/rf-examples smoke
   scripts/rf-examples failure-inject
   scripts/rf-examples clean
@@ -492,6 +492,48 @@ def run_app_scenarios(name: str, extra_args=None):
 def cmd_run(args):
     if args.app not in APPS:
         raise SystemExit(f"Unknown app '{args.app}'. Valid: {', '.join(APPS.keys())}")
+    if args.mode == "live" or args.representative or args.control_offline:
+        live_runner = REPO_ROOT / "scripts" / "live_runner.py"
+        cmd = [
+            sys.executable,
+            str(live_runner),
+            args.app,
+            "--mode",
+            args.mode,
+            "--max-requests",
+            str(args.max_requests),
+            "--max-retries",
+            str(args.max_retries),
+            "--max-input-tokens",
+            str(args.max_input_tokens),
+            "--max-output-tokens",
+            str(args.max_output_tokens),
+            "--max-spend-usd",
+            str(args.max_spend_usd),
+            "--live-http-timeout-ms",
+            str(args.live_http_timeout_ms),
+        ]
+        if args.provider:
+            cmd.extend(["--provider", args.provider])
+        if args.model:
+            cmd.extend(["--model", args.model])
+        if args.reviewer_provider:
+            cmd.extend(["--reviewer-provider", args.reviewer_provider])
+        if args.reviewer_model:
+            cmd.extend(["--reviewer-model", args.reviewer_model])
+        if args.aws_profile:
+            cmd.extend(["--aws-profile", args.aws_profile])
+        if args.aws_region:
+            cmd.extend(["--aws-region", args.aws_region])
+        if args.control_offline:
+            cmd.append("--control-offline")
+        if args.out_dir:
+            cmd.extend(["--out-dir", args.out_dir])
+        merged_env = os.environ.copy()
+        merged_env["RIPPFLOW_BIN"] = find_rippflow()
+        proc = subprocess.run(cmd, cwd=str(REPO_ROOT), env=merged_env)
+        raise SystemExit(proc.returncode)
+
     elapsed_ms, out = run_app_scenarios(args.app)
     print(out)
     print(f"Completed {args.app} in {elapsed_ms:.1f} ms")
@@ -570,8 +612,24 @@ def main():
     pd.add_argument("--out", default=None)
     pd.set_defaults(func=cmd_data)
 
-    pr = sub.add_parser("run", help="Run a single reference application scenario suite")
+    pr = sub.add_parser("run", help="Run a single reference application (default: full deterministic mock suite; optional: explicit --mode live)")
     pr.add_argument("app")
+    pr.add_argument("--mode", choices=["mock", "live"], default="mock", help="Execution mode (default: mock; explicit --mode live opts into real provider inference)")
+    pr.add_argument("--representative", action="store_true", help="Run the single representative mock baseline case matching --mode live")
+    pr.add_argument("--provider", default=None, help="Live provider: bedrock | gemini | openai (required with --mode live)")
+    pr.add_argument("--model", default=None, help="Exact live model ID or Bedrock inference profile ID (required with --mode live)")
+    pr.add_argument("--reviewer-provider", default=None, help="Distinct live reviewer provider for software-supply-chain-security")
+    pr.add_argument("--reviewer-model", default=None, help="Distinct live reviewer model ID for software-supply-chain-security")
+    pr.add_argument("--aws-profile", default=None, help="AWS SSO/CLI profile name for Bedrock live mode")
+    pr.add_argument("--aws-region", default=None, help="AWS region for Bedrock live mode")
+    pr.add_argument("--max-requests", type=int, default=4, help="Hard per-run live LLM request ceiling including retries (default: 4)")
+    pr.add_argument("--max-retries", type=int, default=1, help="Max retries per logical live call (0 or 1; default: 1)")
+    pr.add_argument("--max-input-tokens", type=int, default=3000, help="Per-request live input token cap (default: 3000)")
+    pr.add_argument("--max-output-tokens", type=int, default=512, help="Per-request live output token cap (default: 512)")
+    pr.add_argument("--max-spend-usd", type=float, default=0.25, help="Hard USD budget ceiling in live mode (default: 0.25)")
+    pr.add_argument("--live-http-timeout-ms", type=int, default=2800, help="Upstream live HTTPS timeout ms <= 2900 (default: 2800)")
+    pr.add_argument("--control-offline", action="store_true", help="For equipment-diagnostics: run local offline MS-DEV-00001 control asserting 0 live calls")
+    pr.add_argument("--out-dir", default=None, help="Directory to write sanitized run-report.json")
     pr.set_defaults(func=cmd_run)
 
     ps = sub.add_parser("smoke", help="Run smoke and end-to-end verification across all 7 apps")

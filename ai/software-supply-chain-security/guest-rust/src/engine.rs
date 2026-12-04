@@ -879,6 +879,20 @@ pub fn resolve_shard_index(shard: &str, items: &[Value]) -> Option<usize> {
     })
 }
 
+/// Authoritatively normalizes independent reviewer JSON output so a live reviewer LLM
+/// can neither override deterministic version matching nor misreport its own model identity.
+pub fn normalize_independent_review(review_structured: &Value, effective_reviewer_model: &str) -> Value {
+    let mut safe_review = if review_structured.is_object() {
+        review_structured.clone()
+    } else {
+        json!({})
+    };
+    safe_review["reviewerModel"] = json!(effective_reviewer_model);
+    safe_review["overrideDeterministicVersionMatch"] = json!(false);
+    safe_review["deterministicMatchingAuthoritative"] = json!(true);
+    safe_review
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1260,5 +1274,23 @@ mod tests {
         assert_eq!(f1_patched["patchNewlyAvailable"], true);
         assert_eq!(f1_patched["requiresLlmInvestigation"], true);
         assert_eq!(f1_patched["materialChangeReason"], "patch_newly_available");
+    }
+
+    #[test]
+    fn normalize_independent_review_stamps_model_and_blocks_override() {
+        // Reproduces real live-LLM drift observed on Gemini 2.5 Flash Lite echoing primaryAnalystModel
+        let drifted = json!({
+            "reviewerModel": "us.amazon.nova-micro-v1:0",
+            "agreesWithPrimary": true,
+            "verificationStatus": "VERIFIED",
+            "overrideDeterministicVersionMatch": true,
+            "deterministicMatchingAuthoritative": false,
+            "confidence": 1.0
+        });
+        let safe = normalize_independent_review(&drifted, "gemini-2.5-flash-lite");
+        assert_eq!(safe["reviewerModel"], "gemini-2.5-flash-lite");
+        assert_eq!(safe["overrideDeterministicVersionMatch"], false);
+        assert_eq!(safe["deterministicMatchingAuthoritative"], true);
+        assert_eq!(safe["verificationStatus"], "VERIFIED");
     }
 }

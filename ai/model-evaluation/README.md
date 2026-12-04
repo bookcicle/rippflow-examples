@@ -74,11 +74,40 @@ $RIPPFLOW wasm validate dist/evaluator_rust.wasm --sha256 634713c3b5d312dc4b4e6e
 $RIPPFLOW wasm validate dist/scorer_ts.wasm --sha256 d9a639c1bee8876b38bf29272df0ef3ef6fbfa09ece1e3e6367aa88a313adf8b --json
 ```
 
-### 3. Execute the Full 10-Scenario End-to-End & Failure-Injection Suite
+### 3. Execute the Full 10-Scenario End-to-End & Failure-Injection Suite (Default Mock Mode)
 
 ```bash
 python3 tests/run_scenarios.py
+# Or from repository root:
+scripts/rf-examples run model-evaluation
+scripts/rf-examples run model-evaluation --representative
 ```
+
+### 4. Run with a real model
+
+Mock mode is the default and never auto-switches when credentials exist. To evaluate `EVAL-EXT-01` against a real provider (scored end-to-end by `dist/scorer_ts.wasm` with `liveProviderResultsIncluded: true`), pass `--mode live` from the repository root:
+
+```bash
+# AWS Bedrock (verified PASS with us.amazon.nova-micro-v1:0; requires `aws sso login --profile <profile>`)
+scripts/rf-examples run model-evaluation --mode live \
+  --provider bedrock --model us.amazon.nova-micro-v1:0 \
+  --aws-profile <your-sso-profile> --aws-region us-east-1 \
+  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
+
+# Google Gemini (verified PASS with gemini-2.5-flash-lite; requires GEMINI_API_KEY or GOOGLE_GEMINI_API_KEY)
+scripts/rf-examples run model-evaluation --mode live \
+  --provider gemini --model gemini-2.5-flash-lite \
+  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
+
+# OpenAI (verified PASS with gpt-4o-mini; requires OPENAI_API_KEY)
+scripts/rf-examples run model-evaluation --mode live \
+  --provider openai --model gpt-4o-mini \
+  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
+```
+
+- **Expected startup output:** prints `Mode: LIVE`, resolved `provider:model`, sanitized `Credential Source`, and active request/token/spend limits; finishes with `qualityScore`, `validJson`, measured provider tokens, and `costMeasurement: "unknown"`.
+- **Return to mock mode:** omit `--mode live` (or pass `--mode mock --representative`).
+- **Troubleshooting:** missing credentials fail closed before execution with `LIVE_LLM_MISSING_CREDENTIALS`; unavailable models return `LIVE_MODEL_ACCESS_ERROR`; rate/quota errors return `LIVE_QUOTA_OR_RATE_LIMIT`; mock-mode runs with live targets fail closed with `LIVE_LLM_HOST_CAPABILITY_DENIED` (never falling back silently).
 
 ## Demonstration Scenarios (All 10 Verified)
 

@@ -112,9 +112,31 @@ $RIPPFLOW edge validate --workflow-def workflow.json --handlers handlers.json --
 $RIPPFLOW wasm validate dist/supply_chain_rust.wasm --json
 $RIPPFLOW wasm validate dist/reporter_ts.wasm --json
 
-# 4. Run the complete 18-scenario certification + failure-injection + rf-cert-harness suite
+# 4. Run the complete 18-scenario certification + failure-injection + rf-cert-harness suite (Default Mock Mode)
 python3 tests/run_scenarios.py
+# Or from repository root:
+scripts/rf-examples run software-supply-chain-security
+scripts/rf-examples run software-supply-chain-security --representative
 ```
+
+### Run with a real model
+
+Mock mode is strictly the default (`0` outbound provider calls even when credentials exist). Live mode runs a **single synthetic scan** (`fixtures/advisories-patch-update.json`, 1 admitted finding = 2 live calls) with **live scheduling disabled**, **real email delivery disabled** (`realEmailDeliveryEnabled: false`), **repository mutations disabled** (`realRepoMutationsEnabled: false`), and **remediation disabled**. Because App 07 enforces independent dual-model verification, live mode requires **distinct** primary and reviewer models (failing closed with `DISTINCT_REVIEWER_MODEL_REQUIRED` if identical or omitted — never silently falling back to mock):
+
+```bash
+# Verified PASS: AWS Bedrock primary analyst + Google Gemini independent reviewer
+# Requires active AWS SSO profile AND GEMINI_API_KEY / GOOGLE_GEMINI_API_KEY
+scripts/rf-examples run software-supply-chain-security --mode live \
+  --provider bedrock --model us.amazon.nova-micro-v1:0 \
+  --reviewer-provider gemini --reviewer-model gemini-2.5-flash-lite \
+  --aws-profile <your-sso-profile> --aws-region us-east-1 \
+  --max-requests 3 --max-retries 1 --max-output-tokens 768 --max-spend-usd 0.15
+```
+
+- **Verified provider status:** AWS Bedrock (`us.amazon.nova-micro-v1:0`, Primary Analyst) + Google Gemini (`gemini-2.5-flash-lite`, Independent Reviewer) verified PASS end-to-end (`overrideDeterministicVersionMatch: false`, authoritative `review.reviewerModel: "gemini-2.5-flash-lite"`, `realEmailSent: false`, `verifySupplyChainPassed: true`); OpenAI is supported by the host adapter (not yet exercised on this app).
+- **Expected startup output:** prints sanitized `Mode: LIVE`, `Primary Target`, `Reviewer Target`, AWS profile/region, `Credential Source`, and limits; finishes with `overallStatus: "CRITICAL_ESCALATION"`, `realEmailSent: false`, measured tokens, and `costMeasurement: "unknown"`.
+- **Return to mock mode:** omit `--mode live` (or pass `--mode mock --representative`).
+- **Troubleshooting:** omitting or duplicating `--reviewer-provider`/`--reviewer-model` fails closed pre-run (`DISTINCT_REVIEWER_MODEL_REQUIRED`); missing credentials fail closed (`LIVE_LLM_MISSING_CREDENTIALS`); unavailable models return `LIVE_MODEL_ACCESS_ERROR`.
 
 ### Additional Artifacts
 

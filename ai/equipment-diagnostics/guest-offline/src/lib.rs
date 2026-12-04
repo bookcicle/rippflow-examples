@@ -390,6 +390,12 @@ pub fn run_local_threshold_triage(
     if let Some(device_meta) = extract_config_val(payload, options, "device") {
         out["device"] = device_meta.clone();
     }
+    if let Some(provider) = extract_config_str(payload, options, "provider") {
+        out["provider"] = json!(provider);
+    }
+    if let Some(model) = extract_config_str(payload, options, "model") {
+        out["model"] = json!(model);
+    }
     if let Some(probe) = air_gap_probe {
         out["airGapBoundaryProbe"] = probe;
     }

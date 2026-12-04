@@ -403,7 +403,7 @@ mod wasm_entry {
                 },
             ],
             body: bytes,
-            timeout_ms: Some(2500),
+            timeout_ms: Some(2900),
             idempotency_key,
             sign_rippflow_auth: false,
         })?;
@@ -628,9 +628,11 @@ mod wasm_entry {
             .get("thresholdBreaches")
             .cloned()
             .unwrap_or_else(|| json!([]));
+        let llm_provider = extract_config_str(payload, options, "provider").unwrap_or("mock-beta");
+        let llm_model = extract_config_str(payload, options, "model").unwrap_or("meridian-pro-v2");
         let llm_req = json!({
-            "provider": "mock-beta",
-            "model": "meridian-pro-v2",
+            "provider": llm_provider,
+            "model": llm_model,
             "taskDomain": "equipment_diagnose",
             "prompt": format!(
                 "Analyze Meridian Scientific instrument fault {fault_code} on {device_id} (severity={severity}). Provide advisory-only technician service steps with zero autonomous physical actuation."

@@ -19,7 +19,7 @@ use rippflow::handler::types::{
 use serde_json::{json, Map, Value};
 use wasm_guest_common::{extract_config_str, extract_config_u64, extract_config_val};
 
-const HTTP_TIMEOUT_MS: u32 = 2_500;
+const HTTP_TIMEOUT_MS: u32 = 2_900;
 const MAX_TEST_STREAM_BYTES: usize = 4_096;
 
 struct SweAgentGuest;

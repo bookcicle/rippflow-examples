@@ -7,7 +7,7 @@ wit_bindgen::generate!({
     world: "rippflow-handler",
 });
 
-use engine::{build_normalized_plan, resolve_shard_index, PlanConfig};
+use engine::{build_normalized_plan, normalize_independent_review, resolve_shard_index, PlanConfig};
 use exports::rippflow::handler::guest::Guest;
 use rippflow::handler::host;
 use rippflow::handler::types::{
@@ -17,7 +17,7 @@ use rippflow::handler::types::{
 use serde_json::{json, Value};
 use wasm_guest_common::{extract_config_str, extract_config_u64, extract_config_val};
 
-const HTTP_TIMEOUT_MS: u32 = 2_500;
+const HTTP_TIMEOUT_MS: u32 = 2_900;
 const DEFAULT_SNAPSHOT_REL: &str = "supply-chain-snapshot.json";
 const DEFAULT_PRIMARY_PROVIDER: &str = "mock-alpha";
 const DEFAULT_PRIMARY_MODEL: &str = "meridian-fast-v1";
@@ -975,9 +975,20 @@ fn handle_investigate_finding(
     }
 
     // Ensure independent reviewer is ALWAYS a distinct model from the analyst!
+    // In live mode (non-mock provider), NEVER silently fall back to mock-alpha!
     let (eff_rev_provider, eff_rev_model) =
         if reviewer_provider == analyst_provider && reviewer_model == analyst_model {
-            (DEFAULT_PRIMARY_PROVIDER, DEFAULT_PRIMARY_MODEL)
+            if analyst_provider.starts_with("mock-") {
+                (DEFAULT_PRIMARY_PROVIDER, DEFAULT_PRIMARY_MODEL)
+            } else {
+                return Err(permanent_err(
+                    "DISTINCT_REVIEWER_MODEL_REQUIRED",
+                    &format!(
+                        "live supply-chain verification requires an independent reviewerModel distinct from primaryModel ('{}:{}'); refusing silent fallback to mock",
+                        analyst_provider, analyst_model
+                    ),
+                ));
+            }
         } else {
             (reviewer_provider, reviewer_model)
         };
@@ -1050,10 +1061,8 @@ fn handle_investigate_finding(
         .as_str()
         .unwrap_or("UNVERIFIED_CONFLICT");
 
-    // Invariant: LLM NEVER overrides deterministic version match!
-    let mut safe_review = review_structured.clone();
-    safe_review["overrideDeterministicVersionMatch"] = json!(false);
-    safe_review["deterministicMatchingAuthoritative"] = json!(true);
+    // Invariant: LLM NEVER overrides deterministic version match or misreports its own reviewer model identity!
+    let safe_review = normalize_independent_review(&review_structured, eff_rev_model);
 
     let (lifecycle_state, remediation_state) = if review_budget_exhausted {
         ("INVESTIGATING", "budget_deferred")

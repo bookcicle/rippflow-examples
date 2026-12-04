@@ -3,7 +3,7 @@
   "handlers": {
     "eval.rust": {
       "wasm": "dist/evaluator_rust.wasm",
-      "wasmSha256": "b84113f31dac9a975b723aa43d52416dece9a3b30dd2c06242d931af89ebc7de",
+      "wasmSha256": "5daf886d19e6e25e6ad8bf577213b68def52dea998b637fcc5f0f765b2ba68c8",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {
@@ -30,7 +30,7 @@
     },
     "eval.scorer_ts": {
       "wasm": "dist/scorer_ts.wasm",
-      "wasmSha256": "9d05c93147d206bcd2f1589f07f0ecae60444bcc19ff0f070f2e112b5f8766fa",
+      "wasmSha256": "f08c6604fb430138043bfa7fb7f4e8e058daf6028047b336b7c22eae0e2595fa",
       "runtimeGroup": "wasm-micro",
       "timeoutSeconds": 5,
       "wasmCapabilities": {

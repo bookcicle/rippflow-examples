@@ -57,11 +57,36 @@ pub fn validate_provider_mode_fail_closed(
     allow_live_llm: bool,
     max_spend_usd: Option<f64>,
 ) -> Result<(), (String, String)> {
+    validate_provider_mode_with_broker(
+        provider_mode,
+        models,
+        fallback,
+        allow_live_llm,
+        max_spend_usd,
+        false,
+    )
+}
+
+pub fn requests_live_provider(
+    provider_mode: &str,
+    models: &[(String, String)],
+    fallback: Option<&(String, String)>,
+) -> bool {
     let mode_requests_live = provider_mode != DEFAULT_PROVIDER_MODE;
     let model_requests_live = models.iter().any(|(p, _)| is_live_provider(p))
         || fallback.is_some_and(|(p, _)| is_live_provider(p));
+    mode_requests_live || model_requests_live
+}
 
-    if !mode_requests_live && !model_requests_live {
+pub fn validate_provider_mode_with_broker(
+    provider_mode: &str,
+    models: &[(String, String)],
+    fallback: Option<&(String, String)>,
+    allow_live_llm: bool,
+    max_spend_usd: Option<f64>,
+    broker_live_enabled: bool,
+) -> Result<(), (String, String)> {
+    if !requests_live_provider(provider_mode, models, fallback) {
         return Ok(());
     }
 
@@ -80,10 +105,14 @@ pub fn validate_provider_mode_fail_closed(
         ));
     }
 
-    Err((
-        "LIVE_LLM_HOST_CAPABILITY_DENIED".to_string(),
-        "Local wasm-micro sandbox restricts httpOutbound.allowedHosts to 127.0.0.1; live provider calls require an authorized cloud host broker".to_string(),
-    ))
+    if !broker_live_enabled {
+        return Err((
+            "LIVE_LLM_HOST_CAPABILITY_DENIED".to_string(),
+            "Local wasm-micro sandbox restricts httpOutbound.allowedHosts to 127.0.0.1 and the host broker is not started in explicit --llm-mode live".to_string(),
+        ));
+    }
+
+    Ok(())
 }
 
 pub fn canonical_cell_id(task_id: &str, provider: &str, model: &str) -> String {
@@ -504,6 +533,17 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err3.0, "LIVE_LLM_HOST_CAPABILITY_DENIED");
+
+        // When host broker explicitly enabled live mode + opt-in + positive budget -> admitted!
+        assert!(validate_provider_mode_with_broker(
+            "live",
+            &live_models,
+            None,
+            true,
+            Some(0.25),
+            true,
+        )
+        .is_ok());
     }
 
     #[test]

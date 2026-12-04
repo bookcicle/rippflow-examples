@@ -3,13 +3,18 @@ name = "llm-providers"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Deterministic mock and spending-gated OpenAI-compatible LLM provider abstraction for Rippflow WASM examples"
+description = "Deterministic mock and explicit opt-in live (Bedrock, Gemini, OpenAI) LLM provider abstraction for Rippflow WASM examples"
 
 [dependencies]
 anyhow.workspace = true
 budget-accounting = { path = "../budget-accounting" }
+chrono.workspace = true
 failure-injection = { path = "../failure-injection" }
 hex.workspace = true
+hmac.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tokio.workspace = true
+urlencoding.workspace = true

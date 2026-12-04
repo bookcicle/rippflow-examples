@@ -94,13 +94,38 @@ $RIPPFLOW wasm validate dist/claims_rust.wasm --json
 $RIPPFLOW wasm validate dist/policy_ts.wasm --json
 ```
 
-### 3. Full End-to-End & Failure-Injection Certification Suite (All 10 Scenarios)
+### 3. Full End-to-End & Failure-Injection Certification Suite (Default Mock Mode, All 10 Scenarios)
 
 ```bash
 python3 tests/run_scenarios.py
+# Or from repository root:
+scripts/rf-examples run insurance-claims
+scripts/rf-examples run insurance-claims --representative
 ```
 
 All temporary datasets, SQLite databases, and outputs are created inside `/tmp` and cleaned up automatically.
+
+### 4. Run with a real model
+
+Mock mode is strictly the default (`0` outbound provider calls even when credentials exist). To run `CLM-2026-00001` with live advisory document extraction — while keeping `dist/policy_ts.wasm` deterministic policy rules and human adjuster approval strictly authoritative (`llmMadeBindingDecision: false`) — pass `--mode live` from the repository root:
+
+```bash
+# Google Gemini (verified PASS: extracted 4,625,000 cents -> policy_ts.wasm computed 4,125,000 cents, verify-claims PASS)
+# Requires GEMINI_API_KEY or GOOGLE_GEMINI_API_KEY
+scripts/rf-examples run insurance-claims --mode live \
+  --provider gemini --model gemini-2.5-flash-lite \
+  --max-requests 2 --max-retries 1 --max-output-tokens 384 --max-spend-usd 0.10
+
+# AWS Bedrock / OpenAI (supported by adapter; not yet exercised on this app — pass --provider bedrock or --provider openai)
+scripts/rf-examples run insurance-claims --mode live \
+  --provider bedrock --model us.amazon.nova-micro-v1:0 \
+  --aws-profile <your-sso-profile> --aws-region us-east-1 \
+  --max-requests 2 --max-retries 1 --max-output-tokens 384 --max-spend-usd 0.10
+```
+
+- **Expected startup output:** prints sanitized `Mode: LIVE`, target model, `Credential Source`, and limits; finishes with `verifyClaimsPassed: true`, `llmMadeBindingDecision: false`, measured provider tokens, and `costMeasurement: "unknown"`.
+- **Return to mock mode:** omit `--mode live` (or pass `--mode mock --representative`).
+- **Troubleshooting:** missing credentials fail closed pre-run (`LIVE_LLM_MISSING_CREDENTIALS`); unavailable models return `LIVE_MODEL_ACCESS_ERROR`; quota/throttling errors return `LIVE_QUOTA_OR_RATE_LIMIT`.
 
 ---
 

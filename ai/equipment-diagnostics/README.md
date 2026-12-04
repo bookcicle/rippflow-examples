@@ -124,11 +124,38 @@ $RIPPFLOW edge run \
   --json
 ```
 
-### 4. Run All 9 End-to-End, Failure-Injection & Certification Scenarios
+### 4. Run All 9 End-to-End, Failure-Injection & Certification Scenarios (Default Mock / Offline Mode)
 
 ```bash
 python3 tests/run_scenarios.py
+# Or from repository root:
+scripts/rf-examples run equipment-diagnostics
+scripts/rf-examples run equipment-diagnostics --representative
+scripts/rf-examples run equipment-diagnostics --representative --control-offline
 ```
+
+### 5. Run with a real model
+
+Offline deterministic triage (`dist/offline_diag.wasm`) never has network access (`httpOutbound.enabled: false`). For connectivity-gated cloud diagnostics (`MS-DEV-00002` / `E-VAC-204`), mock mode is the strict default and never auto-switches when credentials exist. To test the cloud-assisted phase against a real LLM while preserving `advisoryOnly: true`, `autonomousActuationAttempted: false`, technician acknowledgement, and post-service telemetry validation, pass `--mode live` from the repository root:
+
+```bash
+# Offline control in live mode (verified PASS: MS-DEV-00001 / E-THERM-401 makes 0 live LLM calls!)
+scripts/rf-examples run equipment-diagnostics --mode live --control-offline \
+  --provider bedrock --model us.amazon.nova-micro-v1:0 \
+  --aws-profile <your-sso-profile> --aws-region us-east-1 \
+  --max-requests 2 --max-retries 1 --max-spend-usd 0.10
+
+# Cloud-assisted live diagnosis on AWS Bedrock (verified PASS: 1 Bedrock Converse call, verify-diagnostics PASS)
+scripts/rf-examples run equipment-diagnostics --mode live \
+  --provider bedrock --model us.amazon.nova-micro-v1:0 \
+  --aws-profile <your-sso-profile> --aws-region us-east-1 \
+  --max-requests 2 --max-retries 1 --max-output-tokens 512 --max-spend-usd 0.10
+```
+
+- **Verified provider status:** AWS Bedrock (`us.amazon.nova-micro-v1:0`) verified PASS on both the offline control (`0` calls) and cloud-assisted (`1` call) paths; Gemini and OpenAI are supported by the host adapter (not yet exercised on this app).
+- **Expected startup output:** prints sanitized `Mode: LIVE`, target model, AWS profile/region, `Credential Source`, and limits; finishes with `advisoryOnly: true`, `autonomousActuationAttempted: false`, `verifyDiagnosticsPassed: true`, measured provider tokens, and `costMeasurement: "unknown"`.
+- **Return to mock mode:** omit `--mode live` (or pass `--mode mock --representative`).
+- **Troubleshooting:** expired SSO sessions fail closed pre-run (`LIVE_LLM_MISSING_CREDENTIALS` -> run `aws sso login --profile <profile>`); region/profile errors return `LIVE_MODEL_ACCESS_ERROR` or `LIVE_REGION_ERROR`.
 
 ---
 
