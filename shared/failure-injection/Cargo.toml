@@ -1,0 +1,9 @@
+[package]
+name = "failure-injection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deterministic boundary fault injector for Rippflow WASM enterprise reference applications"
+
+[dependencies]
+serde.workspace = true

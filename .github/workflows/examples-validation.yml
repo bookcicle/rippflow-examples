@@ -94,3 +94,89 @@ jobs:
             echo "Forbidden internal/invalid reference found in public repository"
             exit 1
           fi
+
+  validate-wasm-guests-public:
+    name: Clean-Checkout WASM Build, Digest Verification & Shared Tests (Public)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PINNED_RUST_TOOLCHAIN: "1.100.1"
+      PINNED_NODE_VERSION: "24.14.1"
+    steps:
+      # Public PR checks remain strictly credential-free: zero private companion checkouts or tokens.
+      # Full end-to-end certification against the private `rippflow` CLI (`scripts/rf-examples validate`,
+      # `scripts/test_async_llm_worker.py`, and `certification/run_certification_matrix.py`) runs from
+      # trusted private companion workflows and local clean-checkout certification runs.
+      - name: Checkout rippflow-examples (clean checkout, zero prebuilt .wasm or node_modules)
+        uses: actions/checkout@v4
+
+      - name: Set up locked Rust toolchain (${{ env.PINNED_RUST_TOOLCHAIN }} + wasm32-wasip2)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.PINNED_RUST_TOOLCHAIN }}
+          targets: wasm32-wasip2
+
+      - name: Set up locked Node.js (${{ env.PINNED_NODE_VERSION }})
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PINNED_NODE_VERSION }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
+      - name: Verify clean checkout has zero prebuilt portfolio .wasm artifacts or node_modules
+        run: |
+          test -z "$(find ai deterministic -name '*.wasm' -o -name 'node_modules')"
+
+      - name: Clean-checkout locked build & fail-closed certified digest verification (credential-free)
+        run: |
+          # Compiles shared host binaries, all 8 Rust wasm32-wasip2 components (--locked with
+          # canonical path remapping), and all 3 TS components (npm ci) and verifies digests against
+          # committed handlers*.json & certification/certified-wasm-digests.json BEFORE any refresh.
+          scripts/rf-examples build --clean-npm --verify-certified-digests --skip-cli-validate
+          git diff --exit-code
+
+      - name: Run shared Rust unit & concurrency tests (--locked --release)
+        run: |
+          cargo test --locked --release --manifest-path shared/Cargo.toml
+
+      - name: Run TypeScript WASM guest unit tests (all 3 polyglot apps)
+        run: |
+          for dir in \
+            ai/model-evaluation/guest-ts \
+            ai/insurance-claims/guest-ts \
+            ai/software-supply-chain-security/guest-ts; do
+            echo "==> npm test in $dir"
+            (cd "$dir" && npm test)
+          done
+
+      - name: Validate portfolio JSON/YAML manifests, bindings & public secret hygiene
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, yaml
+
+          json_count = 0
+          yaml_count = 0
+          for root in ("ai", "deterministic", "bindings", "certification"):
+              for p in sorted(pathlib.Path(root).rglob("*")):
+                  if not p.is_file() or "node_modules" in p.parts or "target" in p.parts:
+                      continue
+                  if p.suffix == ".json":
+                      json.loads(p.read_text(encoding="utf-8"))
+                      json_count += 1
+                  elif p.suffix in (".yaml", ".yml"):
+                      yaml.safe_load(p.read_text(encoding="utf-8"))
+                      yaml_count += 1
+          assert json_count >= 25 and yaml_count >= 5, (json_count, yaml_count)
+          print(f"Validated {json_count} JSON and {yaml_count} YAML portfolio manifests")
+          PY
+          if grep -rnE '343016231641|rfacb_v1_[A-Za-z0-9._-]{16,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|ASIA[0-9A-Z]{16}|AKIA[0-9A-Z]{16}|Bearer [A-Za-z0-9._-]{16,}' \
+            README.md ai/*/README.md docs/ASYNC-LLM-*.md bindings/ certification/async-llm-live-evidence.json scripts/rf-examples scripts/live_runner.py scripts/llm_async_launcher.py; then
+            echo "Forbidden secret or internal account ID found in public portfolio files"
+            exit 1
+          fi

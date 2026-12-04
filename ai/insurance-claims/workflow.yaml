@@ -1,0 +1,153 @@
+name: meridian-insurance-claims
+version: 1.0.0
+defaultGroup: wasm-micro
+
+controls:
+  policyVersion: 1
+  limits:
+    maxIterations: 4
+    maxPhaseExecutions: 64
+    maxHandlerInvocations: 128
+    maxToolCalls: 32
+    maxDuration: 24h
+    maxRetries: 3
+    violation: terminate
+  budgets:
+    - id: claims-workflow-llm-budget
+      resource: model_cost
+      unit: usd
+      limit: "0.50"
+      maxExposurePerOp: "0.05"
+      enforcement: hard
+      violation: terminate
+      scope: workflow_run
+    - id: claims-per-claim-token-budget
+      resource: tokens_output
+      unit: tokens
+      limit: 25000
+      enforcement: hard
+      violation: terminate
+      scope: phase
+  gates:
+    - id: human-adjuster-payout-gate
+      enforcementPoint: before_external_side_effect
+      action: authorize_claim_payout
+      target: assemble-audit-package
+      timeout: 24h
+      onTimeout: quarantine
+
+phases:
+  intake-and-validate:
+    service: claims.rust
+    group: wasm-micro
+    scope: root
+    mode: sync_lambda
+    inputs:
+      stage: intake-and-validate
+    outcomes:
+      completed:
+        next:
+          - prepare-extraction
+
+  prepare-extraction:
+    service: claims.rust
+    group: wasm-micro
+    scope: per_shard
+    mode: async_sqs
+    requires:
+      - intake-and-validate
+    sla:
+      timeoutSecs: 15
+      maxAttempts: 3
+    inputs:
+      stage: prepare-extraction
+    outcomes:
+      completed:
+        next:
+          - llm-extract
+
+  llm-extract:
+    type: async_tool
+    tool: llm_inference
+    service: llm_inference
+    scope: per_shard
+    mode: async_sqs
+    timeout: 15s
+    requires:
+      - prepare-extraction
+    controls:
+      budget: claims-workflow-llm-budget
+    callback:
+      required: true
+      authenticated: true
+      timeout: 120s
+      authMode: scoped_token_hmac
+    inputs:
+      role: primary
+    outcomes:
+      completed:
+        next:
+          - record-extraction
+
+  record-extraction:
+    service: claims.rust
+    group: wasm-micro
+    scope: per_shard
+    mode: async_sqs
+    requires:
+      - llm-extract
+    sla:
+      timeoutSecs: 15
+      maxAttempts: 3
+    inputs:
+      stage: record-extraction
+    outcomes:
+      completed:
+        next:
+          - evaluate-policy-rules
+
+  evaluate-policy-rules:
+    service: claims.policy_ts
+    group: wasm-micro
+    scope: fan_in_all
+    mode: sync_lambda
+    requires:
+      - record-extraction
+    inputs:
+      stage: evaluate-policy-rules
+    outcomes:
+      completed:
+        next:
+          - adjuster-approval-gate
+
+  adjuster-approval-gate:
+    service: claims.adjuster_gate
+    type: async_tool
+    tool: adjuster-approval-gate
+    scope: root
+    mode: async_sqs
+    timeout: 5s
+    requires:
+      - evaluate-policy-rules
+    callback:
+      required: true
+      authenticated: true
+      timeout: 30s
+      authMode: scoped_token_hmac
+    outcomes:
+      completed:
+        next:
+          - assemble-audit-package
+
+  assemble-audit-package:
+    service: claims.rust
+    group: wasm-micro
+    scope: root
+    mode: sync_lambda
+    requires:
+      - adjuster-approval-gate
+    terminal: true
+    inputs:
+      stage: assemble-audit-package
+    outcomes:
+      completed: {}

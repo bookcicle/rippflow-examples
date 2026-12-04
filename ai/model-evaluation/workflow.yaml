@@ -1,0 +1,105 @@
+name: ai-model-evaluation
+version: "1.0.0"
+default_group: wasm-micro
+
+controls:
+  policyVersion: 1
+  limits:
+    maxIterations: 10
+    maxToolCalls: 64
+    maxHandlerInvocations: 256
+    maxConcurrentOperations: 8
+    maxDuration: 30m
+    maxRetries: 8
+    maxRecoveryAttempts: 3
+  budgets:
+    - id: model-eval-budget
+      resource: model_cost
+      unit: usd
+      limit: "5.00"
+      violation: pause
+
+phases:
+  load-matrix:
+    service: eval.rust
+    scope: root
+    group: wasm-micro
+    requires: []
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 2
+    inputs:
+      stage: load-matrix
+    outcomes:
+      completed:
+        next:
+          - prepare-cell
+
+  prepare-cell:
+    service: eval.rust
+    scope: per_shard
+    group: wasm-micro
+    requires:
+      - load-matrix
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 4
+    inputs:
+      stage: prepare-cell
+    outcomes:
+      completed:
+        next:
+          - llm-evaluate
+
+  llm-evaluate:
+    type: async_tool
+    tool: llm_inference
+    service: llm_inference
+    scope: per_shard
+    requires:
+      - prepare-cell
+    timeout: 15s
+    controls:
+      budget: model-eval-budget
+    callback:
+      required: true
+      authenticated: true
+      timeout: 120s
+      authMode: scoped_token_hmac
+    inputs:
+      role: primary
+    outcomes:
+      completed:
+        next:
+          - record-cell
+
+  record-cell:
+    service: eval.rust
+    scope: per_shard
+    group: wasm-micro
+    requires:
+      - llm-evaluate
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 4
+    inputs:
+      stage: record-cell
+    outcomes:
+      completed:
+        next:
+          - score-and-report
+
+  score-and-report:
+    service: eval.scorer_ts
+    scope: fan_in_all
+    group: wasm-micro
+    requires:
+      - record-cell
+    terminal: true
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 2
+    inputs:
+      stage: score-and-report
+    outcomes:
+      completed: {}

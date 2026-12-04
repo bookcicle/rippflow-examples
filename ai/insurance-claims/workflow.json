@@ -1,0 +1,93 @@
+{
+  "name": "meridian-insurance-claims",
+  "version": "1.0.0",
+  "defaultGroup": "wasm-micro",
+  "phases": {
+    "intake-and-validate": {
+      "service": "claims.rust",
+      "group": "wasm-micro",
+      "scope": "root",
+      "mode": "sync_lambda",
+      "inputs": {
+        "stage": "intake-and-validate"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["extract-documents"]
+        }
+      }
+    },
+    "extract-documents": {
+      "service": "claims.rust",
+      "group": "wasm-micro",
+      "scope": "per_shard",
+      "mode": "async_sqs",
+      "requires": ["intake-and-validate"],
+      "sla": {
+        "timeoutSecs": 15,
+        "maxAttempts": 3
+      },
+      "inputs": {
+        "stage": "extract-documents"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["evaluate-policy-rules"]
+        }
+      }
+    },
+    "evaluate-policy-rules": {
+      "service": "claims.policy_ts",
+      "group": "wasm-micro",
+      "scope": "fan_in_all",
+      "mode": "sync_lambda",
+      "requires": ["extract-documents"],
+      "inputs": {
+        "stage": "evaluate-policy-rules"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["adjuster-approval-gate"]
+        }
+      }
+    },
+    "adjuster-approval-gate": {
+      "service": "claims.adjuster_gate",
+      "type": "async_tool",
+      "tool": "adjuster-approval-gate",
+      "scope": "root",
+      "mode": "async_sqs",
+      "timeout": "5s",
+      "requires": ["evaluate-policy-rules"],
+      "callback": {
+        "required": true,
+        "authenticated": true,
+        "timeout": "30s"
+      },
+      "adapter": {
+        "kind": "aws_lambda",
+        "target": "local-process",
+        "idempotentDispatch": true
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["assemble-audit-package"]
+        }
+      }
+    },
+    "assemble-audit-package": {
+      "service": "claims.rust",
+      "group": "wasm-micro",
+      "scope": "root",
+      "mode": "sync_lambda",
+      "requires": ["adjuster-approval-gate"],
+      "terminal": true,
+      "inputs": {
+        "stage": "assemble-audit-package"
+      },
+      "outcomes": {
+        "completed": {}
+      }
+    }
+  }
+}

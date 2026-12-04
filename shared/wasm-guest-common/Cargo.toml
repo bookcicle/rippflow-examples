@@ -1,0 +1,13 @@
+[package]
+name = "wasm-guest-common"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Lightweight pure-Rust utilities shared by Rippflow WASM (wasm32-wasip2) reference application guests"
+
+[dependencies]
+base64 = "0.22"
+crc32fast = "1"
+hex = "0.4"
+serde_json = "1"
+sha2 = "0.10"

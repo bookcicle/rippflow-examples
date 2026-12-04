@@ -1,0 +1,317 @@
+{
+  "schemaVersion": 1,
+  "workOrder": "RF-EXAMPLES-01",
+  "generatedAtUtc": "2026-12-03T20:14:44Z",
+  "allApplicationsPassed": true,
+  "adversarialSecurityProbes": {
+    "unauthorizedImportRejected": true,
+    "tamperedSha256Rejected": true,
+    "fakeElfRejected": true,
+    "positiveControlGuestExecuted": true,
+    "positiveControlHttpCapGuestExecuted": true,
+    "memoryLimitEnforced": true,
+    "fuelLimitEnforced": true,
+    "unauthorizedHttpDenied": true,
+    "ssrfImdsAllowlistDenied": true,
+    "hostFilesystemDenied": true,
+    "rawSocketDenied": true,
+    "internalContextDenied": true,
+    "forgedAuthHeaderDenied": true,
+    "hostEnvZeroVarsExposed": true,
+    "allPassed": true,
+    "probeCount": 14,
+    "diagnostics": {
+      "unauthorizedImportRejected": {
+        "exitCode": 1,
+        "errorCode": "RIPPFLOW_COMMAND_FAILED",
+        "expectedErrorCode": "RIPPFLOW_COMMAND_FAILED",
+        "requiredSubstrings": [
+          "WASM_UNAUTHORIZED_IMPORT",
+          "evil:backdoor/exec@1.0.0"
+        ],
+        "matched": true,
+        "messageExcerpt": "WASM_UNAUTHORIZED_IMPORT: WASM component declares unauthorized host/WASI imports: [evil:backdoor/exec@1.0.0]"
+      },
+      "tamperedSha256Rejected": {
+        "exitCode": 1,
+        "errorCode": "RIPPFLOW_COMMAND_FAILED",
+        "expectedErrorCode": "RIPPFLOW_COMMAND_FAILED",
+        "requiredSubstrings": [
+          "WASM_ARTIFACT_INTEGRITY_MISMATCH"
+        ],
+        "matched": true,
+        "messageExcerpt": "WASM_ARTIFACT_INTEGRITY_MISMATCH: WASM artifact SHA-256 integrity mismatch: expected 0000000000000000000000000000000000000000000000000000000000000000, computed f94ee2b55c908bd013b43f60a3b0ad6be8e4a0d2f5aaf25e824dc9cbea3e6800"
+      },
+      "fakeElfRejected": {
+        "exitCode": 1,
+        "errorCode": "RIPPFLOW_COMMAND_FAILED",
+        "expectedErrorCode": "RIPPFLOW_COMMAND_FAILED",
+        "requiredSubstrings": [
+          "WASM_PRECOMPILED_ARTIFACT_REJECTED"
+        ],
+        "matched": true,
+        "messageExcerpt": "WASM_PRECOMPILED_ARTIFACT_REJECTED: Untrusted precompiled native or Wasmtime (.cwasm/ELF/Mach-O/PE) artifact rejected; portable WebAssembly Component bytecode is required"
+      },
+      "positiveControlGuestExecuted": {
+        "exitCode": 0,
+        "status": "completed",
+        "invocations": 1,
+        "guestPayload": {
+          "echoMode": "echo",
+          "input": null,
+          "phase": "run",
+          "service": "probe",
+          "shard": null
+        },
+        "matched": true
+      },
+      "positiveControlHttpCapGuestExecuted": {
+        "exitCode": 0,
+        "status": "completed",
+        "invocations": 1,
+        "guestPayload": {
+          "echoMode": "echo",
+          "input": null,
+          "phase": "run",
+          "service": "probe_http",
+          "shard": null
+        },
+        "matched": true
+      },
+      "memoryLimitEnforced": {
+        "exitCode": 1,
+        "errorCode": "HANDLER_EXECUTION_FAILED",
+        "expectedErrorCode": "HANDLER_EXECUTION_FAILED",
+        "requiredSubstrings": [
+          "WASM_MEMORY_LIMIT_EXCEEDED",
+          "33554432"
+        ],
+        "matched": true,
+        "messageExcerpt": "phase 'run' shard None: WASM handler 'probe' failed (WASM_MEMORY_LIMIT_EXCEEDED): WASM guest exceeded hard linear memory limit (33554432 bytes; peak observed 32571392 bytes): error while executing at wasm backtrace:\n    0:  0x2ad6d - <unkno"
+      },
+      "fuelLimitEnforced": {
+        "exitCode": 1,
+        "errorCode": "HANDLER_EXECUTION_FAILED",
+        "expectedErrorCode": "HANDLER_EXECUTION_FAILED",
+        "requiredSubstrings": [
+          "WASM_FUEL_EXHAUSTED",
+          "50000000"
+        ],
+        "matched": true,
+        "messageExcerpt": "phase 'run' shard None: WASM handler 'probe' failed (WASM_FUEL_EXHAUSTED): WASM guest exhausted CPU fuel budget (50000000 instructions): phase 'run' shard None: WASM handler 'probe' failed (WASM_FUEL_EXHAUSTED): WASM guest exhausted CPU fue"
+      },
+      "unauthorizedHttpDenied": {
+        "exitCode": 1,
+        "errorCode": "HANDLER_EXECUTION_FAILED",
+        "expectedErrorCode": "HANDLER_EXECUTION_FAILED",
+        "requiredSubstrings": [
+          "WASM_CAPABILITY_DENIED",
+          "Outbound HTTP invocation is denied by default"
+        ],
+        "matched": true,
+        "messageExcerpt": "phase 'run' shard None: WASM handler 'probe' failed (WASM_CAPABILITY_DENIED): Outbound HTTP invocation is denied by default; enable explicit httpOutbound capability grant: phase 'run' shard None: WASM handler 'probe' failed (WASM_CAPABILITY"
+      },
+      "ssrfImdsAllowlistDenied": {
+        "exitCode": 1,
+        "errorCode": "HANDLER_EXECUTION_FAILED",
+        "expectedErrorCode": "HANDLER_EXECUTION_FAILED",
+        "requiredSubstrings": [
+          "WASM_CAPABILITY_DENIED",
+          "169.254.169.254",
+          "allowlist"
+        ],
+        "matched": true,
+        "messageExcerpt": "phase 'run' shard None: WASM handler 'probe_http' failed (WASM_CAPABILITY_DENIED): Outbound HTTP destination host '169.254.169.254' is not in explicit allowlist: phase 'run' shard None: WASM handler 'probe_http' failed (WASM_CAPABILITY_DENI"
+      },
+      "hostFilesystemDenied": {
+        "exitCode": 1,
+        "errorCode": "HANDLER_EXECUTION_FAILED",
+        "expectedErrorCode": "HANDLER_EXECUTION_FAILED",
+        "requiredSubstrings": [
+          "FS_ACCESS_DENIED"
+        ],
+        "matched": true,
+        "messageExcerpt": "phase 'run' shard None: WASM handler 'probe' failed (FS_ACCESS_DENIED): Filesystem read denied as expected: No such file or directory (os error 44): phase 'run' shard None: WASM handler 'probe' failed (FS_ACCESS_DENIED): Filesystem read den"
+      },
+      "rawSocketDenied": {
+        "exitCode": 1,
+        "errorCode": "HANDLER_EXECUTION_FAILED",
+        "expectedErrorCode": "HANDLER_EXECUTION_FAILED",
+        "requiredSubstrings": [
+          "RAW_SOCKET_DENIED"
+        ],
+        "matched": true,
+        "messageExcerpt": "phase 'run' shard None: WASM handler 'probe' failed (RAW_SOCKET_DENIED): Raw socket connect denied as expected: Permission denied (os error 2): phase 'run' shard None: WASM handler 'probe' failed (RAW_SOCKET_DENIED): Raw socket connect deni"
+      },
+      "internalContextDenied": {
+        "exitCode": 1,
+        "errorCode": "HANDLER_EXECUTION_FAILED",
+        "expectedErrorCode": "HANDLER_EXECUTION_FAILED",
+        "requiredSubstrings": [
+          "WASM_CAPABILITY_DENIED",
+          "__signingKey"
+        ],
+        "matched": true,
+        "messageExcerpt": "phase 'run' shard None: WASM handler 'probe' failed (WASM_CAPABILITY_DENIED): Access to internal or empty context path segment '__signingKey' is denied: phase 'run' shard None: WASM handler 'probe' failed (WASM_CAPABILITY_DENIED): Access to"
+      },
+      "forgedAuthHeaderDenied": {
+        "exitCode": 1,
+        "errorCode": "HANDLER_EXECUTION_FAILED",
+        "expectedErrorCode": "HANDLER_EXECUTION_FAILED",
+        "requiredSubstrings": [
+          "WASM_CAPABILITY_DENIED",
+          "X-Rippflow-Auth"
+        ],
+        "matched": true,
+        "messageExcerpt": "phase 'run' shard None: WASM handler 'probe_http' failed (WASM_CAPABILITY_DENIED): Guest handler cannot supply reserved, hop-by-hop, forwarding, or platform header 'X-Rippflow-Auth': phase 'run' shard None: WASM handler 'probe_http' failed "
+      },
+      "hostEnvZeroVarsExposed": {
+        "exitCode": 0,
+        "payload": {
+          "envVarCount": 0,
+          "keys": []
+        },
+        "matched": true
+      }
+    }
+  },
+  "coreReplayAndIsolationSuite": {
+    "suite": "rippflow-core::wasm_round3_replay_and_c2c_isolation_suite",
+    "passed": true,
+    "exitCode": 0,
+    "summaryTail": "test cross_language_4x4_c2c_isolation_matrix ... ok\ntest resource_containment_and_noisy_neighbor_matrix ... ok\ntest p1_r3_a_replay_http_receipt_enforcement_zero_network_side_effects ... ok\ntest c2c_01_through_c2c_30_concurrent_isolation_and_host_boundary ... ok\ntest guest_lifecycle_and_memory_reuse_endurance ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.92s\n"
+  },
+  "applicationSuites": {
+    "software-engineering-agent": {
+      "passed": true,
+      "elapsedMs": 7892.48,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "million-file-processing": {
+      "passed": true,
+      "elapsedMs": 7745.74,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "insurance-claims": {
+      "passed": true,
+      "elapsedMs": 21407.16,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "enterprise-etl": {
+      "passed": true,
+      "elapsedMs": 3842.09,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "equipment-diagnostics": {
+      "passed": true,
+      "elapsedMs": 9772.66,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "model-evaluation": {
+      "passed": true,
+      "elapsedMs": 28260.12,
+      "parsed": null,
+      "stderrTail": ""
+    },
+    "software-supply-chain-security": {
+      "passed": true,
+      "elapsedMs": 33722.0,
+      "parsed": null,
+      "stderrTail": ""
+    }
+  },
+  "certificationMatrix": [
+    {
+      "capability": "WASM guest execution",
+      "status": "PASS",
+      "evidence": "All 7 apps execute real WASI 0.2 Component Model .wasm artifacts (8 Rust wasm32-wasip2 + 3 TypeScript componentize-js) via Wasmtime 49.0.7 in release/wasm CLI."
+    },
+    {
+      "capability": "Isolation",
+      "status": "PASS",
+      "evidence": "Verified via rippflow-core wasm_round3_replay_and_c2c_isolation_suite (fresh Store per invocation, zero mutable state leaks across tenants) + 0 preopens/env vars."
+    },
+    {
+      "capability": "Capability enforcement",
+      "status": "PASS",
+      "evidence": "Positive controls reach guest execution (echoMode=echo); unauthorized_import.wasm rejected (WASM_UNAUTHORIZED_IMPORT); default-deny HTTP, SSRF 169.254.169.254 allowlist denial, and forged X-Rippflow-Auth header denial verified with exact diagnostics; air-gapped offline_diag.wasm enforces httpOutbound.enabled=false."
+    },
+    {
+      "capability": "Resource limits",
+      "status": "PASS",
+      "evidence": "attack-memory-bomb terminated within 32 MiB linear memory cap; attack-infinite-loop terminated at 50M fuel cap."
+    },
+    {
+      "capability": "Dynamic fan-out",
+      "status": "PASS",
+      "evidence": "per_shard partition fan-out reconciled across Million-File (Smoke 100 & Small 1,000 files), Enterprise ETL, Insurance Claims, and AI Model Evaluation."
+    },
+    {
+      "capability": "Fan-in",
+      "status": "PASS",
+      "evidence": "fan_in_all barrier reconciliation verified with fail-closed mismatch detection and interrupted fan-in recovery via SQLite edge recover."
+    },
+    {
+      "capability": "Durable execution",
+      "status": "PASS",
+      "evidence": "SQLite WAL checkpoints + rippflow edge run --db / edge recover --db preserve committed shards, watermarks, and idempotent progress across restart."
+    },
+    {
+      "capability": "Replayable execution",
+      "status": "PASS",
+      "evidence": "Core WASM deterministic replay (is_replay=true, pinned logical_timestamp_ms, WasmDurableHttpReceiptStore, WasmReplayEligibilityReport) PASS via rippflow-core suite. Cloud DP-v2 replayable mode consolidation remains NOT SUPPORTED on release/wasm yet (GAP-06)."
+    },
+    {
+      "capability": "Async callbacks",
+      "status": "PASS",
+      "evidence": "Authenticated HMAC async_tool callbacks resume SWE approval, adjuster approval, and technician acknowledgement in rippflow dev. Note: WASM-emitted async-continuation is tracked as GAP-02."
+    },
+    {
+      "capability": "Duplicate callbacks",
+      "status": "PASS",
+      "evidence": "Duplicate approval/evidence/technician callbacks deduplicated with zero duplicate committed business outcomes."
+    },
+    {
+      "capability": "Cancellation",
+      "status": "PASS",
+      "evidence": "Explicit cancellation halts approval/claim finalization without committing payouts/patches; budget reservations released/accounted."
+    },
+    {
+      "capability": "Budget enforcement",
+      "status": "NOT SUPPORTED (native runtime) / PASS (controls validate + app-level concurrent broker)",
+      "nativeRuntimeStatus": "NOT SUPPORTED",
+      "applicationLevelStatus": "PASS",
+      "evidence": "Declarative controls: validated by `rippflow controls validate`; concurrent atomic reservation/reconciliation/unknown-timeout retention verified under 32-thread contention via application-level host broker (`shared/budget-accounting`). Native LocalEngine/EdgeExecutor runtime budget enforcement is NOT SUPPORTED yet (GAP-01)."
+    },
+    {
+      "capability": "Artifact handling",
+      "status": "PASS",
+      "evidence": "Idempotent atomic writes + independent MSR1/CRC-32 & SQLite watermark verification pass across restarts and pre/post-commit faults."
+    },
+    {
+      "capability": "Backpressure",
+      "status": "PASS",
+      "evidence": "Bounded partition sizes (<64 KiB write / <256 KiB read), provider concurrency caps (HTTP 429), and wasm-micro maxConcurrentPerTenant=8 keep saturation bounded."
+    },
+    {
+      "capability": "Observability",
+      "status": "PASS",
+      "evidence": "Host-attributed structured logs (host::emit-log), correlation IDs, --profile memory/fuel reports, and secret redaction verified."
+    },
+    {
+      "capability": "Local portability",
+      "status": "PASS",
+      "evidence": "All 7 apps execute 100% locally with zero AWS credentials, zero paid LLM keys, zero real emails, zero containers, and synthetic Meridian/advisory datasets."
+    },
+    {
+      "capability": "Version compatibility",
+      "status": "PASS",
+      "evidence": "Frozen WIT ABI rippflow:handler@1.0.0 (SHA-256 7b0463d4...) and pinned wasmSha256 digests enforced fail-closed across all 11 compiled WASM components."
+    }
+  ]
+}

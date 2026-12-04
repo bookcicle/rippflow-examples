@@ -1,0 +1,60 @@
+{
+  "name": "enterprise-data-etl",
+  "version": "1.0.0",
+  "defaultGroup": "wasm-micro",
+  "phases": {
+    "establish-snapshot": {
+      "service": "etl-worker",
+      "scope": "root",
+      "group": "wasm-micro",
+      "requires": [],
+      "inputs": {
+        "stage": "establish-snapshot"
+      },
+      "sla": {
+        "timeout_secs": 30,
+        "max_attempts": 3
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["transform-partition"]
+        }
+      }
+    },
+    "transform-partition": {
+      "service": "etl-worker",
+      "scope": "per_shard",
+      "group": "wasm-micro",
+      "requires": ["establish-snapshot"],
+      "inputs": {
+        "stage": "transform-partition"
+      },
+      "sla": {
+        "timeout_secs": 30,
+        "max_attempts": 3
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["reconcile-and-commit"]
+        }
+      }
+    },
+    "reconcile-and-commit": {
+      "service": "etl-worker",
+      "scope": "fan_in_all",
+      "group": "wasm-micro",
+      "requires": ["transform-partition"],
+      "terminal": true,
+      "inputs": {
+        "stage": "reconcile-and-commit"
+      },
+      "sla": {
+        "timeout_secs": 30,
+        "max_attempts": 3
+      },
+      "outcomes": {
+        "completed": {}
+      }
+    }
+  }
+}

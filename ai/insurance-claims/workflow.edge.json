@@ -1,0 +1,69 @@
+{
+  "name": "meridian-insurance-claims-edge",
+  "version": "1.0.0",
+  "defaultGroup": "wasm-micro",
+  "phases": {
+    "intake-and-validate": {
+      "service": "claims.rust",
+      "group": "wasm-micro",
+      "scope": "root",
+      "mode": "sync_lambda",
+      "inputs": {
+        "stage": "intake-and-validate"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["extract-documents"]
+        }
+      }
+    },
+    "extract-documents": {
+      "service": "claims.rust",
+      "group": "wasm-micro",
+      "scope": "per_shard",
+      "mode": "async_sqs",
+      "requires": ["intake-and-validate"],
+      "sla": {
+        "timeoutSecs": 15,
+        "maxAttempts": 3
+      },
+      "inputs": {
+        "stage": "extract-documents"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["evaluate-policy-rules"]
+        }
+      }
+    },
+    "evaluate-policy-rules": {
+      "service": "claims.policy_ts",
+      "group": "wasm-micro",
+      "scope": "fan_in_all",
+      "mode": "sync_lambda",
+      "requires": ["extract-documents"],
+      "inputs": {
+        "stage": "evaluate-policy-rules"
+      },
+      "outcomes": {
+        "completed": {
+          "next": ["assemble-audit-package"]
+        }
+      }
+    },
+    "assemble-audit-package": {
+      "service": "claims.rust",
+      "group": "wasm-micro",
+      "scope": "root",
+      "mode": "sync_lambda",
+      "requires": ["evaluate-policy-rules"],
+      "terminal": true,
+      "inputs": {
+        "stage": "assemble-audit-package"
+      },
+      "outcomes": {
+        "completed": {}
+      }
+    }
+  }
+}

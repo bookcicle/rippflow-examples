@@ -30,3 +30,21 @@ target/
 *.class
 *-report.json
 examples/**/handler
+
+# RF-EXAMPLES-01 generated datasets, local SQLite state, WASM AOT caches & JS deps
+generated-data/
+.meridian-data/
+.rf-examples-tmp/
+*.db
+*.db-wal
+*.db-shm
+*.cwasm
+node_modules/
+**/dist/*.wasm
+**/dist/*.cwasm
+shared/target/
+**/guest/target/
+**/guest-rust/target/
+**/guest-offline/target/
+**/guest-cloud/target/
+

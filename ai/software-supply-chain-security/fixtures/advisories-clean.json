@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "advisories-clean-v1",
+  "retrievedAt": "2026-12-04T02:00:30Z",
+  "collectorFailures": {},
+  "advisories": [
+    {
+      "advisoryId": "OSV-2026-9003-RING",
+      "cveId": "CVE-2026-9003",
+      "source": "osv",
+      "sourceUrl": "https://osv.dev/vulnerability/RUSTSEC-2026-9003",
+      "packageName": "ring",
+      "ecosystem": "cargo",
+      "severity": "HIGH",
+      "kevListed": false,
+      "affectedRange": "< 0.16.20",
+      "fixedVersion": "0.16.20",
+      "publishedAt": "2026-12-01T12:00:00Z",
+      "title": "Legacy ring 0.16.x constant-time verification issue",
+      "description": "Affects only legacy ring releases prior to 0.16.20; deployed 0.17.14 is unaffected."
+    },
+    {
+      "advisoryId": "AUDIT-DEV-2026-9004",
+      "cveId": "CVE-2026-9004",
+      "source": "repo_audit_tools",
+      "sourceUrl": "https://rustsec.org/advisories/RUSTSEC-2026-9004",
+      "packageName": "proptest",
+      "ecosystem": "cargo",
+      "severity": "MEDIUM",
+      "kevListed": false,
+      "affectedRange": "< 1.13.0",
+      "fixedVersion": "1.13.0",
+      "publishedAt": "2026-12-02T14:00:00Z",
+      "title": "Predictable temporary file naming in proptest dev-only persistence helper",
+      "description": "Development-only crate; excluded from production binaries."
+    },
+    {
+      "advisoryId": "SDK-EXP-2026-9005",
+      "cveId": "CVE-2026-9005",
+      "source": "compiler_sdk_announcements",
+      "sourceUrl": "https://kotlinlang.org/security/advisories/CVE-2026-9005",
+      "packageName": "kotlin-wasm-gc",
+      "ecosystem": "toolchain",
+      "severity": "HIGH",
+      "kevListed": false,
+      "affectedRange": "<= 2.4.21",
+      "fixedVersion": null,
+      "publishedAt": "2026-12-02T18:00:00Z",
+      "title": "Experimental Kotlin/WasmGC DRC reference table miscompilation",
+      "description": "Experimental toolchain only; suppressed from production alerts."
+    }
+  ]
+}

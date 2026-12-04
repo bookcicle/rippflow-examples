@@ -1,0 +1,16 @@
+{
+  "name": "equipment-diagnostics-offline",
+  "version": "1.0.0",
+  "phases": {
+    "local-threshold-triage": {
+      "service": "diag.offline",
+      "requires": [],
+      "scope": "root",
+      "sla": {
+        "timeoutSecs": 5,
+        "maxAttempts": 1
+      },
+      "terminal": true
+    }
+  }
+}

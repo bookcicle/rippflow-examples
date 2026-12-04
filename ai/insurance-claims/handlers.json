@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "handlers": {
+    "claims.rust": {
+      "wasm": "dist/claims_rust.wasm",
+      "wasmSha256": "fcac10404e6f49fad8945d517950af0e6082f06112d98a4c3b0dc9e042e99513",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
+          "allowedPorts": [],
+          "requireHttps": false,
+          "allowLoopbackForLocalDev": true
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    },
+    "claims.policy_ts": {
+      "wasm": "dist/policy_ts.wasm",
+      "wasmSha256": "2a13d7fca0b7ec077350988aa6ea635381220efc8be80c74e794a31c94d19a43",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
+          "allowedPorts": [],
+          "requireHttps": false,
+          "allowLoopbackForLocalDev": true
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    },
+    "claims.adjuster_gate": {
+      "command": [
+        "python3",
+        "scripts/adjuster_gate_adapter.py"
+      ],
+      "timeoutSeconds": 5
+    },
+    "llm_inference": {
+      "command": [
+        "python3",
+        "../../scripts/llm_async_launcher.py"
+      ],
+      "timeoutSeconds": 10,
+      "env": {
+        "RF_LLM_BINDING_MODE": "local_mock"
+      }
+    }
+  }
+}

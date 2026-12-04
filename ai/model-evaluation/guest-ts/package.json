@@ -1,0 +1,13 @@
+{
+  "name": "rippflow-model-eval-scorer-ts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test scoring.test.mjs"
+  },
+  "devDependencies": {
+    "@bytecodealliance/componentize-js": "^0.24.0"
+  }
+}

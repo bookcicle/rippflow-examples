@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "advisories-feed-failure-v1",
+  "retrievedAt": "2026-12-05T02:00:30Z",
+  "collectorFailures": {
+    "nvd_cve": "HTTP 503 Service Unavailable from NVD CVE API (simulated upstream outage)",
+    "cisa_kev": "TLS handshake timeout reaching CISA KEV catalog (simulated collector failure)"
+  },
+  "advisories": [
+    {
+      "advisoryId": "OSV-2026-9003-RING",
+      "cveId": "CVE-2026-9003",
+      "source": "osv",
+      "sourceUrl": "https://osv.dev/vulnerability/RUSTSEC-2026-9003",
+      "packageName": "ring",
+      "ecosystem": "cargo",
+      "severity": "HIGH",
+      "kevListed": false,
+      "affectedRange": "< 0.16.20",
+      "fixedVersion": "0.16.20",
+      "publishedAt": "2026-12-01T12:00:00Z",
+      "title": "Legacy ring 0.16.x constant-time verification issue",
+      "description": "Unaffected version in remaining healthy feeds; failed NVD/KEV feeds MUST prevent marking scan clean."
+    }
+  ]
+}

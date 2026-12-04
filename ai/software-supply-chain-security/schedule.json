@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "workflowName": "autonomous-software-supply-chain-security",
+  "cronUtc": "0 2 * * *",
+  "timezone": "UTC",
+  "description": "Nightly 02:00 UTC autonomous software supply-chain security scan (disabled in local/CI by default until explicitly authorized for Cloud deployment).",
+  "concurrencyPolicy": {
+    "allowOverlappingRuns": false,
+    "leaseMechanism": "sqlite_sc_scan_runs_unique_slot_lock",
+    "duplicateScheduleEventBehavior": "DUPLICATE_SCHEDULE_SKIPPED",
+    "missedRunDetection": {
+      "enabled": true,
+      "maxBackfillSlotsPerRun": 1,
+      "emitAuditWarningOnMissedSlots": true
+    }
+  },
+  "incrementalScan": {
+    "enabled": true,
+    "deduplicationKey": "(canonicalCveId, canonicalPackageName)",
+    "fingerprintFields": [
+      "cveId",
+      "packageName",
+      "severity",
+      "impactClass",
+      "deployedVersion",
+      "fixedVersion",
+      "kevListed",
+      "affectedRange"
+    ],
+    "skipUnchangedFindingsFromLlm": true,
+    "reinvestigateTriggers": [
+      "new_finding",
+      "patch_newly_available",
+      "kev_status_changed",
+      "advisory_fingerprint_changed",
+      "prior_investigation_incomplete"
+    ]
+  },
+  "budgets": {
+    "enforcementScope": "application_level_host_broker",
+    "nightlyMaxMicroUsd": 2500000,
+    "perFindingMaxMicroUsd": 250000,
+    "nightlyMaxTokens": 1000000,
+    "nightlyMaxLlmFindings": 32,
+    "unknownTimeoutOutcomePolicy": "retain_reservation_conservatively"
+  },
+  "notificationPolicy": {
+    "eventDrivenOnly": true,
+    "suppressCleanScans": true,
+    "suppressDevelopmentOnly": true,
+    "suppressExperimentalOnly": true,
+    "suppressNotAffected": true,
+    "suppressUnchangedFindings": true,
+    "dedupKeyFields": [
+      "findingId",
+      "affectedRelease",
+      "severity",
+      "remediationState"
+    ],
+    "neverMarkCleanOnCollectorFailure": true,
+    "criticalImmediateEscalationTriggers": [
+      "PRODUCTION_HOST_IMPACT:CRITICAL",
+      "PRODUCTION_HOST_IMPACT:sandbox_escape",
+      "PRODUCTION_HOST_IMPACT:credential_broker_compromise",
+      "PRODUCTION_HOST_IMPACT:kevListed",
+      "PRODUCTION_SUPPLY_CHAIN_IMPACT:CRITICAL"
+    ]
+  },
+  "safetySwitches": {
+    "realNightlyEnabled": false,
+    "realEmailDeliveryEnabled": false,
+    "realRepoMutationsEnabled": false,
+    "liveAdvisoryFeedsEnabled": false,
+    "liveLlmEnabled": false,
+    "autonomousMergeOrDeployPermitted": false
+  }
+}

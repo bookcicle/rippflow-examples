@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Local live binding for logical async_tool `llm_inference`. Connects to an independently running `rf-llm-worker` process via RF_LLM_WORKER_URL (fails closed if unreachable; never falls back silently to mock).",
+  "handlers": {
+    "llm_inference": {
+      "command": [
+        "python3",
+        "../../scripts/llm_async_launcher.py"
+      ],
+      "timeoutSeconds": 10,
+      "env": {
+        "RF_LLM_BINDING_MODE": "external_worker"
+      }
+    }
+  }
+}

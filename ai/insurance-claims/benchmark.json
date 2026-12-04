@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "app": "ai/insurance-claims",
+  "title": "Reference Application 03 — Insurance Claims Processing (Polyglot Rust + TypeScript WASM)",
+  "recordedAtUtc": "2026-12-03T11:19:00Z",
+  "providerExecutionMode": "deterministic_mock",
+  "providerSeparationNote": "All LLM extraction calls ran against the local deterministic mock provider (shared/llm-providers via rf-broker) with zero paid external API calls. Live provider network latencies are excluded and must be benchmarked separately under explicit spending limits.",
+  "hardware": {
+    "os": "Linux 7.3.6-300.fc45.x86_64",
+    "arch": "x86_64",
+    "cpuModel": "Intel(R) Core(TM) i9-14900K",
+    "logicalCpus": 32,
+    "memoryGib": 125
+  },
+  "runtime": {
+    "rippflowCliVersion": "0.1.4",
+    "embeddedWasmtimeVersion": "49.0.7",
+    "witAbiVersion": "rippflow:handler@1.0.0",
+    "runtimeGroup": "wasm-micro",
+    "wasmMicroLimits": {
+      "maxLinearMemoryBytes": 33554432,
+      "fuelBudget": 50000000,
+      "wallClockTimeoutMs": 5000,
+      "maxHostCalls": 64,
+      "maxInputBytes": 262144,
+      "maxOutputBytes": 262144,
+      "maxExternalHttpCalls": 4,
+      "maxExternalHttpRequestBytes": 65536,
+      "maxExternalHttpResponseBytes": 262144,
+      "maxExternalHttpTimeoutMs": 3000
+    }
+  },
+  "artifacts": {
+    "claims_rust": {
+      "path": "dist/claims_rust.wasm",
+      "language": "rust (wasm32-wasip2)",
+      "sizeBytes": 250678,
+      "sha256": "7df562ecc8780b21108d2a7289a1a75c3ce2169f09d01af3e5a94d3706dbaeb3",
+      "coldCompileLatencyUs": 30550,
+      "warmPhaseExecMs": 1
+    },
+    "policy_ts": {
+      "path": "dist/policy_ts.wasm",
+      "language": "typescript (@bytecodealliance/componentize-js + Node 24 stripTypeScriptTypes)",
+      "sizeBytes": 11481455,
+      "sha256": "77962a74ebeed78bd051df482bef5ac4cab44d5bfd522ed195c190b95ccf5ba8",
+      "coldCompileLatencyUs": 733843,
+      "coldInvokeDurationMs": 800,
+      "disableFeatures": ["http", "fetch-event"]
+    }
+  },
+  "measuredRuns": {
+    "smokeSingleClaimDev": {
+      "claimId": "CLM-2026-00001",
+      "workflow": "workflow.json",
+      "engine": "rippflow dev",
+      "elapsedMs": 2883.12,
+      "recommendedPayoutCents": 4125000,
+      "independentCertPassed": true
+    },
+    "smokeBatch10ClaimsDev": {
+      "claimsCount": 10,
+      "workflow": "workflow.json",
+      "engine": "rippflow dev",
+      "elapsedMs": 1743.89,
+      "invocations": 14,
+      "committedMicroUsd": 385,
+      "committedTokens": 825,
+      "independentCertPassed": true
+    },
+    "edgeSqliteCrashRecovery2Claims": {
+      "claimsCount": 2,
+      "workflow": "workflow.edge.json",
+      "engine": "rippflow edge run --db + edge recover --db",
+      "initialHaltBeforeAdjusterMs": 1302.56,
+      "recoveryResumeMs": 72.42,
+      "llmFreshCallsBeforeRestart": 2,
+      "llmFreshCallsAfterRecovery": 2,
+      "duplicateLlmCalls": 0,
+      "independentCertPassed": true
+    },
+    "delayedAdjusterCallbackWait": {
+      "workflow": "workflow.json",
+      "engine": "rippflow dev",
+      "elapsedMs": 4760.82,
+      "callbackWaitMs": 1008,
+      "independentCertPassed": true
+    }
+  },
+  "scenariosSummary": {
+    "total": 10,
+    "passed": 10,
+    "failed": 0,
+    "zeroAutonomousLlmBindingDecisions": true
+  },
+  "observedGovernorAndFuelNotes": [
+    "Under local wasm-micro governor defaults, per-tenant concurrent outbound HTTP calls are capped at 4 (WASM_GOVERNOR_HTTP_CONCURRENCY_EXCEEDED). claims_rust.wasm classifies host concurrency ceiling errors as retryable so 10-shard fan-out waves drain cleanly via bounded workflow retries.",
+    "In TypeScript WASM (StarlingMonkey), native TextEncoder/TextDecoder are critical for keeping 10-claim JSON HTTP responses well inside the strict 50M Wasmtime fuel ceiling (pure JS byte-by-byte UTF-8 loops exceed 50M fuel around ~18 KiB)."
+  ]
+}

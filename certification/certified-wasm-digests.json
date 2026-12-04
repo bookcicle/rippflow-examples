@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "workOrder": "RF-EXAMPLES-01+RF-EXAMPLES-07",
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "node": "v24.14.1",
+    "rippflowCli": "rippflow 0.1.4",
+    "witAbiSha256": "7b0463d433a06b6f4265c5d0fc21fe70f893b0a895299a2f4fce026b1c0349e8",
+    "workspaceCargoLockSha256": "eb7f2d923988a0bed83968fed19fc9781797654ef0f8d1ffd0c8d4f826d70e15",
+    "sharedCargoLockSha256": "80fb8bad0f69bb3793f5e94fd20b219378bcfa474b877c067d260e0acedfdd33"
+  },
+  "artifacts": {
+    "million-file-processing:dist/handler.wasm": {
+      "app": "million-file-processing",
+      "artifact": "dist/handler.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 233309,
+      "certifiedWasmSha256": "841b9d269fc0e441574d9c08063c3f3de2614890f03853b6561e746bed380bee"
+    },
+    "enterprise-etl:dist/handler.wasm": {
+      "app": "enterprise-etl",
+      "artifact": "dist/handler.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 280308,
+      "certifiedWasmSha256": "2195bc1a3aa0ab5bbedc82fb2938a7890e63283195148d4d975d9a73e4dd9ae0"
+    },
+    "model-evaluation:dist/evaluator_rust.wasm": {
+      "app": "model-evaluation",
+      "artifact": "dist/evaluator_rust.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 225516,
+      "certifiedWasmSha256": "566040a3d8706c4b6f4e273b78db140f38171e059dc62e785380f31291b4f8f8"
+    },
+    "model-evaluation:dist/scorer_ts.wasm": {
+      "app": "model-evaluation",
+      "artifact": "dist/scorer_ts.wasm",
+      "language": "typescript-componentize-js",
+      "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
+      "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
+      "bytes": 11493007,
+      "packageLockSha256": "92dcf04a472d275db8ce09285688f15ca5cc5a3f49e65b50ff6ccee5a794ac34",
+      "certifiedSourceBundleSha256": "73267b34f70624703a79d05e79dd601123b2410dc90460475b5059a043d5fd8e",
+      "lastValidatedWasmSha256": "081668120046670296e3fcef073629e2f24bbaa8a717be76e339bd52f6ff1a23"
+    },
+    "software-engineering-agent:dist/handler.wasm": {
+      "app": "software-engineering-agent",
+      "artifact": "dist/handler.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 222324,
+      "certifiedWasmSha256": "0a645ac522d3b8183afdfdf02d112c57208af53fe31cac040bb4b752e4ceec36"
+    },
+    "insurance-claims:dist/claims_rust.wasm": {
+      "app": "insurance-claims",
+      "artifact": "dist/claims_rust.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 286634,
+      "certifiedWasmSha256": "fcac10404e6f49fad8945d517950af0e6082f06112d98a4c3b0dc9e042e99513"
+    },
+    "insurance-claims:dist/policy_ts.wasm": {
+      "app": "insurance-claims",
+      "artifact": "dist/policy_ts.wasm",
+      "language": "typescript-componentize-js",
+      "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
+      "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
+      "bytes": 11481436,
+      "packageLockSha256": "f5a9969a9801533001d415a001bd5049dbd217281fdd7ba62f403728032fdbe5",
+      "certifiedSourceBundleSha256": "a05cf5880d663c3997ddbcda5b7d5b3c5b632164b5063728ba3c1c5b2ae2bbdc",
+      "lastValidatedWasmSha256": "2a13d7fca0b7ec077350988aa6ea635381220efc8be80c74e794a31c94d19a43"
+    },
+    "equipment-diagnostics:dist/offline_diag.wasm": {
+      "app": "equipment-diagnostics",
+      "artifact": "dist/offline_diag.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 153265,
+      "certifiedWasmSha256": "557d4beff05279d1fdcf5815ca801908ed34ffc05b4bb125adc69af18e27ae4d"
+    },
+    "equipment-diagnostics:dist/cloud_diag.wasm": {
+      "app": "equipment-diagnostics",
+      "artifact": "dist/cloud_diag.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 203086,
+      "certifiedWasmSha256": "149c7d45e4443c11ae7164c964b004e8de7309b56215ba89024cb98056615fbf"
+    },
+    "software-supply-chain-security:dist/supply_chain_rust.wasm": {
+      "app": "software-supply-chain-security",
+      "artifact": "dist/supply_chain_rust.wasm",
+      "language": "rust-wasm32-wasip2",
+      "reproducibility": "strict_sha256_bit_reproducible",
+      "bytes": 395752,
+      "certifiedWasmSha256": "27ae3eb12c6a95ac717cb96499c13a92645b09f9de88133ebdae91b2fb816152"
+    },
+    "software-supply-chain-security:dist/reporter_ts.wasm": {
+      "app": "software-supply-chain-security",
+      "artifact": "dist/reporter_ts.wasm",
+      "language": "typescript-componentize-js",
+      "reproducibility": "source_and_lockfile_sha256_pinned_wizer_nondeterministic",
+      "nondeterminismReason": "@bytecodealliance/componentize-js runs Wizer/StarlingMonkey inside a randomized temp directory (Math.random() in prepWorkDir), varying heap snapshot bytes across runs; source+WIT+package-lock.json SHA-256 and rippflow wasm validate ABI/import checks are strictly verified fail-closed.",
+      "bytes": 11543148,
+      "packageLockSha256": "e99a6dbf5a1deef828d4a7a21a24fe10192747e441918bd493c7a19e082aa0f5",
+      "certifiedSourceBundleSha256": "46ae054bdaa162ace5bbbb76fde199955df94de4e859c03591dace0feb008976",
+      "lastValidatedWasmSha256": "2a8ca9f6aff0eac76f7a8c18f7613c9c21e76d9f33b8057f098a3526d4220182"
+    }
+  }
+}

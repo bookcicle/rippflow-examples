@@ -1,6 +1,30 @@
 [workspace]
-members = [".", "examples/native-handlers"]
+members = [
+    ".",
+    "examples/native-handlers",
+    "shared/wasm-guest-common",
+    "deterministic/million-file-processing/guest",
+    "deterministic/enterprise-etl/guest",
+    "ai/model-evaluation/guest-rust",
+    "ai/software-engineering-agent/guest",
+    "ai/insurance-claims/guest-rust",
+    "ai/equipment-diagnostics/guest-offline",
+    "ai/equipment-diagnostics/guest-cloud",
+    "ai/software-supply-chain-security/guest-rust",
+]
+exclude = [
+    "shared",
+    "plugins/wasm-sec-audit",
+    "plugins/wasm-trace-lens",
+]
 resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+debug = 0
 
 [package]
 name = "rippflow-examples-handlers"

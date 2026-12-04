@@ -1,0 +1,48 @@
+name: autonomous-supply-chain-remediation
+version: "1.0.0"
+default_group: wasm-micro
+
+controls:
+  policyVersion: 1
+  limits:
+    maxIterations: 2
+    maxPhaseExecutions: 8
+    maxHandlerInvocations: 16
+    maxToolCalls: 8
+    maxDuration: 15m
+    maxRetries: 1
+    violation: terminate
+  budgets:
+    - id: sc-remediation-budget
+      resource: model_cost
+      unit: usd
+      limit: "0.50"
+      maxExposurePerOp: "0.10"
+      enforcement: hard
+      violation: terminate
+      scope: workflow_run
+  gates:
+    - id: human-remediation-authorization
+      enforcementPoint: before_external_side_effect
+      action: prepare_security_remediation_patch
+      target: remediation-gate-check
+      timeout: 24h
+      onTimeout: quarantine
+
+phases:
+  remediation-gate-check:
+    service: sc.rust
+    scope: root
+    group: wasm-micro
+    requires: []
+    terminal: true
+    sla:
+      timeoutSecs: 15
+      maxAttempts: 1
+    inputs:
+      stage: remediation-gate-check
+      autoMergePermitted: false
+      productionDeployPermitted: false
+      releasePromotionPermitted: false
+    outcomes:
+      completed: {}

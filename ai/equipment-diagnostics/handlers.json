@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "handlers": {
+    "diag.offline": {
+      "wasm": "dist/offline_diag.wasm",
+      "wasmSha256": "557d4beff05279d1fdcf5815ca801908ed34ffc05b4bb125adc69af18e27ae4d",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowedPorts": [],
+          "requireHttps": true,
+          "allowLoopbackForLocalDev": false
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    },
+    "diag.cloud": {
+      "wasm": "dist/cloud_diag.wasm",
+      "wasmSha256": "149c7d45e4443c11ae7164c964b004e8de7309b56215ba89024cb98056615fbf",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": true,
+          "allowedHosts": [
+            "127.0.0.1"
+          ],
+          "allowedPorts": [],
+          "requireHttps": false,
+          "allowLoopbackForLocalDev": true
+        },
+        "contextMutations": {
+          "enabled": false
+        },
+        "allowAsyncContinuation": false,
+        "determinism": {
+          "deterministicClocksAndRng": true,
+          "allowNondeterministicEntropy": false,
+          "suppressDuplicateLogsOnReplay": true,
+          "classifyMetadataReadsAsNondeterministic": false
+        }
+      }
+    },
+    "diag.technician_ack": {
+      "command": [
+        "python3",
+        "scripts/technician_ack_adapter.py"
+      ],
+      "timeoutSeconds": 5
+    },
+    "llm_inference": {
+      "command": [
+        "python3",
+        "../../scripts/llm_async_launcher.py"
+      ],
+      "timeoutSeconds": 10,
+      "env": {
+        "RF_LLM_BINDING_MODE": "local_mock"
+      }
+    }
+  }
+}

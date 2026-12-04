@@ -1,0 +1,174 @@
+package rippflow:handler@1.0.0;
+
+/// Canonical versioned types shared across Rippflow WASM host and guest interfaces.
+///
+/// Security invariants:
+/// - `execution-metadata` is populated exclusively by the trusted host. Guest code
+///   cannot supply or override tenant, execution, ownership, attempt, or artifact identities.
+/// - All payloads, context fields, logs, and HTTP bodies are subject to hard host-enforced
+///   byte and call budgets.
+interface types {
+    /// Structured log severity levels mapped to Rippflow observability streams.
+    enum log-level {
+        trace,
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    /// Structured failure classification mapped to Rippflow retry and DLQ policies.
+    enum error-kind {
+        /// Transient failure eligible for configured workflow retry policies.
+        retryable,
+        /// Permanent application failure that should not be retried automatically.
+        permanent,
+        /// Malformed input or schema/contract violation.
+        invalid-input,
+        /// Requested host capability was not granted to this handler.
+        capability-denied,
+        /// Guest or host-call resource budget was exceeded.
+        resource-exceeded,
+    }
+
+    /// Structured handler error returned across the component boundary.
+    record handler-error {
+        kind: error-kind,
+        code: string,
+        message: string,
+        retry-after-ms: option<u64>,
+        details-json: option<string>,
+    }
+
+    /// Trusted, host-authoritative execution metadata (never guest-supplied).
+    record execution-metadata {
+        abi-version: string,
+        runtime-env: string,
+        runtime-group: string,
+        installation-id: string,
+        tenant-id: string,
+        project-id: option<string>,
+        workflow-name: string,
+        workflow-version: string,
+        execution-id: string,
+        correlation-id: string,
+        phase: string,
+        service: string,
+        shard: option<string>,
+        loop-count: u32,
+        attempt: u32,
+        rerun: bool,
+        is-replay: bool,
+        ownership-epoch: u64,
+        artifact-sha256: string,
+        /// Deterministic logical timestamp pinned by the trusted host (UTC epoch ms).
+        logical-timestamp-ms: u64,
+    }
+
+    /// Canonical RunnerContext view passed to the guest handler.
+    record invocation-context {
+        metadata: execution-metadata,
+        input-pointer: option<string>,
+        /// JSON-encoded phase options (control-plane and signing keys stripped by host).
+        options-json: string,
+        /// Optional JSON-encoded payload from upstream phase or initial input.
+        payload-json: option<string>,
+    }
+
+    /// Durable asynchronous continuation request compatible with Rippflow callback gates.
+    record async-continuation-request {
+        operation-name: string,
+        callback-timeout-secs: option<u32>,
+        correlation-token: option<string>,
+        payload-json: string,
+    }
+
+    /// Canonical PhaseOutcome returned by the guest handler.
+    record handler-outcome {
+        outcome: string,
+        output-pointer: option<string>,
+        payload-json: option<string>,
+        /// Optional JSON object of permitted context mutations validated by the host.
+        context-mutations-json: option<string>,
+        /// Optional durable asynchronous continuation request.
+        async-continuation: option<async-continuation-request>,
+    }
+
+    /// HTTP header key/value pair for authorized outbound HTTP invocation.
+    record http-header {
+        name: string,
+        value: string,
+    }
+
+    /// Outbound HTTP request mediated by the trusted host capability broker.
+    record http-request {
+        method: string,
+        url: string,
+        headers: list<http-header>,
+        body: list<u8>,
+        timeout-ms: option<u32>,
+        /// Optional idempotency key for replay-safe outbound requests.
+        idempotency-key: option<string>,
+        /// Request trusted host-side `X-Rippflow-Auth` cryptographic request signing.
+        /// Signing keys are never exposed to guest code.
+        sign-rippflow-auth: bool,
+    }
+
+    /// Bounded outbound HTTP response returned by the trusted host broker.
+    record http-response {
+        status: u16,
+        headers: list<http-header>,
+        body: list<u8>,
+        /// Non-secret identifier of any attached `X-Rippflow-Auth` envelope (never key material).
+        auth-envelope-id: option<string>,
+    }
+}
+
+/// Trusted host capability interface imported by WASM phase handlers.
+/// All privileged capabilities are denied by default unless explicitly granted.
+interface host {
+    use types.{
+        execution-metadata,
+        handler-error,
+        http-request,
+        http-response,
+        log-level,
+    };
+
+    /// Returns authoritative, host-supplied execution metadata.
+    get-metadata: func() -> execution-metadata;
+
+    /// Reads an authorized field from execution context/options by key or `/a/b` pointer.
+    /// Internal control/signing keys (`__*`) are denied fail-closed.
+    read-context-field: func(path: string) -> result<option<string>, handler-error>;
+
+    /// Stages a permitted context mutation (validated against host grant & byte budgets).
+    mutate-context-field: func(key: string, value-json: string) -> result<_, handler-error>;
+
+    /// Emits a structured log record attributed by the trusted host.
+    /// Enforces per-invocation entry/byte budgets and automatic secret redaction.
+    emit-log: func(
+        level: log-level,
+        message: string,
+        fields-json: option<string>,
+    ) -> result<_, handler-error>;
+
+    /// Performs an authorized outbound HTTP(S) call via the trusted host broker.
+    /// Denied by default unless the destination host is explicitly allowlisted.
+    /// Prepared for future `X-Rippflow-Auth` host-side cryptographic signing.
+    http-invoke: func(req: http-request) -> result<http-response, handler-error>;
+}
+
+/// Guest handler interface exported by every portable Rippflow WASM component.
+interface guest {
+    use types.{handler-error, handler-outcome, invocation-context};
+
+    /// Executes one phase attempt inside an isolated fresh Wasmtime Store.
+    handle: func(ctx: invocation-context) -> result<handler-outcome, handler-error>;
+}
+
+/// Canonical Component Model world implemented by Rippflow WASM handlers.
+world rippflow-handler {
+    import host;
+    export guest;
+}
