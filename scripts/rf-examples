@@ -106,13 +106,17 @@ APPS = {
 }
 
 
-def find_rippflow() -> str:
+def find_rippflow_optional() -> str | None:
     env_bin = os.environ.get("RIPPFLOW_BIN")
     if env_bin and Path(env_bin).is_file():
         return env_bin
     if DEFAULT_RIPPFLOW.is_file():
         return str(DEFAULT_RIPPFLOW)
-    found = shutil.which("rippflow")
+    return shutil.which("rippflow")
+
+
+def find_rippflow() -> str:
+    found = find_rippflow_optional()
     if found:
         return found
     raise SystemExit(
@@ -150,9 +154,14 @@ def compute_ts_source_bundle_sha256(gdir: Path) -> str:
     return h.hexdigest()
 
 
-def run_cmd(cmd, cwd=None, env=None, capture=False):
+def run_cmd(cmd, cwd=None, env=None, capture=False, require_rippflow: bool = True):
     merged_env = os.environ.copy()
-    merged_env["RIPPFLOW_BIN"] = find_rippflow()
+    if require_rippflow:
+        merged_env["RIPPFLOW_BIN"] = find_rippflow()
+    else:
+        found = find_rippflow_optional()
+        if found:
+            merged_env["RIPPFLOW_BIN"] = found
     if env:
         merged_env.update(env)
     return subprocess.run(
@@ -172,7 +181,7 @@ def reproducible_rustflags() -> str:
     return f"{existing} {base}".strip() if existing else base
 
 
-def build_shared():
+def build_shared(require_rippflow: bool = True):
     print("==> Building shared Meridian generator, capability broker & independent verifier (--locked)...")
     run_cmd([
         "cargo",
@@ -181,7 +190,7 @@ def build_shared():
         "--release",
         "--manifest-path",
         str(REPO_ROOT / "shared" / "Cargo.toml"),
-    ])
+    ], require_rippflow=require_rippflow)
 
 
 def load_certified_digests() -> dict:
@@ -267,6 +276,7 @@ def build_app(
             ],
             cwd=REPO_ROOT,
             env=rust_env,
+            require_rippflow=not skip_cli_validate,
         )
         built_wasm = REPO_ROOT / "target" / "wasm32-wasip2" / "release" / crate_wasm
         if not built_wasm.is_file():
@@ -316,11 +326,11 @@ def build_app(
                 f"ERROR: Missing locked npm dependency file {lockfile}. Refusing unlocked npm install."
             )
         if clean_npm or not (gdir / "node_modules").is_dir():
-            run_cmd(["npm", "ci", "--no-audit", "--no-fund"], cwd=gdir)
+            run_cmd(["npm", "ci", "--no-audit", "--no-fund"], cwd=gdir, require_rippflow=not skip_cli_validate)
 
         lock_sha = sha256_file(lockfile)
         src_bundle_sha = compute_ts_source_bundle_sha256(gdir)
-        run_cmd(["node", "build.mjs"], cwd=gdir)
+        run_cmd(["node", "build.mjs"], cwd=gdir, require_rippflow=not skip_cli_validate)
         if not out_path.is_file():
             alt = gdir / "dist" / "handler.wasm"
             if alt.is_file():
@@ -418,7 +428,7 @@ def cmd_build(args):
         raise SystemExit("ERROR: --refresh-pins and --verify-certified-digests are mutually exclusive.")
     if args.refresh_pins and args.skip_cli_validate:
         raise SystemExit("ERROR: --refresh-pins requires rippflow CLI validation (cannot combine with --skip-cli-validate).")
-    build_shared()
+    build_shared(require_rippflow=not args.skip_cli_validate)
     certified_map = load_certified_digests()
     targets = list(APPS.keys()) if args.app == "all" else [args.app]
     all_built: list[dict] = []
