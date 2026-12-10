@@ -74,6 +74,24 @@ def _run_cmd(argv: list[str], timeout_sec: float = 5.0) -> tuple[bool, str]:
         return False, str(exc)
 
 
+RIPPFLOW_BUNDLE_ID = "com.bookcicle.rippflow.cli"
+RIPPFLOW_WINDOWS_AUMID = "com.bookcicle.rippflow.cli"
+RIPPFLOW_LINUX_DESKTOP_ENTRY = "rippflow"
+
+
+def _resolve_linux_icon() -> str:
+    home = Path.home()
+    for candidate in (
+        home / ".local/share/icons/hicolor/256x256/apps/rippflow.png",
+        home / ".local/share/rippflow/assets/rippflow-icon.png",
+        home / ".local/share/icons/rippflow.png",
+        Path("/usr/share/icons/hicolor/256x256/apps/rippflow.png"),
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return RIPPFLOW_LINUX_DESKTOP_ENTRY
+
+
 def send_desktop_notification(
     msg: ReleaseAlertMessage,
     *,
@@ -86,10 +104,46 @@ def send_desktop_notification(
     subtitle = _truncate(msg.subtitle, 100)
     body = _truncate(msg.body, 220)
 
+    rf = which_fn("rippflow")
+    if rf:
+        cmd = [
+            rf,
+            "notify",
+            "--title",
+            title,
+            "--subtitle",
+            subtitle,
+            "--body",
+            body,
+            "--urgency",
+            "critical",
+            "--sound",
+            "Glass",
+            "--app-name",
+            "Rippflow Release Train",
+        ]
+        if msg.url:
+            cmd.extend(["--url", msg.url])
+        ok, detail = runner(cmd, 8.0)
+        if ok:
+            return AlertDeliveryReceipt("rippflow:notify", True, detail)
+
     if plat.startswith("darwin"):
         tn = which_fn("terminal-notifier")
         if tn:
-            cmd = [tn, "-title", title, "-subtitle", subtitle, "-message", body, "-sound", "Glass"]
+            cmd = [
+                tn,
+                "-sender",
+                RIPPFLOW_BUNDLE_ID,
+                "-title",
+                title,
+                "-subtitle",
+                subtitle,
+                "-message",
+                body,
+                "-sound",
+                "Glass",
+            ]
             if msg.url:
                 cmd.extend(["-open", msg.url])
             ok, detail = runner(cmd)
@@ -107,9 +161,23 @@ def send_desktop_notification(
                 return AlertDeliveryReceipt("macos:osascript", True, detail)
 
     elif plat.startswith("linux"):
+        icon = _resolve_linux_icon()
         ns = which_fn("notify-send")
         if ns:
-            ok, detail = runner([ns, "-u", "critical", "-a", "Rippflow Release Train", f"{title} — {subtitle}", body])
+            ok, detail = runner(
+                [
+                    ns,
+                    "-u",
+                    "critical",
+                    "-a",
+                    "Rippflow Release Train",
+                    "-i",
+                    icon,
+                    f"--hint=string:desktop-entry:{RIPPFLOW_LINUX_DESKTOP_ENTRY}",
+                    f"{title} — {subtitle}",
+                    body,
+                ]
+            )
             if ok:
                 return AlertDeliveryReceipt("linux:notify-send", True, detail)
         gdbus = which_fn("gdbus")
@@ -125,13 +193,13 @@ def send_desktop_notification(
                     "/org/freedesktop/Notifications",
                     "--method",
                     "org.freedesktop.Notifications.Notify",
-                    "Rippflow",
+                    "Rippflow Release Train",
                     "0",
-                    "",
+                    icon,
                     f"{title} — {subtitle}",
                     body,
                     "[]",
-                    "{}",
+                    f"{{'desktop-entry': <'{RIPPFLOW_LINUX_DESKTOP_ENTRY}'>}}",
                     "8000",
                 ]
             )
@@ -151,7 +219,7 @@ def send_desktop_notification(
                 "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; "
                 f"$xml.LoadXml({_powershell_single_quote(toast_xml)}); "
                 "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); "
-                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Rippflow').Show($toast)"
+                f"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{RIPPFLOW_WINDOWS_AUMID}').Show($toast)"
             )
             ok, detail = runner([ps, "-NoProfile", "-NonInteractive", "-Command", ps_cmd])
             if ok:
