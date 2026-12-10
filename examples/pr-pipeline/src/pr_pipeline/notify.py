@@ -78,6 +78,51 @@ def _run_cmd(
         return False, str(exc)
 
 
+RIPPFLOW_BUNDLE_ID = "com.bookcicle.rippflow.cli"
+RIPPFLOW_WINDOWS_AUMID = "com.bookcicle.rippflow.cli"
+RIPPFLOW_LINUX_DESKTOP_ENTRY = "rippflow"
+
+
+def _resolve_linux_icon() -> str:
+    home = Path.home()
+    for candidate in (
+        home / ".local/share/icons/hicolor/256x256/apps/rippflow.png",
+        home / ".local/share/rippflow/assets/rippflow-icon.png",
+        home / ".local/share/icons/rippflow.png",
+        Path("/usr/share/icons/hicolor/256x256/apps/rippflow.png"),
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return RIPPFLOW_LINUX_DESKTOP_ENTRY
+
+
+def _send_via_rippflow_cli(
+    msg: NotificationMessage,
+    plat: str,
+    *,
+    which_fn=shutil.which,
+    runner=_run_cmd,
+) -> NotificationReceipt | None:
+    rf = which_fn("rippflow")
+    if not rf:
+        return None
+    title = _truncate(msg.title, 80)
+    subtitle = _truncate(msg.subtitle, 100)
+    body = _truncate(msg.body, 220)
+    urgency = msg.urgency if msg.urgency in {"low", "normal", "critical"} else "normal"
+    cmd = [rf, "notify", "--title", title, "--body", body, "--urgency", urgency, "--app-name", "Rippflow Stdio"]
+    if subtitle:
+        cmd.extend(["--subtitle", subtitle])
+    if msg.sound:
+        cmd.extend(["--sound", msg.sound])
+    if msg.url:
+        cmd.extend(["--url", msg.url])
+    ok, detail = runner(cmd, 8.0)
+    if ok:
+        return NotificationReceipt(True, "rippflow:notify", plat, detail)
+    return None
+
+
 def _send_macos(
     msg: NotificationMessage,
     *,
@@ -90,7 +135,7 @@ def _send_macos(
 
     tn = which_fn("terminal-notifier")
     if tn:
-        cmd = [tn, "-title", title, "-subtitle", subtitle, "-message", body]
+        cmd = [tn, "-sender", RIPPFLOW_BUNDLE_ID, "-title", title, "-subtitle", subtitle, "-message", body]
         if msg.sound:
             cmd.extend(["-sound", msg.sound])
         if msg.url:
@@ -133,14 +178,17 @@ def _send_linux(
         300,
     )
     urgency = msg.urgency if msg.urgency in {"low", "normal", "critical"} else "normal"
+    icon = _resolve_linux_icon()
 
     notify_send = which_fn("notify-send")
     if notify_send:
         ok, detail = runner(
             [
                 notify_send,
-                "--app-name=Rippflow",
+                "--app-name=Rippflow Stdio",
+                f"--icon={icon}",
                 f"--urgency={urgency}",
+                f"--hint=string:desktop-entry:{RIPPFLOW_LINUX_DESKTOP_ENTRY}",
                 title,
                 body,
             ]
@@ -161,13 +209,13 @@ def _send_linux(
                 "/org/freedesktop/Notifications",
                 "--method",
                 "org.freedesktop.Notifications.Notify",
-                "Rippflow",
+                "Rippflow Stdio",
                 "0",
-                "",
+                icon,
                 title,
                 body,
                 "[]",
-                "{}",
+                f"{{'desktop-entry': <'{RIPPFLOW_LINUX_DESKTOP_ENTRY}'>}}",
                 "8000",
             ]
         )
@@ -204,7 +252,7 @@ def _build_windows_toast_powershell(msg: NotificationMessage) -> str:
         "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; "
         f"$xml.LoadXml({_powershell_single_quote(toast_xml)}); "
         "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); "
-        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Rippflow').Show($toast)"
+        f"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{RIPPFLOW_WINDOWS_AUMID}').Show($toast)"
     )
 
 
@@ -266,7 +314,12 @@ def send_notification(
     if not enable_os_popup:
         return NotificationReceipt(True, "disabled:log-only", plat, "OS popup suppressed by config")
 
-    receipt: NotificationReceipt | None = None
+    receipt: NotificationReceipt | None = _send_via_rippflow_cli(
+        msg, plat, which_fn=which_fn, runner=runner
+    )
+    if receipt is not None:
+        return receipt
+
     if plat.startswith("darwin"):
         receipt = _send_macos(msg, which_fn=which_fn, runner=runner)
     elif plat.startswith("linux"):
