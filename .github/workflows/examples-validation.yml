@@ -123,7 +123,7 @@ jobs:
             echo "Forbidden internal/invalid reference found in public repository"
             exit 1
           fi
-          if grep -rnE '/home/[a-zA-Z0-9._-]+|/mnt/barraford' README.md examples ai deterministic docs certification; then
+          if git grep -nE '/home/[a-zA-Z0-9._-]+|/mnt/barraford' -- README.md examples ai deterministic docs certification; then
             echo "Forbidden local workstation path leaked in public repository"
             exit 1
           fi
