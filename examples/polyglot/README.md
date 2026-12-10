@@ -9,7 +9,7 @@ Runs a four-phase WASI 0.2 Component Model workflow (`wasm-micro`, `rippflow:han
 
 ## Prerequisites
 
-- `rippflow` CLI (`0.1.4`, Wasmtime `49.0.7`)
+- `rippflow` CLI (`0.1.4`, Wasmtime `48.0.11` LTS)
 - Built WASM components from repository root:
   ```sh
   scripts/rf-examples build --app examples-wasm --clean-npm --verify-certified-digests

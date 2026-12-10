@@ -941,7 +941,7 @@ def main():
     pb.add_argument(
         "--sync-wizer-pins",
         action="store_true",
-        help="After passing strict Rust bit-for-bit and TS source+lockfile checks, sync only the 3 non-deterministic TS Wizer pins for local/CI execution",
+        help="After passing strict Rust bit-for-bit and TS source+lockfile checks, sync only the 4 non-deterministic TS Wizer pins for local/CI execution",
     )
     pb.add_argument(
         "--refresh-pins",

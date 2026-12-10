@@ -1,15 +1,20 @@
 # Rippflow Public Examples
 
-Official example repository for [Rippflow](https://rippflow.bookcicle.com), running **100% on Rippflow's portable WASI 0.2 Component Model WASM architecture (`rippflow:handler@1.0.0`, `wasm-micro`)** for all workflow compute & orchestration phases, paired with authenticated **`type: async_tool`** external host workers (`scoped_token_hmac`) for long-running LLM, git, shell, and human-approval side effects.
+Official example repository for [Rippflow](https://rippflow.bookcicle.com). The primary enterprise and classic example catalogs are **WASM-first** on Rippflow's portable WASI 0.2 Component Model architecture (`rippflow:handler@1.0.0`, `wasm-micro`), paired with authenticated **`type: async_tool`** external host workers (`scoped_token_hmac`) for long-running LLM, git, shell, and human-approval side effects, plus a dedicated [`examples/native/`](examples/native/README.md) reference suite for supported **Native Handler SDKs** (Rust, TypeScript/Node.js, Python — native execution remains fully supported and is not deprecated).
 
-## WASM-Only Architecture (`16` Certified WASM Components)
+## Execution Models & Architecture (`16` Certified WASM Components + Native Handler Reference Suite)
 
-- **All 7 Enterprise Reference Applications** (`ai/*`, `deterministic/*`) compile to **11** WASI 0.2 components (8 bit-reproducible Rust `wasm32-wasip2` + 3 locked TypeScript via Node 24 + `@bytecodealliance/componentize-js` with `disableFeatures: ['http', 'fetch-event']`).
-- **All Classic, Edge, Cloud-Connector, Async, and Dev-Automation Examples** (`examples/*`) compile to **5** shared WASI 0.2 components under [`examples/wasm-guests/`](examples/wasm-guests/README.md) (`classic_rust.wasm`, `classic_ts.wasm`, `edge_wasm.wasm`, `cloud_connectors.wasm`, `dev_automation.wasm`) — **zero legacy Python/Node/Java/native-Rust synchronous workflow handlers** remain anywhere in this repository.
+| Execution Model | Location | Purpose & Security Boundary |
+| --- | --- | --- |
+| **WASM Workflow Handlers (WASM-first default)** | `ai/*`, `deterministic/*`, `examples/*` (`examples/wasm-guests/`) | 16 WASI 0.2 components (`wasm-micro`, deny-by-default FS/env/sockets, 12 bit-reproducible Rust + 4 locked TS) |
+| **Native Workflow Handlers** | [`examples/native/`](examples/native/README.md) | Minimal reference handlers for qualified native runtimes (Rust, TypeScript/Node.js, Python) speaking stdin/stdout JSON |
+| **External Workers** | `type: async_tool` (`scripts/llm_async_launcher.py`, `examples/pr-pipeline`, etc.) & Cloud `sqs_queue` | Long-running LLM, git, shell, and human-approval side effects outside `wasm-micro` with authenticated callbacks |
+| **HTTP-Authenticated Receiving Services** | `RF-HTTP-AUTH-01` verification SDKs (`rippflow-http-auth`, `@rippflow/http-auth`) | Customer services verifying `rippflow-http-signature/v1` (ML-DSA-65 default) on Rippflow outbound HTTP requests |
+| **Host Capability Proxies** | [`examples/wasm-guests/aws_capability_proxy.py`](examples/wasm-guests/aws_capability_proxy.py) | Local-only (`--backend local`) simulation proxy; `--backend aws` fails closed (`AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED`) pending full caller-to-role authorization contract (`GAP-13`) |
 
 ## WASM-First Enterprise Reference Applications (`RF-EXAMPLES-01` + `RF-EXAMPLES-07`)
 
-Seven production-oriented enterprise workloads modeled around **Meridian Scientific** (Apps 01–06) and Rippflow's own software supply chain security intelligence (App 07). All workflow-owned business logic compiles to real **WASI 0.2 Component Model `.wasm` guests** and executes locally through Rippflow's embedded Wasmtime `49.0.7` sandbox — **zero AWS account, zero paid LLM API keys, zero containers, zero customer data, zero real email sends**.
+Seven production-oriented enterprise workloads modeled around **Meridian Scientific** (Apps 01–06) and Rippflow's own software supply chain security intelligence (App 07). All workflow-owned business logic compiles to real **WASI 0.2 Component Model `.wasm` guests** and executes locally through Rippflow's embedded Wasmtime `48.0.11` LTS sandbox — **zero AWS account, zero paid LLM API keys, zero containers, zero customer data, zero real email sends**.
 
 ### Quick Start
 
@@ -157,7 +162,7 @@ scripts/rf-examples run model-evaluation --representative
 
 ## Prerequisites
 
-- **Pinned companion `rippflow` CLI (`0.1.4`, Wasmtime `49.0.7`)** on `PATH` or via `RIPPFLOW_BIN`:
+- **Pinned companion `rippflow` CLI (`0.1.4`, Wasmtime `48.0.11` LTS on `1.12.0` / `main`)** on `PATH` or via `RIPPFLOW_BIN`:
   - **Certified full-portfolio revision:** companion `release/wasm` CLI commit `471d20536303ad6bf72dc6088f8112d7cc2049a1` built against companion Core commit `989aa0f9c4eeef4c41b0224bd7b2aabbff5e1c0b` (derived from `origin/release/wasm` CLI `ace646e4` / Core `68b14ded`). Adds `--max-invocations` and `--tenant` on `edge run` / `edge daemon` and atomically resolves persisted `max_invocations` alongside `ownership_epoch` in one `BEGIN IMMEDIATE` SQLite transaction so sequential and concurrent `edge recover` preserve both `< 1000` and `> 1000` caps unless explicitly overridden.
   - **Older `release/wasm` (`ace646e4` / Core `68b14ded`) compatibility:** validates all 7 apps (`scripts/rf-examples validate` 7/7 PASS) and runs local `rippflow dev` workflows and default-cap (`<= 1000`) `edge run`/`recover` runs, but rejects `--max-invocations` and `--tenant` on `edge run` (needed for App 02 1,000-file / 100-shard SQLite edge run and persisted-cap recovery tests).
 - **Rust `1.100.1` (`cargo` + `rustup target add wasm32-wasip2`)** — compiles all native shared tools (`--locked`) and all **12** bit-for-bit path-independent Rust WASM components (`--locked`)
@@ -195,4 +200,5 @@ Every workflow below runs its inline compute & orchestration phases inside **`wa
 | [`examples/pr-pipeline/`](examples/pr-pipeline/README.md) | Autonomous multi-repo PR authoring & review pipeline | `dev_automation.wasm` + `async_tool` workers | `(cd examples/pr-pipeline && pytest -v)` |
 | [`examples/release-train/`](examples/release-train/README.md) | Coordinated multi-repo release train (`local` + `cloud`) | `dev_automation.wasm` + `async_tool` workers | `(cd examples/release-train && pytest -v)` |
 | [`examples/nightwatch/`](examples/nightwatch/README.md) | Nightly repository hygiene, upgrade & benchmark workflow | `dev_automation.wasm` + `async_tool` workers | `(cd examples/nightwatch && pytest -v)` |
+| [`examples/native/`](examples/native/README.md) | Minimal Native Handler reference suite (Rust, TypeScript/Node.js, Python — stdin/stdout JSON contract; native execution remains supported) | Native subprocess handlers (`rust-light`, `node-standard`, `python-light`) | `python3 -m unittest discover -s examples/native -p 'test_*.py' -v` |
 | [`plugins/`](plugins/README.md) | Chat agent plugins proving CLI, Python stdio, and Node.js stdio transports | Studio / Chat plugin contracts | `python3 -m unittest discover -s plugins -p "test_*.py"` |

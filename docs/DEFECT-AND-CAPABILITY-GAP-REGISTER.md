@@ -150,13 +150,19 @@ This register records genuine runtime, CLI, SDK, and product capability gaps sur
 
 ---
 
-## GAP-13 — `rippflow dev` / `rippflow wasm test` Pass `auth_signer: None` (`X-Rippflow-Auth` Host Caller Signing Unwired Locally)
+## GAP-13 — Host-Mediated AWS STS Capability Proxy Requires Full Caller-to-Role Authorization Contract
 
-- **Owning repository:** `bookcicle/rippflow-cli` (`src/handler.rs:1585`, `src/wasm_cli.rs:1573`) & `bookcicle/rippflow-core` (`src/wasm_runtime/host.rs:1638-1643`, `src/wasm_runtime/edge_invoker.rs:515`)
-- **Classification:** Missing product capability (host-attested outbound HTTP caller signing in local CLI / Edge)
+- **Owning repositories:** `bookcicle/rippflow-core` (`src/http_auth/`, `src/wasm_runtime/host.rs`, `src/wasm_runtime/edge_invoker.rs`), `bookcicle/rippflow-cli` (`src/crypto_cli.rs`, `src/handler.rs`, `src/wasm_cli.rs`), and `bookcicle/rippflow-examples` (`examples/wasm-guests/aws_capability_proxy.py`)
+- **Classification:** Incomplete end-to-end host caller-to-role authorization contract for local/example AWS STS proxies
 - **Severity:** High for host-mediated AWS STS capability proxies
-- **Observed behavior:** `rippflow-core` implements `RippflowHttpAuthSigner` (`sign_rippflow_auth: true`, gated by `grant.allow_rippflow_auth_signing`) and fails closed when `auth_signer.is_none()` (`"X-Rippflow-Auth requested, but no trusted host signer is configured (no interim unsigned fallback permitted)"`). However, `rippflow-cli` hardcodes `auth_signer: None` in both `rippflow dev` and `rippflow wasm test`, so WASM phases cannot attach host-attested caller identity `(workflow, phase, service)` to outbound loopback proxy requests.
-- **Impact & Mitigation:** Because multi-phase WASM workflows (`examples/s3-pipeline`: `s3.pull` vs `s3.push`) run inside `wasm-micro` (0 env vars) and cannot safely isolate per-phase caller credentials via shared workflow `--input` JSON, a loopback proxy selecting roles from the request path cannot safely back real AWS `sts:AssumeRole` calls. Accordingly, `examples/wasm-guests/aws_capability_proxy.py` restricts execution strictly to `--backend local` simulation (`simulationOnly: true`, `awsStsEnabled: false`) and fails closed on `--backend aws` with `AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED` (zero `boto3` / STS calls) until host `RippflowHttpAuthSigner` and Cloud `wasm-runtime-v1` bind authenticated caller identity to the permitted role and reject cross-role requests with `403` before any STS call.
+- **Observed behavior & `RF-HTTP-AUTH-01` reassessment:**
+  - `RF-HTTP-AUTH-01` (`rippflow-http-signature/v1`, ML-DSA-65 operational default / ML-DSA-87 foundational trust) provides cryptographic request authentication binding `installation_id`, `tenant_id`, `workflow_id`, `workflow_version`, `execution_id`, `phase_id`, `logical_operation_id`, `attempt`, `request_id`, `audience`, and `Content-Digest`.
+  - **Authentication alone is NOT sufficient to enable real AWS `sts:AssumeRole` execution.** Before enabling `--backend aws` in any capability proxy, all of the following authorization and runtime invariants must be satisfied end-to-end:
+    1. **Authoritative Caller-to-Role Policy Registry:** Cryptographically bound mapping `(installation_id, tenant_id, workflow_id, workflow_version, phase_id[, artifact_sha256]) -> (allowed_role_arn, external_id, allowed_actions, resource_arn_scope)` — never trusting URL path role aliases (`/v1/roles/<alias>/...`) to select an IAM role.
+    2. **Proxy-Side Verification & Isolation:** Explicit `expected_audience`, `expected_installation_id`, durable anti-rollback trust floor, durable distributed replay protection across restarts/replicas, and strict cross-role rejection (`403`) before any STS call.
+    3. **Local CLI / Edge Signing Configuration:** Local CLI currently constructs `SharedHttpRequestSigner` with `HttpOutboundAuthPolicy::default()` (deny-unlisted + HTTPS-only), `edge_invoker.rs` leaves `auth_signer: None`, and `SharedHttpRequestSigner::sign_outbound_request_headers` does not yet bind `artifact_sha256` from host metadata.
+    4. **Hardened STS Session Policy:** Per-role `ExternalId` (confused-deputy prevention), account- and region-pinned resource ARNs (no `arn:aws:dynamodb:*:*:...` wildcards), verified STS session tags, and zero AWS credentials ever returned to WASM guest memory.
+- **Impact & Mitigation:** Accordingly, `examples/wasm-guests/aws_capability_proxy.py` restricts execution strictly to `--backend local` simulation (`simulationOnly: true`, `awsStsEnabled: false`) and fails closed before binding any socket on `--backend aws` with `AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED` (zero `boto3` imports or STS calls) until the full caller-to-role authorization contract and managed Cloud `wasm-runtime-v1` IAM connections are qualified.
 
 
 

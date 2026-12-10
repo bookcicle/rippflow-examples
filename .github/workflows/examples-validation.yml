@@ -26,6 +26,11 @@ jobs:
         with:
           toolchain: ${{ env.PINNED_RUST_TOOLCHAIN }}
 
+      - name: Set up Node.js (for Native TypeScript handler reference tests)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.14.1"
+
       - name: Run Rust workspace unit tests (all 12 WASM guest crates)
         run: cargo test --locked --workspace
 
@@ -63,11 +68,11 @@ jobs:
           for legacy in ("handlers", "examples/python", "examples/node", "examples/java", "examples/native-handlers"):
               assert not pathlib.Path(legacy).exists(), f"Legacy non-WASM path still exists: {legacy}"
 
-          # 100% WASM-only architecture guard: zero legacy runtime groups in workflows or catalogs
+          # WASM-first catalog guard: zero legacy runtime groups in WASM workflows/catalogs (excludes dedicated examples/native/ reference suite)
           legacy_groups = {"python-light", "python-standard", "node-standard", "java-standard", "rust-light", "rust-standard"}
           for root in ("ai", "deterministic", "examples"):
               for p in sorted(pathlib.Path(root).rglob("*")):
-                  if not p.is_file() or "node_modules" in p.parts or "target" in p.parts:
+                  if not p.is_file() or "node_modules" in p.parts or "target" in p.parts or p.parts[:2] == ("examples", "native"):
                       continue
                   if p.name.endswith((".workflow.json", ".workflow.yaml", "workflow.json", "workflow.yaml", "workflow.edge.json", "workflow.offline.json", "workflow.remediation.yaml", "installed-groups.json")) or p.parts[-2:] == ("workflows", "review.yaml"):
                       doc = json.loads(p.read_text(encoding="utf-8")) if p.suffix == ".json" else yaml.safe_load(p.read_text(encoding="utf-8"))
@@ -75,9 +80,9 @@ jobs:
                       for grp in legacy_groups:
                           assert f'"{grp}"' not in text, f"Legacy runtime group '{grp}' found in {p}"
 
-          # Every non-async_tool phase in every workflow with *handlers*.json MUST bind to a wasm-micro component
+          # Every non-async_tool phase in every WASM workflow with *handlers*.json MUST bind to a wasm-micro component
           for hpath in sorted(pathlib.Path("examples").rglob("*handlers*.json")):
-              if "node_modules" in hpath.parts:
+              if "node_modules" in hpath.parts or hpath.parts[:2] == ("examples", "native"):
                   continue
               hdoc = json.loads(hpath.read_text(encoding="utf-8"))
               ex_dir = hpath.parent
@@ -106,15 +111,20 @@ jobs:
           print(f"Verified {len(pairs)} JSON/YAML workflow pairs and 100% WASM-only contract across all examples")
           PY
 
-      - name: Run async-callback and AWS capability proxy unit tests
+      - name: Run async-callback, AWS capability proxy, and Native Handler reference tests
         run: |
-          python3 -m unittest discover -s examples/async-callback -p 'test_*.py'
-          python3 -m unittest discover -s examples/wasm-guests -p 'test_*.py'
+          python3 -m unittest discover -s examples/async-callback -p 'test_*.py' -v
+          python3 -m unittest discover -s examples/wasm-guests -p 'test_*.py' -v
+          python3 -m unittest discover -s examples/native -p 'test_*.py' -v
 
       - name: Verify public repository hygiene
         run: |
           if grep -rnE '343016231641|rippflow-tasks-test|rippflow-local|git clone https://github\.com/bookcicle/rippflow-(core|runner|cli|starter|controller|orchestrator|docs)|mcp servers --json|operations list|--group-id' README.md examples; then
             echo "Forbidden internal/invalid reference found in public repository"
+            exit 1
+          fi
+          if grep -rnE '/home/[a-zA-Z0-9._-]+|/mnt/barraford' README.md examples ai deterministic docs certification; then
+            echo "Forbidden local workstation path leaked in public repository"
             exit 1
           fi
 

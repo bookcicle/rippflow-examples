@@ -1,7 +1,7 @@
 # RF-EXAMPLES-01 + RF-EXAMPLES-07 — WASM-First Enterprise Reference Applications Checklist (COMPLETE + ROUNDS 1–5 REMEDIATED)
 
-**Worktree Isolation Root:** `/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/`  
-**Primary Checkout Preservation:** Verified — all primary checkouts (`rippflow-core`, `rippflow-cli`, `rippflow-docs`, `rippflow-examples`, `bookcicle-ui-mono/ui`) and parallel worktrees (`rf-wasm-03-integrated-manifest`, `rf-cust-deploy-01`, etc.) remain completely untouched.  
+**Worktree Isolation Root:** `<worktree-root>/`
+**Primary Checkout Preservation:** Verified — all primary checkouts (`rippflow-core`, `rippflow-cli`, `rippflow-docs`, `rippflow-examples`, `bookcicle-ui-mono/ui`) and parallel worktrees (`rf-wasm-03-integrated-manifest`, `rf-cust-deploy-01`, etc.) remain completely untouched.
 **Network / Remote Policy:** Verified — 100% local development, testing, and validation only (zero cloud deployments, remote pushes, merges, paid API calls, real emails, or customer data).
 
 ## Pinned `release/wasm` Runtime Dependency Matrix (All 5 Worktrees)
