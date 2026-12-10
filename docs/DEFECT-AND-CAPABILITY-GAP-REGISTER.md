@@ -148,4 +148,21 @@ This register records genuine runtime, CLI, SDK, and product capability gaps sur
 - **Observed behavior:** `rippflow run` / `rippflow dev` releases active handler capacity (`workerCapacityReleased: true`) while awaiting `scoped_token_hmac` callbacks and rejects forged (`403`), duplicate (`200 duplicate:true`), mutated (`409`), and late callbacks cleanly, but its in-process callback HTTP listener does not persist across a CLI process restart (`restartDurable: false`).
 - **Mitigation:** `rf-llm-worker` persists completed jobs in a durable SQLite WAL `worker_jobs` ledger (never storing `callbackToken` or credentials). When a workflow restarts and re-submits the same stable `jobKey`, `rf-llm-worker` replays the persisted `llmResult` via the new authenticated callback without resubmitting the provider request (`providerSubmissions == 1`, `deduplicatedFromDurableStore: true`). Full native durable callback resume across engine restarts awaits Rippflow Cloud (`wasm-runtime-v1`).
 
+---
+
+## GAP-13 — Host-Mediated AWS STS Capability Proxy Requires Full Caller-to-Role Authorization Contract
+
+- **Owning repositories:** `bookcicle/rippflow-core` (`src/http_auth/`, `src/wasm_runtime/host.rs`, `src/wasm_runtime/edge_invoker.rs`), `bookcicle/rippflow-cli` (`src/crypto_cli.rs`, `src/handler.rs`, `src/wasm_cli.rs`), and `bookcicle/rippflow-examples` (`examples/wasm-guests/aws_capability_proxy.py`)
+- **Classification:** Incomplete end-to-end host caller-to-role authorization contract for local/example AWS STS proxies
+- **Severity:** High for host-mediated AWS STS capability proxies
+- **Observed behavior & `RF-HTTP-AUTH-01` reassessment:**
+  - `RF-HTTP-AUTH-01` (`rippflow-http-signature/v1`, ML-DSA-65 operational default / ML-DSA-87 foundational trust) provides cryptographic request authentication binding `installation_id`, `tenant_id`, `workflow_id`, `workflow_version`, `execution_id`, `phase_id`, `logical_operation_id`, `attempt`, `request_id`, `audience`, and `Content-Digest`.
+  - **Authentication alone is NOT sufficient to enable real AWS `sts:AssumeRole` execution.** Before enabling `--backend aws` in any capability proxy, all of the following authorization and runtime invariants must be satisfied end-to-end:
+    1. **Authoritative Caller-to-Role Policy Registry:** Cryptographically bound mapping `(installation_id, tenant_id, workflow_id, workflow_version, phase_id[, artifact_sha256]) -> (allowed_role_arn, external_id, allowed_actions, resource_arn_scope)` — never trusting URL path role aliases (`/v1/roles/<alias>/...`) to select an IAM role.
+    2. **Proxy-Side Verification & Isolation:** Explicit `expected_audience`, `expected_installation_id`, durable anti-rollback trust floor, durable distributed replay protection across restarts/replicas, and strict cross-role rejection (`403`) before any STS call.
+    3. **Local CLI / Edge Signing Configuration:** Local CLI currently constructs `SharedHttpRequestSigner` with `HttpOutboundAuthPolicy::default()` (deny-unlisted + HTTPS-only), `edge_invoker.rs` leaves `auth_signer: None`, and `SharedHttpRequestSigner::sign_outbound_request_headers` does not yet bind `artifact_sha256` from host metadata.
+    4. **Hardened STS Session Policy:** Per-role `ExternalId` (confused-deputy prevention), account- and region-pinned resource ARNs (no `arn:aws:dynamodb:*:*:...` wildcards), verified STS session tags, and zero AWS credentials ever returned to WASM guest memory.
+- **Impact & Mitigation:** Accordingly, `examples/wasm-guests/aws_capability_proxy.py` restricts execution strictly to `--backend local` simulation (`simulationOnly: true`, `awsStsEnabled: false`) and fails closed before binding any socket on `--backend aws` with `AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED` (zero `boto3` imports or STS calls) until the full caller-to-role authorization contract and managed Cloud `wasm-runtime-v1` IAM connections are qualified.
+
+
 

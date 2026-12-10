@@ -5,12 +5,12 @@ Canonical Rippflow local orchestration project demonstrating slim `async_tool` l
 ## Workflow Topology (`workflows/review.yaml`)
 
 1. **`build` (`async_tool`)** — Slim launcher hands off build work to an external worker and exits immediately (`{"outcome":"dispatched"}`), releasing its local worker slot while awaiting the authenticated `rfacb_v1_...` callback.
-2. **`publish_pr` (`sync_lambda`)** — Publishes/updates the PR metadata for the current round (`requires: [build]`).
-3. **`reviewer_a` & `reviewer_b` (`async_tool`, parallel fan-out)** — Two independent model reviewers run concurrently (`requires: [publish_pr]`) and deliver authenticated callbacks out of order across rounds (`reviewer_b` before `reviewer_a` on even rounds, `reviewer_a` before `reviewer_b` on odd rounds).
-4. **`decision` (`sync_lambda`, fan-in barrier)** — Joins `requires: [reviewer_a, reviewer_b]`:
+2. **`publish_pr` (`wasm-micro`, `../wasm-guests/dist/classic_rust.wasm`)** — Deterministically publishes PR metadata for the current round (`requires: [build]`, `httpOutbound: false`).
+3. **`reviewer_a` & `reviewer_b` (`async_tool`, parallel fan-out)** — Two independent external model reviewers run concurrently (`requires: [publish_pr]`) and deliver authenticated callbacks out of order across rounds (`reviewer_b` before `reviewer_a` on even rounds, `reviewer_a` before `reviewer_b` on odd rounds).
+4. **`decision` (`wasm-micro`, `../wasm-guests/dist/classic_rust.wasm`, fan-in barrier)** — Joins `requires: [reviewer_a, reviewer_b]` strictly inside the air-gapped WASM sandbox:
    - `approved` -> advances to `human_gate` only when **both** reviewers approve.
    - `changes_requested` -> `rerun_phase: build` with `max_loops: 9` (up to 10 rounds total: initial round `0` + 9 rework rounds `1..=9`). If round `9` still requests changes, the engine fails closed with `REWORK_LIMIT_EXHAUSTED` without ever entering `human_gate`.
-5. **`human_gate` (`sync_lambda`, `terminal: true`)** — Reached once unanimous reviewer convergence is achieved.
+5. **`human_gate` (`wasm-micro`, `../wasm-guests/dist/classic_rust.wasm`, `terminal: true`)** — Reached once unanimous reviewer convergence is achieved.
 
 ## Quickstart (CLI Root)
 

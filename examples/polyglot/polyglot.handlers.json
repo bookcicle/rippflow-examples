@@ -2,24 +2,84 @@
   "version": 1,
   "handlers": {
     "simulated.splitter": {
-      "cwd": "../..",
-      "command": ["./target/debug/rust-example-handler"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/classic_rust.wasm",
+      "wasmSha256": "d3629902b87187774b6a463299eb0398b94ccdcafbcc175adc2bc9a342bad08f",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "simulated.ocr_extract": {
-      "cwd": "../..",
-      "command": ["python3", "examples/python/handler.py"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/classic_ts.wasm",
+      "wasmSha256": "9a057b415dbe83ebde25e9c1ecaab5abf1028c4a6aefc71503dfd3ce769639c6",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "simulated.balance_auditor": {
-      "cwd": "../..",
-      "command": ["node", "examples/node/handler.mjs"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/classic_ts.wasm",
+      "wasmSha256": "9a057b415dbe83ebde25e9c1ecaab5abf1028c4a6aefc71503dfd3ce769639c6",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "simulated.underwriter_summary": {
-      "cwd": "../..",
-      "command": ["java", "-cp", "examples/java", "RippflowHandler"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/classic_rust.wasm",
+      "wasmSha256": "d3629902b87187774b6a463299eb0398b94ccdcafbcc175adc2bc9a342bad08f",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     }
   }
 }

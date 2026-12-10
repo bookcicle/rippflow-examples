@@ -60,5 +60,6 @@
         "maxAttempts": 3
       }
     }
-  }
+  },
+  "default_group": "wasm-micro"
 }

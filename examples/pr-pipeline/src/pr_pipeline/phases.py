@@ -1,12 +1,13 @@
 """Rippflow phase implementations for the multi-repo PR authoring & review pipeline.
 
-All external LLM (`author_pr`, `codex_review`), test-runner (`local_test_suite`), and
-human-review (`human_gate`) phases are modeled as `type: async_tool`:
-- Each launcher handler validates input, spawns a detached background worker (`start_new_session=True`),
-  and returns `{"outcome": "dispatched"}` in milliseconds (`workerCapacityReleased: true`), keeping
-  Rippflow handler timeouts at standard 30s-60s (`python-light` / `python-standard`).
-- When the external LLM / test job finishes, the detached worker POSTs an authenticated
-  `scoped_token_hmac` callback (`AsyncCallbackPayload`) to resume Rippflow execution.
+Architecture (100% WASM-only inline orchestration + `type: async_tool` external host workers):
+- Inline deterministic shard binding (`bind_shard`) and bounded rework/escalation outcome routers
+  (`route_test_outcome`, `route_review_outcome`) run inside strict air-gapped WASI 0.2 WASM
+  (`examples/wasm-guests/dist/dev_automation.wasm`, `wasm-micro`, `httpOutbound: false`).
+- All external host-side git, filesystem, LLM (`author_pr`, `codex_review`), test-runner
+  (`local_test_suite`), human-review (`human_gate`), workspace prep (`prepare_workspace`), and
+  summary publishing (`publish_summary`) phases execute strictly outside the WASM sandbox via
+  authenticated `type: async_tool` workers (`scoped_token_hmac`, `workerCapacityReleased: true`).
 """
 
 from __future__ import annotations
@@ -351,12 +352,23 @@ def run_detached_async_worker(worker_kind: str, job_path: Path, repo_root: Path)
     request_id = str(request_envelope["workflowId"])
 
     try:
-        if worker_kind == "author_pr":
+        if worker_kind == "prepare_workspace":
+            inputs_wrapper = request_envelope.get("inputs") or {}
+            raw_payload = inputs_wrapper.get("input") if isinstance(inputs_wrapper, dict) else {}
+            out = handle_prepare_workspace(
+                {"requestId": request_id, "payload": raw_payload or {}},
+                repo_root,
+            )
+            result_payload = out["payload"]
+        elif worker_kind == "author_pr":
             result_payload = _execute_author_pr_job(request_id=request_id, shard=shard, repo_root=repo_root)
         elif worker_kind == "local_test_suite":
             result_payload = _execute_local_test_suite_job(request_id=request_id, shard=shard, repo_root=repo_root)
         elif worker_kind == "codex_review":
             result_payload = _execute_codex_review_job(request_id=request_id, shard=shard, repo_root=repo_root)
+        elif worker_kind == "publish_summary":
+            out = handle_publish_summary({"requestId": request_id}, repo_root)
+            result_payload = out["payload"]
         else:
             raise ValueError(f"Unsupported async worker kind '{worker_kind}'")
 
@@ -421,6 +433,7 @@ def handle_prepare_workspace(ctx: dict[str, Any], repo_root: Path) -> dict[str, 
     feat_slug = slugify(cfg.feature_title or cfg.feature_request, max_len=28)
 
     prepared: list[str] = []
+    shards_meta: dict[str, dict[str, str]] = {}
     for name, spec in cfg.repos.items():
         branch = spec.resume_branch or f"{cfg.branch_prefix}/{feat_slug}-{short_req}"
         wt_path = store.worktrees_dir / name
@@ -455,6 +468,10 @@ def handle_prepare_workspace(ctx: dict[str, Any], repo_root: Path) -> dict[str, 
         )
         store.save_shard(shard_state)
         prepared.append(name)
+        shards_meta[name] = {
+            "branchName": branch,
+            "worktreePath": str(wt_path),
+        }
 
     return {
         "outcome": "completed",
@@ -465,8 +482,27 @@ def handle_prepare_workspace(ctx: dict[str, Any], repo_root: Path) -> dict[str, 
             "authorGhUser": cfg.author_gh_user,
             "reviewerGhUser": cfg.reviewer_gh_user,
             "preparedRepos": prepared,
+            "shards": shards_meta,
         },
     }
+
+
+def handle_prepare_workspace_async(request_envelope: dict[str, Any], repo_root: Path) -> dict[str, Any]:
+    return _spawn_detached_async_worker(
+        worker_kind="prepare_workspace",
+        request_envelope=request_envelope,
+        repo_root=repo_root,
+        shard="root",
+    )
+
+
+def handle_publish_summary_async(request_envelope: dict[str, Any], repo_root: Path) -> dict[str, Any]:
+    return _spawn_detached_async_worker(
+        worker_kind="publish_summary",
+        request_envelope=request_envelope,
+        repo_root=repo_root,
+        shard="root",
+    )
 
 
 def handle_bind_shard(ctx: dict[str, Any], repo_root: Path) -> dict[str, Any]:
@@ -555,6 +591,7 @@ def _execute_local_test_suite_job(*, request_id: str, shard: str, repo_root: Pat
     cmd = spec.test_command or detect_default_test_command(wt)
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     if (wt / "Cargo.toml").is_file():
         # Always isolate Cargo build artifacts per worktree so concurrent pipeline runs never contend on `~/.cargo/target`!
         env["CARGO_TARGET_DIR"] = str(wt.parent / f".cargo-target-{shard}")
