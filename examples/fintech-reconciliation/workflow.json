@@ -1,7 +1,7 @@
 {
   "name": "fintech-statement-reconciliation",
   "version": "1.0.0",
-  "default_group": "python-standard",
+  "default_group": "wasm-micro",
   "phases": {
     "ingest-packet": {
       "requires": [],
@@ -13,7 +13,9 @@
       }
     },
     "parse-statement": {
-      "requires": ["ingest-packet"],
+      "requires": [
+        "ingest-packet"
+      ],
       "service": "pdf.ocr_extract",
       "scope": "per_shard",
       "inputs": {
@@ -21,7 +23,9 @@
       }
     },
     "verify-balance": {
-      "requires": ["parse-statement"],
+      "requires": [
+        "parse-statement"
+      ],
       "service": "auditor.reconcile_math",
       "scope": "per_shard",
       "outcomes": {
@@ -39,7 +43,9 @@
       }
     },
     "emit-underwriting-summary": {
-      "requires": ["verify-balance"],
+      "requires": [
+        "verify-balance"
+      ],
       "service": "underwriter.summarize",
       "scope": "fan_in_all",
       "mode": "sync_lambda",

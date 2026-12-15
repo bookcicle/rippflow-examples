@@ -1,34 +1,30 @@
-# Native edge examples
+# Air-Gapped Edge WASM Examples (`examples/edge-native/`)
 
-Build the native Rust edge handlers in this repository with Cargo, validate the workflow definitions with `rippflow validate`, and run `rippflow dev` locally:
+Four air-gapped edge workflows powered by a single portable WASI 0.2 Component Model guest (`../wasm-guests/dist/edge_wasm.wasm`, `wasm-micro`, `httpOutbound: false`, 0 filesystem preopens, 0 env vars) — running identically on local `rippflow dev` and durable SQLite WAL `rippflow edge run`:
 
-```sh
-cargo build --locked -p rippflow-edge-example-handler
-rippflow validate examples/edge-native/sensor/workflow.json
-rippflow validate examples/edge-native/vision/workflow.json
-rippflow validate examples/edge-native/document/workflow.json
-```
-
-Each workflow's `handlers.json` expects `./handler` inside its workflow directory. Link the compiled native handler binary before running locally with `rippflow dev`:
+1. Build and validate the WASM guest from repository root:
 
 ```sh
-ln -sf ../../../target/debug/rippflow-edge-example-handler examples/edge-native/sensor/handler
-rippflow dev examples/edge-native/sensor/workflow.json \
-  --handlers examples/edge-native/sensor/handlers.json \
-  --input examples/edge-native/sensor/input.json
-
-ln -sf ../../../target/debug/rippflow-edge-example-handler examples/edge-native/vision/handler
-rippflow dev examples/edge-native/vision/workflow.json \
-  --handlers examples/edge-native/vision/handlers.json \
-  --input examples/edge-native/vision/input.json
-
-ln -sf ../../../target/debug/rippflow-edge-example-handler examples/edge-native/document/handler
-rippflow dev examples/edge-native/document/workflow.json \
-  --handlers examples/edge-native/document/handlers.json \
-  --input examples/edge-native/document/input.json
+scripts/rf-examples build --app examples-wasm --verify-certified-digests
 ```
 
-- **Sensor (`sensor/`):** Read a temperature and emit `alert: true` when above threshold.
-- **Vision (`vision/`):** Evaluate simulated brightness and object branches and join them into an inspection decision.
-- **Document (`document/`):** Ingest -> validate -> transform -> artifact (simulated checksum and byte count).
-- **Recovery (`recovery/`):** Fault-injection fixture backed by `rippflow-edge-fault-handler` (`examples/native-handlers/src/fault.rs`) for testing checkpoint and recovery paths.
+2. Validate and run locally (`rippflow dev`) or on durable SQLite Edge (`rippflow edge run --db`):
+
+```sh
+# Sensor threshold triage
+(cd examples/edge-native/sensor && rippflow edge run --workflow workflow.json --handlers handlers.json --input input.json --db /tmp/edge-sensor.db --json)
+
+# Vision multi-branch inspection join
+(cd examples/edge-native/vision && rippflow edge run --workflow workflow.json --handlers handlers.json --input input.json --db /tmp/edge-vision.db --json)
+
+# Document deterministic transform + SHA-256 checksum
+(cd examples/edge-native/document && rippflow edge run --workflow workflow.json --handlers handlers.json --input input.json --db /tmp/edge-doc.db --json)
+
+# Checkpoint & retryable fault recovery
+(cd examples/edge-native/recovery && rippflow edge run --workflow workflow.json --handlers handlers.json --shards shard-001 --db /tmp/edge-recovery.db --json)
+```
+
+- **Sensor (`sensor/`):** Evaluates temperature threshold deterministically and emits `alert: true` when above threshold (`airGapped: true`).
+- **Vision (`vision/`):** Evaluates brightness and object branches and joins them into an inspection decision.
+- **Document (`document/`):** Ingest -> validate -> transform -> artifact with deterministic SHA-256 checksum and byte count.
+- **Recovery (`recovery/`):** Deterministic fault-injection fixture inside `edge_wasm.wasm` (`fault` service) for verifying checkpoint and recovery paths without native subprocess binaries.

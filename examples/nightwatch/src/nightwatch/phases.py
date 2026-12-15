@@ -259,6 +259,7 @@ def handle_reclaim_disk_and_worktrees(ctx: dict[str, Any], workflow_dir: Path) -
     git_user = cfg.gh_user or "rippflow-nightwatch-bot"
     git_email = cfg.git_email or "nightwatch-bot@rippflow.local"
 
+    shards_meta: dict[str, dict[str, str]] = {}
     for name, spec in cfg.repos.items():
         wt_path = store.worktrees_dir / name
         branch_name = f"{cfg.branch_prefix}/{name}-{short_req}"
@@ -277,6 +278,11 @@ def handle_reclaim_disk_and_worktrees(ctx: dict[str, Any], workflow_dir: Path) -
                 head_sha_after=sha,
             )
         )
+        shards_meta[name] = {
+            "ecosystem": eco,
+            "rippflowEnv": cfg.rippflow_env,
+            "worktreePath": str(wt_path),
+        }
 
     return {
         "outcome": "completed",
@@ -285,8 +291,27 @@ def handle_reclaim_disk_and_worktrees(ctx: dict[str, Any], workflow_dir: Path) -
             "rippflowEnv": cfg.rippflow_env,
             "aiUpgraderEnabled": cfg.ai_upgrader_enabled,
             "hygieneReport": hygiene_report,
+            "shards": shards_meta,
         },
     }
+
+
+def handle_reclaim_disk_and_worktrees_async(request_envelope: dict[str, Any], workflow_dir: Path) -> dict[str, Any]:
+    return _spawn_detached_worker(
+        worker_kind="reclaim_disk_and_worktrees",
+        request_envelope=request_envelope,
+        workflow_dir=workflow_dir,
+        shard="root",
+    )
+
+
+def handle_morning_digest_and_notify_async(request_envelope: dict[str, Any], workflow_dir: Path) -> dict[str, Any]:
+    return _spawn_detached_worker(
+        worker_kind="morning_digest_and_notify",
+        request_envelope=request_envelope,
+        workflow_dir=workflow_dir,
+        shard="root",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -708,7 +733,15 @@ def run_detached_async_worker(worker_kind: str, job_path: Path, workflow_dir: Pa
     request_id = str(request_envelope["workflowId"])
 
     try:
-        if worker_kind == "audit_deps_and_warnings":
+        if worker_kind == "reclaim_disk_and_worktrees":
+            inputs = request_envelope.get("inputs") or {}
+            raw_payload = inputs.get("input") if isinstance(inputs, dict) else {}
+            out = handle_reclaim_disk_and_worktrees(
+                {"requestId": request_id, "payload": raw_payload or {}},
+                workflow_dir,
+            )
+            result_payload = out["payload"]
+        elif worker_kind == "audit_deps_and_warnings":
             result_payload = _execute_audit_job(
                 request_id=request_id, shard=shard, workflow_dir=workflow_dir, rippflow_env=rt_env
             )
@@ -720,6 +753,9 @@ def run_detached_async_worker(worker_kind: str, job_path: Path, workflow_dir: Pa
             result_payload = _execute_benchmark_job(
                 request_id=request_id, shard=shard, workflow_dir=workflow_dir, rippflow_env=rt_env
             )
+        elif worker_kind == "morning_digest_and_notify":
+            out = handle_morning_digest_and_notify({"requestId": request_id}, workflow_dir)
+            result_payload = out["payload"]
         else:
             raise ValueError(f"Unknown nightwatch worker kind '{worker_kind}'")
 

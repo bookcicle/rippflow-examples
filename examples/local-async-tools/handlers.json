@@ -23,11 +23,24 @@
       "timeoutSeconds": 1
     },
     "finish": {
-      "command": [
-        "python3",
-        "handlers/finish.py"
-      ],
-      "timeoutSeconds": 1
+      "wasm": "../wasm-guests/dist/classic_rust.wasm",
+      "wasmSha256": "d3629902b87187774b6a463299eb0398b94ccdcafbcc175adc2bc9a342bad08f",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     }
   }
 }

@@ -45,6 +45,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "classic-examples-rust-wasm"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+ "wasm-guest-common",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "cloud-connectors-wasm"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+ "wasm-guest-common",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "cloud-diag"
 version = "1.0.0"
 dependencies = [
@@ -82,6 +100,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dev-automation-wasm"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -89,6 +115,15 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
  "crypto-common",
+]
+
+[[package]]
+name = "edge-examples-wasm"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+ "wasm-guest-common",
+ "wit-bindgen",
 ]
 
 [[package]]
@@ -256,24 +291,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
-]
-
-[[package]]
-name = "rippflow-edge-example-handler"
-version = "0.1.0"
-dependencies = [
- "hex",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "rippflow-examples-handlers"
-version = "0.1.0"
-dependencies = [
- "hex",
- "serde_json",
- "sha2",
 ]
 
 [[package]]

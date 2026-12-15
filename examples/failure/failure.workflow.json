@@ -1,7 +1,7 @@
 {
   "name": "deliberate-failure-retry",
   "version": "2.0.0",
-  "default_group": "python-standard",
+  "default_group": "wasm-micro",
   "phases": {
     "process-item": {
       "requires": [],
@@ -12,7 +12,7 @@
         "strict": true
       },
       "sla": {
-        "timeout_secs": 60,
+        "timeout_secs": 5,
         "max_attempts": 2
       }
     },

@@ -24,7 +24,9 @@ from .phases import (
     handle_bind_shard,
     handle_bump_and_changelog_async,
     handle_detect_drift,
+    handle_detect_drift_async,
     handle_publish_and_sync_docs,
+    handle_publish_and_sync_docs_async,
     handle_release_signoff_gate_async,
     handle_verify_build_and_checksums_async,
     run_detached_async_worker,
@@ -47,7 +49,11 @@ def _apply_fallback_tier_arg(extra_args: list[str]) -> None:
 
 def dispatch_phase_envelope(phase_name: str, envelope: dict[str, Any], *, workflow_dir: Path) -> dict[str, Any]:
     if phase_name == "detect_drift":
-        return handle_detect_drift(envelope, workflow_dir)
+        return (
+            handle_detect_drift_async(envelope, workflow_dir)
+            if "callbackUrl" in envelope
+            else handle_detect_drift(envelope, workflow_dir)
+        )
     if phase_name == "bind_shard":
         return handle_bind_shard(envelope, workflow_dir)
     if phase_name == "bump_and_changelog":
@@ -57,7 +63,11 @@ def dispatch_phase_envelope(phase_name: str, envelope: dict[str, Any], *, workfl
     if phase_name == "release_signoff_gate":
         return handle_release_signoff_gate_async(envelope, workflow_dir)
     if phase_name == "publish_and_sync_docs":
-        return handle_publish_and_sync_docs(envelope, workflow_dir)
+        return (
+            handle_publish_and_sync_docs_async(envelope, workflow_dir)
+            if "callbackUrl" in envelope
+            else handle_publish_and_sync_docs(envelope, workflow_dir)
+        )
     raise ValueError(f"Unknown handler phase '{phase_name}'")
 
 
@@ -116,6 +126,9 @@ def lambda_handler(event: dict[str, Any], _context: Any = None, *, workflow_dir:
         shard = str((inp or {}).get("shard") or event.get("shard") or "")
 
         try:
+            if phase_id == "detect_drift":
+                res = handle_detect_drift({"requestId": request_id, "payload": inp or {}}, root)["payload"]
+                return deliver_cloud_lambda_callback(cb_fn, cb_env, status="COMPLETED", result_payload=res)
             if phase_id == "bump_and_changelog":
                 res = _execute_bump_and_changelog_job(
                     request_id=request_id, shard=shard, workflow_dir=root, rippflow_env="cloud"
@@ -139,6 +152,9 @@ def lambda_handler(event: dict[str, Any], _context: Any = None, *, workflow_dir:
                         result_payload={"decision": "approve", "approvedBy": "policy:autoApproveGate", "rippflowEnv": "cloud"},
                     )
                 return {"status": "awaiting_human_signoff", "workflowId": request_id}
+            if phase_id == "publish_and_sync_docs":
+                res = handle_publish_and_sync_docs({"requestId": request_id}, root)["payload"]
+                return deliver_cloud_lambda_callback(cb_fn, cb_env, status="COMPLETED", result_payload=res)
             raise ValueError(f"Unsupported cloud async adapter phase '{phase_id}'")
         except Exception as exc:
             safe_err = redact_secrets(str(exc))[:1500]

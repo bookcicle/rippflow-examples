@@ -1,10 +1,10 @@
 name: rippflow-nightwatch
-version: "1.0.0"
+version: "2.0.0"
 
-default_group: python-light
+default_group: wasm-micro
 
 defaults:
-  phaseTimeout: 30s
+  phaseTimeout: 5s
 
 lanes:
   inline:
@@ -28,11 +28,26 @@ controls:
 phases:
   reclaim_disk_and_worktrees:
     requires: []
+    type: async_tool
+    tool: workspace-hygiene-sweeper
     service: reclaim_disk_and_worktrees
-    lane: inline
+    lane: workers
     scope: root
-    group: python-standard
     timeout: 60s
+    callback:
+      required: true
+      authenticated: true
+      authMode: scoped_token_hmac
+      timeout: 5m
+    retry:
+      maxAttempts: 1
+      backoff: exponential
+      initialInterval: 5s
+      maxInterval: 30s
+    adapter:
+      kind: aws_lambda
+      target: nightwatch-hygiene-worker
+      idempotentDispatch: true
     inputs:
       role: disk_and_worktree_hygiene
 
@@ -42,7 +57,8 @@ phases:
     service: bind_shard
     lane: inline
     scope: per_shard
-    timeout: 30s
+    group: wasm-micro
+    timeout: 5s
 
   audit_deps_and_warnings:
     type: async_tool
@@ -119,9 +135,24 @@ phases:
   morning_digest_and_notify:
     requires:
       - benchmark_regression_check
+    type: async_tool
+    tool: morning-digest-notifier
     service: morning_digest_and_notify
-    lane: inline
+    lane: workers
     scope: fan_in_all
-    group: python-standard
     timeout: 60s
+    callback:
+      required: true
+      authenticated: true
+      authMode: scoped_token_hmac
+      timeout: 5m
+    retry:
+      maxAttempts: 1
+      backoff: exponential
+      initialInterval: 5s
+      maxInterval: 30s
+    adapter:
+      kind: aws_lambda
+      target: nightwatch-digest-worker
+      idempotentDispatch: true
     terminal: true

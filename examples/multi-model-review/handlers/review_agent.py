@@ -60,7 +60,7 @@ def locked_ledger(workflow_id: str):
             else:
                 ledger = {
                     "workflowId": workflow_id,
-                    "currentRound": 0,
+                    "currentRound": -1,
                     "taskConfig": {},
                     "rounds": {},
                     "humanGate": None,
@@ -122,7 +122,7 @@ def post_authenticated_callback(request: dict, result_payload: dict) -> None:
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=10, context=ssl_ctx) as resp:
-        assert resp.status == 200, f"unexpected callback HTTP status {resp.status}"
+        assert resp.status in (200, 202), f"unexpected callback HTTP status {resp.status}"
 
 
 def run_launcher() -> None:
@@ -130,11 +130,16 @@ def run_launcher() -> None:
     phase_id = request["phaseId"]
     sys.stderr.write(f"dispatching slim async launcher for {phase_id} ({request['tool']})\n")
     sys.stderr.flush()
+    popen_kwargs: dict = {
+        "stdin": subprocess.PIPE,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if os.name != "nt":
+        popen_kwargs["start_new_session"] = True
     child = subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve()), "worker"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        **popen_kwargs,
     )
     assert child.stdin is not None
     child.stdin.write(json.dumps(request).encode("utf-8"))
@@ -159,7 +164,8 @@ def run_worker() -> None:
                     "targetApprovalRound": int(msg_input.get("targetApprovalRound", 2)),
                     "forceExhaustion": bool(msg_input.get("forceExhaustion", False)),
                 }
-            round_idx = int(ledger.get("currentRound", 0))
+            round_idx = int(ledger.get("currentRound", -1)) + 1
+            ledger["currentRound"] = round_idx
             entry = ensure_round_entry(ledger, round_idx)
             prior_feedback = []
             if round_idx > 0:
@@ -225,108 +231,34 @@ def run_worker() -> None:
             "findings": findings,
             "operationId": request["operationId"],
         }
-        with locked_ledger(workflow_id) as (_, ledger):
+        with locked_ledger(workflow_id) as (rdir, ledger):
             entry = ensure_round_entry(ledger, round_idx)
             entry["reviews"][phase_id] = review_record
             entry["callbackOrder"].append(phase_id)
-
-        post_authenticated_callback(request, review_record)
+            callback_payload = {
+                **review_record,
+                "reviews": dict(entry["reviews"]),
+                "callbackOrder": list(entry["callbackOrder"]),
+            }
+            # Persist updated ledger BEFORE delivering HTTP callback so the next reviewer
+            # or lock acquirer always observes this review even while holding the lock.
+            tmp_path = rdir / f"ledger.{os.getpid()}.json.tmp"
+            tmp_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+            tmp_path.replace(rdir / "ledger.json")
+            post_authenticated_callback(request, callback_payload)
         return
 
     raise SystemExit(f"unsupported async worker phase: {phase_id}")
 
 
-def run_sync() -> None:
-    ctx = json.load(sys.stdin)
-    phase = ctx["phase"]
-    workflow_id = ctx["requestId"]
-    loop_count = int(ctx.get("loopCount") or 0)
-
-    if phase == "publish_pr":
-        with locked_ledger(workflow_id) as (_, ledger):
-            ledger["currentRound"] = loop_count
-            entry = ensure_round_entry(ledger, loop_count)
-            pr_record = {
-                "round": loop_count,
-                "prNumber": 400 + loop_count,
-                "commitSha": (entry.get("build") or {}).get("commitSha", f"commit-r{loop_count:02d}"),
-            }
-            entry["pr"] = pr_record
-        sys.stderr.write(f"published PR #{pr_record['prNumber']} for round {loop_count}\n")
-        sys.stderr.flush()
-        print(json.dumps({"outcome": "completed", "payload": pr_record}))
-        return
-
-    if phase == "decision":
-        with locked_ledger(workflow_id) as (rdir, ledger):
-            entry = ensure_round_entry(ledger, loop_count)
-            reviews = entry.get("reviews") or {}
-            if "reviewer_a" not in reviews or "reviewer_b" not in reviews:
-                raise RuntimeError(
-                    f"decision reached at round {loop_count} without both reviewer callbacks: {list(reviews.keys())}"
-                )
-            all_approved = (
-                reviews["reviewer_a"]["verdict"] == "approved"
-                and reviews["reviewer_b"]["verdict"] == "approved"
-            )
-            outcome = "approved" if all_approved else "changes_requested"
-            decision_record = {
-                "round": loop_count,
-                "outcome": outcome,
-                "callbackOrder": list(entry.get("callbackOrder") or []),
-                "reviewerA": reviews["reviewer_a"]["verdict"],
-                "reviewerB": reviews["reviewer_b"]["verdict"],
-            }
-            entry["decision"] = decision_record
-            (rdir / f"round-{loop_count}.json").write_text(
-                json.dumps(entry, indent=2) + "\n", encoding="utf-8"
-            )
-            if not all_approved:
-                ledger["currentRound"] = loop_count + 1
-
-        sys.stderr.write(
-            f"decision round={loop_count} verdict={outcome} order={decision_record['callbackOrder']}\n"
-        )
-        sys.stderr.flush()
-        print(json.dumps({"outcome": outcome, "payload": decision_record}))
-        return
-
-    if phase == "human_gate":
-        with locked_ledger(workflow_id) as (rdir, ledger):
-            orders = {
-                k: v.get("callbackOrder", [])
-                for k, v in sorted(ledger.get("rounds", {}).items(), key=lambda kv: int(kv[0]))
-            }
-            gate_summary = {
-                "status": "ready_for_human_merge",
-                "approvedAtRound": loop_count,
-                "totalRounds": loop_count + 1,
-                "callbackOrdersByRound": orders,
-            }
-            ledger["humanGate"] = gate_summary
-            (rdir / "final-summary.json").write_text(
-                json.dumps(gate_summary, indent=2) + "\n", encoding="utf-8"
-            )
-        sys.stderr.write(
-            f"human_gate reached after {loop_count + 1} round(s); ready for human merge\n"
-        )
-        sys.stderr.flush()
-        print(json.dumps({"outcome": "completed", "payload": gate_summary}))
-        return
-
-    raise SystemExit(f"unsupported sync phase: {phase}")
-
-
 def main() -> None:
-    mode = sys.argv[1] if len(sys.argv) > 1 else "sync"
+    mode = sys.argv[1] if len(sys.argv) > 1 else "launcher"
     if mode == "launcher":
         run_launcher()
     elif mode == "worker":
         run_worker()
-    elif mode == "sync":
-        run_sync()
     else:
-        raise SystemExit(f"unknown review_agent mode: {mode}")
+        raise SystemExit(f"unknown review_agent mode: {mode} (sync phases run in classic_rust.wasm)")
 
 
 if __name__ == "__main__":

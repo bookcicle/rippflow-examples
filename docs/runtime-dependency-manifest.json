@@ -3,7 +3,7 @@
   "workOrder": "RF-EXAMPLES-01+RF-EXAMPLES-07",
   "recordedAtUtc": "2026-12-03T13:50:00Z",
   "localOnly": true,
-  "worktreeRoot": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01",
+  "worktreeRoot": "<worktree-root>",
   "pinnedToolchains": {
     "rustc": "1.100.1",
     "rustTarget": "wasm32-wasip2",
@@ -44,7 +44,7 @@
       "companionFixLocalSha": "989aa0f9c4eeef4c41b0224bd7b2aabbff5e1c0b",
       "companionFixSummary": "fix(edge): persist max_invocations in SQLite checkpoints (7b55028e) and atomically resolve cap + claim recovery ownership_epoch in one BEGIN IMMEDIATE transaction (989aa0f9)",
       "commitSummary": "feat(wasm): RF-WASM-02 expanded 10-language polyglot certification, WasmGC DRC & 1g-4g packing (#68)",
-      "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-core",
+      "worktreePath": "<worktree-root>/rippflow-core",
       "worktreeBranch": "feat/rf-examples-01-core-wasm",
       "addendumRefStatus": "PINNED_RELEASE_WASM_PLUS_ATOMIC_PERSISTED_CAP_RECOVERY"
     },
@@ -55,7 +55,7 @@
       "companionFixSummary": "feat(edge): add --max-invocations/--tenant flags (eefb0a97) + preserve persisted max_invocations across edge recover/daemon unless explicitly overridden (471d2053)",
       "supersededFeatureHeadSha": "51ecf37ddf5eaf7c59b6001a846baac6aff87823",
       "commitSummary": "feat(wasm): RF-WASM-02 polyglot CLI scaffolds, doctor checks, wasm-1g..4g limits & tests (#305)",
-      "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-cli",
+      "worktreePath": "<worktree-root>/rippflow-cli",
       "worktreeBranch": "feat/rf-examples-01-cli-wasm",
       "addendumRefStatus": "UPDATED_TO_WAVE2_SQUASH_SHA_PLUS_LOCAL_FIXES"
     },
@@ -65,7 +65,7 @@
       "companionFixLocalSha": "5dad57677cd2f8ca673428b2b4f682ae8cb9c8f5",
       "companionFixSummary": "docs(wasm): document 7 WASM-first enterprise reference applications, App 07 executionId lease binding, expired same-runId epoch advance, sc-runs vs sc-skips archive isolation, mutation-time TTL expiry, and atomic Core recovery",
       "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot certification & evidence cohort (#124)",
-      "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-docs",
+      "worktreePath": "<worktree-root>/rippflow-docs",
       "worktreeBranch": "feat/rf-examples-01-docs-wasm"
     },
     "bookcicle/ui": {
@@ -74,14 +74,14 @@
       "companionFixLocalSha": "2bea92225b451ed9246dc4fe8ff8dfaac3d5594b",
       "companionFixSummary": "docs(ui): publish 7 WASM-first enterprise reference applications catalog (/docs/examples/wasm-enterprise/), App 07 executionId lease binding, expired same-runId epoch fencing & sc-skips isolation + additive acceptance cohort r5",
       "commitSummary": "docs(wasm): RF-WASM-02 expanded 10-language polyglot matrix & chained attestation (#1637)",
-      "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/ui",
+      "worktreePath": "<worktree-root>/ui",
       "worktreeBranch": "feat/rf-examples-01-ui-wasm"
     },
     "bookcicle/rippflow-examples": {
       "baseRef": "origin/main",
       "pinnedSha": "3615ae320157cbcfc1cebe15513e60afd4e66070",
       "commitSummary": "sec(plugins): harden local-ports stdio drawer, doc-viewer XML/ZIP bounds, and install.sh (#13)",
-      "worktreePath": "/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/rippflow-examples",
+      "worktreePath": "<worktree-root>/rippflow-examples",
       "worktreeBranch": "feat/rf-examples-01-wasm-sandbox",
       "notes": "No origin/release/wasm branch exists in bookcicle/rippflow-examples; branched cleanly off origin/main"
     }

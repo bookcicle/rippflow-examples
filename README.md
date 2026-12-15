@@ -1,39 +1,52 @@
 # Rippflow Public Examples
 
-Official example repository for [Rippflow](https://rippflow.bookcicle.com), establishing Rippflow's portable **WASI 0.2 Component Model WASM runtime (`rippflow:handler@1.0.0`, `wasm-micro`)** as the default execution model for enterprise reference applications alongside legacy CLI recipes and Studio plugins.
+Official example repository for [Rippflow](https://rippflow.bookcicle.com). The primary enterprise and classic example catalogs are **WASM-first** on Rippflow's portable WASI 0.2 Component Model architecture (`rippflow:handler@1.0.0`, `wasm-micro`), paired with authenticated **`type: async_tool`** external host workers (`scoped_token_hmac`) for long-running LLM, git, shell, and human-approval side effects, plus a dedicated [`examples/native/`](examples/native/README.md) reference suite for supported **Native Handler SDKs** (Rust, TypeScript/Node.js, Python — native execution remains fully supported and is not deprecated).
+
+## Execution Models & Architecture (`16` Certified WASM Components + Native Handler Reference Suite)
+
+| Execution Model | Location | Purpose & Security Boundary |
+| --- | --- | --- |
+| **WASM Workflow Handlers (WASM-first default)** | `ai/*`, `deterministic/*`, `examples/*` (`examples/wasm-guests/`) | 16 WASI 0.2 components (`wasm-micro`, deny-by-default FS/env/sockets, 12 bit-reproducible Rust + 4 locked TS) |
+| **Native Workflow Handlers** | [`examples/native/`](examples/native/README.md) | Minimal reference handlers for qualified native runtimes (Rust, TypeScript/Node.js, Python) speaking stdin/stdout JSON |
+| **External Workers** | `type: async_tool` (`scripts/llm_async_launcher.py`, `examples/pr-pipeline`, etc.) & Cloud `sqs_queue` | Long-running LLM, git, shell, and human-approval side effects outside `wasm-micro` with authenticated callbacks |
+| **HTTP-Authenticated Receiving Services** | `RF-HTTP-AUTH-01` verification SDKs (`rippflow-http-auth`, `@rippflow/http-auth`) | Customer services verifying `rippflow-http-signature/v1` (ML-DSA-65 default) on Rippflow outbound HTTP requests |
+| **Host Capability Proxies** | [`examples/wasm-guests/aws_capability_proxy.py`](examples/wasm-guests/aws_capability_proxy.py) | Local-only (`--backend local`) simulation proxy; `--backend aws` fails closed (`AWS_BACKEND_DEFERRED_CALLER_AUTH_REQUIRED`) pending full caller-to-role authorization contract (`GAP-13`) |
 
 ## WASM-First Enterprise Reference Applications (`RF-EXAMPLES-01` + `RF-EXAMPLES-07`)
 
-Seven production-oriented enterprise workloads modeled around **Meridian Scientific** (Apps 01–06) and Rippflow's own software supply chain security intelligence (App 07). All workflow-owned business logic compiles to real **WASI 0.2 Component Model `.wasm` guests** (Rust `wasm32-wasip2` and TypeScript via Node 24 + `@bytecodealliance/componentize-js` with `disableFeatures: ['http', 'fetch-event']`) and executes locally through Rippflow's embedded Wasmtime `49.0.7` sandbox — **zero AWS account, zero paid LLM API keys, zero containers, zero customer data, zero real email sends**.
+Seven production-oriented enterprise workloads modeled around **Meridian Scientific** (Apps 01–06) and Rippflow's own software supply chain security intelligence (App 07). All workflow-owned business logic compiles to real **WASI 0.2 Component Model `.wasm` guests** and executes locally through Rippflow's embedded Wasmtime `48.0.11` LTS sandbox — **zero AWS account, zero paid LLM API keys, zero containers, zero customer data, zero real email sends**.
 
 ### Quick Start
 
 ```sh
-# 1. Build shared Meridian Scientific generator, capability broker, verifier, and all 11 WASM components
-#    Verifies all 8 bit-reproducible Rust .wasm digests + 3 locked TypeScript source/package-lock.json
+# 1. Build shared Meridian Scientific generator, capability broker, verifier, and all 16 WASM components
+#    Verifies all 12 bit-reproducible Rust .wasm digests + 4 locked TypeScript source/package-lock.json
 #    digests against certification/certified-wasm-digests.json BEFORE any pin refresh (fail-closed)
 scripts/rf-examples build --clean-npm --verify-certified-digests
 
-# 2. On a fresh checkout, sync only the 3 non-deterministic TS Wizer runtime pins after step 1 passes
+# 2. On a fresh checkout, sync only the 4 non-deterministic TS Wizer runtime pins after step 1 passes
 scripts/rf-examples build --sync-wizer-pins
 
-# 3. Validate every workflow, controls policy, handlers manifest, and pinned wasmSha256
+# 3. Validate all 25 workflows (7 enterprise + 18 classic/edge/cloud/async/dev-automation), controls, handlers, and wasmSha256 pins
 scripts/rf-examples validate
 
 # 4. Generate and checksum-verify the Meridian Scientific synthetic dataset (smoke|small|standard|large|enterprise)
 scripts/rf-examples data --profile smoke
 
-# 5. Run all 7 reference application end-to-end & failure-injection suites (76 scenarios + independent verifiers)
+# 5. Run all 7 enterprise reference application end-to-end & failure-injection suites (76 scenarios + independent verifiers)
 scripts/rf-examples smoke
 
-# 6. Run the deterministic external async_tool (`llm_inference`) mock-worker verification suite (0 live calls)
+# 6. Run all converted classic, edge (dev + SQLite edge), cloud-connector, and async WASM examples end-to-end
+python3 scripts/test_classic_wasm_examples.py
+
+# 7. Run the deterministic external async_tool (`llm_inference`) mock-worker verification suite (0 live calls)
 python3 scripts/test_async_llm_worker.py
 
-# 7. Run the hardened 17-capability WASM certification matrix (14 positive-control + exact-diagnostic probes) & benchmarks
+# 8. Run the hardened 17-capability WASM certification matrix (14 positive-control + exact-diagnostic probes) & benchmarks
 python3 certification/run_certification_matrix.py
 python3 benchmarks/run_benchmarks.py
 
-# 8. Safely remove generated datasets and temporary artifacts
+# 9. Safely remove generated datasets and temporary artifacts
 scripts/rf-examples clean
 ```
 
@@ -149,41 +162,43 @@ scripts/rf-examples run model-evaluation --representative
 
 ## Prerequisites
 
-- **Pinned companion `rippflow` CLI (`0.1.4`, Wasmtime `49.0.7`)** on `PATH` or via `RIPPFLOW_BIN`:
+- **Pinned companion `rippflow` CLI (`0.1.4`, Wasmtime `48.0.11` LTS on `1.12.0` / `main`)** on `PATH` or via `RIPPFLOW_BIN`:
   - **Certified full-portfolio revision:** companion `release/wasm` CLI commit `471d20536303ad6bf72dc6088f8112d7cc2049a1` built against companion Core commit `989aa0f9c4eeef4c41b0224bd7b2aabbff5e1c0b` (derived from `origin/release/wasm` CLI `ace646e4` / Core `68b14ded`). Adds `--max-invocations` and `--tenant` on `edge run` / `edge daemon` and atomically resolves persisted `max_invocations` alongside `ownership_epoch` in one `BEGIN IMMEDIATE` SQLite transaction so sequential and concurrent `edge recover` preserve both `< 1000` and `> 1000` caps unless explicitly overridden.
   - **Older `release/wasm` (`ace646e4` / Core `68b14ded`) compatibility:** validates all 7 apps (`scripts/rf-examples validate` 7/7 PASS) and runs local `rippflow dev` workflows and default-cap (`<= 1000`) `edge run`/`recover` runs, but rejects `--max-invocations` and `--tenant` on `edge run` (needed for App 02 1,000-file / 100-shard SQLite edge run and persisted-cap recovery tests).
-- **Rust `1.100.1` (`cargo` + `rustup target add wasm32-wasip2`)** — compiles all native shared tools (`--locked`) and bit-for-bit path-independent Rust WASM components (`--locked`)
-- **Node.js `24.14.1` (`npm ci`)** — compiles TypeScript WASM components (`@bytecodealliance/componentize-js`) strictly from committed `package-lock.json` lockfiles
-- **Python 3** (`pyyaml`) — runs scenario test suites, `scripts/rf-examples`, certification matrix, and legacy example handlers
-- **JDK 21+** (optional, only for legacy `examples/java/` and `examples/polyglot/`)
+- **Rust `1.100.1` (`cargo` + `rustup target add wasm32-wasip2`)** — compiles all native shared tools (`--locked`) and all **12** bit-for-bit path-independent Rust WASM components (`--locked`)
+- **Node.js `24.14.1` (`npm ci`)** — compiles all **4** TypeScript WASM components (`@bytecodealliance/componentize-js`) strictly from committed `package-lock.json` lockfiles
+- **Python 3** (`pyyaml`, optional `pytest` for `examples/{pr-pipeline,release-train,nightwatch}`) — runs `scripts/rf-examples`, verification suites, and external `type: async_tool` host workers
 
-Build the legacy simulated Rust handler binary and compile the Java handler if running the legacy catalog below:
+Build all 16 WASM components (including `examples/wasm-guests/dist/*.wasm`) before running any example below:
 
 ```sh
-cargo build --locked --bin rust-example-handler
-javac examples/java/RippflowHandler.java
+scripts/rf-examples build --clean-npm --verify-certified-digests
+scripts/rf-examples build --sync-wizer-pins
 ```
 
-## Legacy CLI & Plugin Example Catalog
+## Core, Edge, Cloud, Async & Dev-Automation WASM Example Catalog
 
-| Directory | Description | Primary CLI Command |
-|---|---|---|
-| [`examples/polyglot/`](examples/polyglot/README.md) | Four-language workflow (Rust, Python, Node.js, Java) with shard rework | `rippflow dev examples/polyglot/polyglot.workflow.json --handlers examples/polyglot/polyglot.handlers.json --shards stmt-jan.pdf,stmt-feb.pdf` |
-| [`examples/media/`](examples/media/README.md) | Media segment transcoding, loudness QA rework, and HLS fan-in | `rippflow dev examples/media/media.workflow.json --handlers examples/media/media.handlers.json --shards scene-01.mp4,scene-02.mp4` |
-| [`examples/resume/`](examples/resume/README.md) | Eight-phase parallel branching and converging DAG | `rippflow dev examples/resume/resume.workflow.json --handlers examples/resume/resume.handlers.json` |
-| [`examples/failure/`](examples/failure/README.md) | Transient rework recovery (`recoverable-item.bin`) and fail-closed crash (`fatal-crash.bin`) | `rippflow dev examples/failure/failure.workflow.json --handlers examples/failure/failure.handlers.json --shards ok-item.bin,recoverable-item.bin` |
-| [`examples/fintech-reconciliation/`](examples/fintech-reconciliation/README.md) | Statement reconciliation with DPI rework loop | `rippflow dev examples/fintech-reconciliation/workflow.json --handlers examples/fintech-reconciliation/handlers.json --shards stmt-jan.pdf,stmt-feb.pdf` |
-| [`examples/hello/`](examples/hello/README.md) | Minimal single-phase Python starter matching the quickstart docs | `rippflow validate examples/hello/workflow.yaml --handlers examples/hello/handlers.json` |
-| [`examples/governed-tools/`](examples/governed-tools/) | Governed MCP reads, approval-gated CRM writes, and budgeted research | `rippflow tools validate examples/governed-tools/example-1-mcp-read/tool.yaml` |
-| [`examples/async-research-agent/`](examples/async-research-agent/README.md) | Durable `async_tool` callback and control-policy workflow | `rippflow controls validate examples/async-research-agent/workflow.yaml --json` |
-| [`examples/async-callback/`](examples/async-callback/README.md) | Authenticated async callback adapter and HMAC test suite | `python3 -m unittest discover -s examples/async-callback -p 'test_*.py'` |
-| [`examples/scoped-iam/`](examples/scoped-iam/README.md) | Least-privilege STS phase role template and workflow validation | `rippflow validate examples/scoped-iam/workflow.yaml` |
-| [`examples/s3-pipeline/`](examples/s3-pipeline/README.md) | Scoped S3 pull/mutate/push subprocess pipeline | `rippflow validate examples/s3-pipeline/workflow.yaml --handlers examples/s3-pipeline/handlers.json` |
-| [`examples/local-async-tools/`](examples/local-async-tools/README.md) | Project-mode async tool orchestration with `rippflow.yaml` | `rippflow validate --project examples/local-async-tools/rippflow.yaml --json` |
-| [`examples/multi-model-review/`](examples/multi-model-review/README.md) | Project-mode multi-reviewer fan-out and human gate | `rippflow validate --project examples/multi-model-review/rippflow.yaml --json` |
-| [`examples/edge-native/`](examples/edge-native/README.md) | Native Rust edge workflows (sensor, vision, document, recovery) | `cargo build --locked -p rippflow-edge-example-handler` |
-| [`examples/native-handlers/`](examples/native-handlers/Cargo.toml) | Standalone Rust edge example handlers crate | `cargo build --locked --bins` |
-| [`examples/pr-pipeline/`](examples/pr-pipeline/README.md) | Autonomous PR validation and fix pipeline | See directory README |
-| [`examples/nightwatch/`](examples/nightwatch/README.md) | Nightly repository maintenance and audit workflow | See directory README |
-| [`examples/release-train/`](examples/release-train/README.md) | Coordinated multi-repo release train workflow | See directory README |
-| [`plugins/`](plugins/README.md) | Chat agent plugins proving CLI, Python stdio, and Node.js stdio transports | `python3 -m unittest discover -s plugins -p "test_*.py"` |
+Every workflow below runs its inline compute & orchestration phases inside **`wasm-micro`** (WASI 0.2 `.wasm` components built under [`examples/wasm-guests/`](examples/wasm-guests/README.md)) and isolates external host side effects strictly behind authenticated **`type: async_tool`** workers:
+
+| Directory | Description | WASM Component / Architecture | Primary CLI Command |
+|---|---|---|---|
+| [`examples/wasm-guests/`](examples/wasm-guests/README.md) | Five shared WASI 0.2 WASM guests (`classic_rust`, `classic_ts`, `edge_wasm`, `cloud_connectors`, `dev_automation`) | Rust (`wasm32-wasip2`) + TypeScript (`componentize-js`) | `scripts/rf-examples build --app examples-wasm --verify-certified-digests` |
+| [`examples/polyglot/`](examples/polyglot/README.md) | Polyglot WASM pipeline (Rust WASM + TypeScript WASM) with `stmt-feb.pdf` shard rework | `classic_rust.wasm` + `classic_ts.wasm` | `(cd examples/polyglot && rippflow dev polyglot.workflow.json --handlers polyglot.handlers.json --shards stmt-jan.pdf,stmt-feb.pdf)` |
+| [`examples/media/`](examples/media/README.md) | Media segment transcoding, loudness QA rework, and HLS fan-in | `classic_rust.wasm` (`wasm-micro`) | `(cd examples/media && rippflow dev media.workflow.json --handlers media.handlers.json --shards scene-01.mp4,scene-02.mp4)` |
+| [`examples/resume/`](examples/resume/README.md) | Eight-phase parallel branching and converging DAG | `classic_rust.wasm` (`wasm-micro`) | `(cd examples/resume && rippflow dev resume.workflow.json --handlers resume.handlers.json)` |
+| [`examples/failure/`](examples/failure/README.md) | Transient rework recovery (`recoverable-item.bin`) and fail-closed crash (`fatal-crash.bin`) | `classic_rust.wasm` (`wasm-micro`) | `(cd examples/failure && rippflow dev failure.workflow.json --handlers failure.handlers.json --shards ok-item.bin,recoverable-item.bin)` |
+| [`examples/fintech-reconciliation/`](examples/fintech-reconciliation/README.md) | Statement reconciliation with DPI rework loop | `classic_rust.wasm` (`wasm-micro`) | `(cd examples/fintech-reconciliation && rippflow dev workflow.json --handlers handlers.json --shards stmt-jan.pdf,stmt-feb.pdf)` |
+| [`examples/hello/`](examples/hello/README.md) | Minimal 2-phase WASI 0.2 WASM starter | `classic_rust.wasm` (`wasm-micro`) | `(cd examples/hello && rippflow dev workflow.json --handlers handlers.json)` |
+| [`examples/edge-native/`](examples/edge-native/README.md) | Air-gapped edge workflows (`sensor`, `vision`, `document`, `recovery`) certified on `dev` + SQLite `edge run` | `edge_wasm.wasm` (`httpOutbound: false`) | `(cd examples/edge-native/sensor && rippflow edge run --workflow workflow.json --handlers handlers.json --input input.json --db /tmp/sensor.db)` |
+| [`examples/scoped-iam/`](examples/scoped-iam/README.md) | Host-mediated least-privilege local simulation proxy (`orders.read`, allow/deny verified; mock + `--backend local`, AWS STS deferred pending host caller-auth signing) | `cloud_connectors.wasm` + `aws_capability_proxy.py` | `(cd examples/scoped-iam && rippflow dev workflow.json --handlers handlers.json)` |
+| [`examples/s3-pipeline/`](examples/s3-pipeline/README.md) | S3 pull -> air-gapped mutate (`httpOutbound: false`) -> S3 push (mock + local simulation proxy; AWS STS deferred pending host caller-auth signing) | `cloud_connectors.wasm` + `aws_capability_proxy.py` | `(cd examples/s3-pipeline && rippflow dev workflow.json --handlers handlers.json --shards a,b)` |
+| [`examples/governed-tools/`](examples/governed-tools/) | Governed MCP reads, approval-gated CRM writes, and budgeted research | Policy contracts (`controls validate`) | `rippflow tools validate examples/governed-tools/example-1-mcp-read/tool.yaml` |
+| [`examples/async-research-agent/`](examples/async-research-agent/README.md) | Durable `async_tool` callback + WASM `ingest-corpus` / `publish-brief` + control policy | `classic_rust.wasm` + `async_tool` | `(cd examples/async-research-agent && rippflow validate workflow.yaml --handlers handlers.json)` |
+| [`examples/async-callback/`](examples/async-callback/README.md) | Authenticated async callback adapter and HMAC test suite | External callback library | `python3 -m unittest discover -s examples/async-callback -p 'test_*.py'` |
+| [`examples/local-async-tools/`](examples/local-async-tools/README.md) | Project-mode `async_tool` callbacks joined by WASM `finish` phase | `classic_rust.wasm` + `async_tool` | `(cd examples/local-async-tools && rippflow dev --timeout-seconds 30)` |
+| [`examples/multi-model-review/`](examples/multi-model-review/README.md) | Project-mode multi-reviewer `async_tool` fan-out + WASM `publish_pr`/`decision`/`human_gate` | `classic_rust.wasm` + `async_tool` | `(cd examples/multi-model-review && rippflow dev --input input.json --timeout-seconds 30)` |
+| [`examples/pr-pipeline/`](examples/pr-pipeline/README.md) | Autonomous multi-repo PR authoring & review pipeline | `dev_automation.wasm` + `async_tool` workers | `(cd examples/pr-pipeline && pytest -v)` |
+| [`examples/release-train/`](examples/release-train/README.md) | Coordinated multi-repo release train (`local` + `cloud`) | `dev_automation.wasm` + `async_tool` workers | `(cd examples/release-train && pytest -v)` |
+| [`examples/nightwatch/`](examples/nightwatch/README.md) | Nightly repository hygiene, upgrade & benchmark workflow | `dev_automation.wasm` + `async_tool` workers | `(cd examples/nightwatch && pytest -v)` |
+| [`examples/native/`](examples/native/README.md) | Minimal Native Handler reference suite (Rust, TypeScript/Node.js, Python — stdin/stdout JSON contract; native execution remains supported) | Native subprocess handlers (`rust-light`, `node-standard`, `python-light`) | `python3 -m unittest discover -s examples/native -p 'test_*.py' -v` |
+| [`plugins/`](plugins/README.md) | Chat agent plugins proving CLI, Python stdio, and Node.js stdio transports | Studio / Chat plugin contracts | `python3 -m unittest discover -s plugins -p "test_*.py"` |

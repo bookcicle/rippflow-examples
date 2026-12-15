@@ -1,10 +1,10 @@
 name: multi-repo-release-train
-version: "1.0.0"
+version: "2.0.0"
 
-default_group: python-light
+default_group: wasm-micro
 
 defaults:
-  phaseTimeout: 30s
+  phaseTimeout: 5s
 
 lanes:
   inline:
@@ -35,11 +35,26 @@ controls:
 phases:
   detect_drift:
     requires: []
+    type: async_tool
+    tool: release-drift-scanner
     service: detect_drift
-    lane: inline
+    lane: workers
     scope: root
-    group: python-standard
     timeout: 60s
+    callback:
+      required: true
+      authenticated: true
+      authMode: scoped_token_hmac
+      timeout: 5m
+    retry:
+      maxAttempts: 1
+      backoff: exponential
+      initialInterval: 5s
+      maxInterval: 30s
+    adapter:
+      kind: aws_lambda
+      target: release-drift-worker
+      idempotentDispatch: true
     inputs:
       role: drift_scanner
 
@@ -49,7 +64,8 @@ phases:
     service: bind_shard
     lane: inline
     scope: per_shard
-    timeout: 30s
+    group: wasm-micro
+    timeout: 5s
 
   bump_and_changelog:
     type: async_tool
@@ -126,9 +142,24 @@ phases:
   publish_and_sync_docs:
     requires:
       - release_signoff_gate
+    type: async_tool
+    tool: release-publisher
     service: publish_and_sync_docs
-    lane: inline
+    lane: workers
     scope: root
-    group: python-standard
     timeout: 60s
+    callback:
+      required: true
+      authenticated: true
+      authMode: scoped_token_hmac
+      timeout: 5m
+    retry:
+      maxAttempts: 1
+      backoff: exponential
+      initialInterval: 5s
+      maxInterval: 30s
+    adapter:
+      kind: aws_lambda
+      target: release-publish-worker
+      idempotentDispatch: true
     terminal: true

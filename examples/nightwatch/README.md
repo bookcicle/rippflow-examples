@@ -33,11 +33,11 @@ Trigger it nightly via **cron** or `/schedule` hitting your persistent local HTT
 
 ```mermaid
 flowchart LR
-    P1["1. reclaim_disk_and_worktrees<br/>(root, inline, 60s)<br/>Worktrees + Cargo target/ + Docker prune"] --> P2["2. bind_shard<br/>(per_shard, inline, 30s)"]
+    P1["1. reclaim_disk_and_worktrees<br/>(root, async_tool, 5m cb)<br/>Worktrees + Cargo target/ + Docker prune"] --> P2["2. bind_shard<br/>(per_shard, wasm-micro, dev_automation.wasm)"]
     P2 --> P3["3. audit_deps_and_warnings<br/>(per_shard, async_tool, 30m cb)<br/>cargo audit/outdated + clippy + flaky tests"]
     P3 --> P4["4. upgrade_and_fix_breaking_apis<br/>(per_shard, async_tool, 60m cb)<br/>Isolated worktree upgrade (Local AI / Cloud deterministic)"]
     P4 --> P5["5. benchmark_regression_check<br/>(per_shard, async_tool, 30m cb)<br/>Baseline vs candidate delta + green PR"]
-    P5 --> P6["6. morning_digest_and_notify<br/>(fan_in_all, terminal, 60s)<br/>OS Banner + Slack/Email + MORNING_DIGEST.md"]
+    P5 --> P6["6. morning_digest_and_notify<br/>(fan_in_all, terminal, async_tool, 5m cb)<br/>OS Banner + Slack/Email + MORNING_DIGEST.md"]
 ```
 
 ---

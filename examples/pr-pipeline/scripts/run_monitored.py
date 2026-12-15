@@ -16,15 +16,15 @@ from typing import Any
 
 
 PHASES_META = [
-    ("prepare_workspace", 60, "python-standard"),
-    ("bind_shard", 30, "python-light"),
-    ("author_pr", 30, "python-light"),
-    ("local_test_suite", 30, "python-light"),
-    ("route_test_outcome", 30, "python-light"),
-    ("codex_review", 30, "python-light"),
-    ("route_review_outcome", 30, "python-light"),
-    ("human_gate", 30, "python-light"),
-    ("publish_summary", 30, "python-light"),
+    ("prepare_workspace", 60, "wasm-micro", "AsyncTool"),
+    ("bind_shard", 5, "wasm-micro", "WASM"),
+    ("author_pr", 30, "wasm-micro", "AsyncTool"),
+    ("local_test_suite", 30, "wasm-micro", "AsyncTool"),
+    ("route_test_outcome", 5, "wasm-micro", "WASM"),
+    ("codex_review", 30, "wasm-micro", "AsyncTool"),
+    ("route_review_outcome", 5, "wasm-micro", "WASM"),
+    ("human_gate", 30, "wasm-micro", "AsyncTool"),
+    ("publish_summary", 30, "wasm-micro", "AsyncTool"),
 ]
 
 
@@ -38,17 +38,17 @@ def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
 def _initial_live_profile() -> dict[str, Any]:
     now_ms = int(time.time() * 1000)
     phases = []
-    for name, timeout_secs, group_name in PHASES_META:
+    for name, timeout_secs, group_name, runtime_name in PHASES_META:
         phases.append(
             {
                 "phase": name,
                 "service": name,
-                "runtime": "Python",
+                "runtime": runtime_name,
                 "runtimeGroup": group_name,
-                "runtimeGroupSource": "workflow_default" if group_name == "python-light" else "phase_override",
-                "workerMemoryMib": 1024 if group_name == "python-light" else 2048,
-                "handlerSliceMib": 256 if group_name == "python-light" else 512,
-                "availableHandlerMemoryMib": 512 if group_name == "python-light" else 1024,
+                "runtimeGroupSource": "workflow_default",
+                "workerMemoryMib": 32,
+                "handlerSliceMib": 32,
+                "availableHandlerMemoryMib": 32,
                 "peakHandlerMemoryMib": 0,
                 "aggregateProcessTreeMemoryMib": 0,
                 "maxDescendantProcesses": 0,

@@ -1,0 +1,13 @@
+{
+  "name": "rippflow-classic-examples-ts-wasm",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test classic.test.mjs"
+  },
+  "devDependencies": {
+    "@bytecodealliance/componentize-js": "^0.24.0"
+  }
+}

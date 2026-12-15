@@ -8,6 +8,6 @@
     "build": "handlers/launcher.py",
     "review_a": "handlers/launcher.py",
     "review_b": "handlers/launcher.py",
-    "finish": "handlers/finish.py"
+    "finish": "../wasm-guests/dist/classic_rust.wasm"
   }
 }

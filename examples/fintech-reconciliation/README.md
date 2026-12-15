@@ -1,15 +1,16 @@
-# FinTech Statement Reconciliation
+# FinTech Statement Reconciliation (WASM)
 
-Demonstrates sharded statement parsing, math reconciliation, single-shard `rework` on `stmt-feb.pdf` (`loopCount: 0` -> re-runs `parse-statement` with `dpi: 600`), and fan-in underwriting summary.
+Demonstrates sharded statement parsing, math reconciliation, single-shard `rework` on `stmt-feb.pdf` (`loopCount: 0` -> re-runs `parse-statement` with `dpi: 600`), and fan-in underwriting summary inside strict air-gapped **`wasm-micro`** (`../wasm-guests/dist/classic_rust.wasm`).
 
-## Run Locally from Repository Root
+## Build & Run Locally
 
 ```sh
-rippflow validate examples/fintech-reconciliation/workflow.yaml
-rippflow dev examples/fintech-reconciliation/workflow.json \
-  --handlers examples/fintech-reconciliation/handlers.json \
+scripts/rf-examples build --app examples-wasm --verify-certified-digests
+(cd examples/fintech-reconciliation && rippflow validate workflow.yaml --handlers handlers.json)
+(cd examples/fintech-reconciliation && rippflow dev workflow.json \
+  --handlers handlers.json \
   --shards stmt-jan.pdf,stmt-feb.pdf \
-  --report fintech-report.json
+  --report fintech-report.json)
 ```
 
 You can also scaffold a minimal reconciliation project in a new directory with `rippflow init my-app`.

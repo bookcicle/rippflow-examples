@@ -2,62 +2,154 @@
   "version": 1,
   "handlers": {
     "reclaim_disk_and_worktrees": {
-      "command": ["python3", "scripts/dispatch.py", "reclaim_disk_and_worktrees"],
-      "timeoutSeconds": 60,
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "reclaim_disk_and_worktrees"
+      ],
+      "timeoutSeconds": 30,
       "environments": {
         "local": {
-          "env": { "AI_UPGRADER_DEFAULT": "enabled" }
+          "env": {
+            "AI_UPGRADER_DEFAULT": "enabled"
+          }
         },
         "cloud": {
-          "env": { "AI_UPGRADER_DEFAULT": "disabled" }
+          "env": {
+            "AI_UPGRADER_DEFAULT": "disabled"
+          }
         }
       }
     },
     "bind_shard": {
-      "command": ["python3", "scripts/dispatch.py", "bind_shard"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/dev_automation.wasm",
+      "wasmSha256": "bb58ec8ade9c95d50b3fb31042b04048c58e91dee16bd46eaa98edd98137b9e0",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "audit_deps_and_warnings": {
-      "command": ["python3", "scripts/dispatch.py", "audit_deps_and_warnings"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "audit_deps_and_warnings"
+      ],
       "timeoutSeconds": 30,
       "environments": {
         "local": {
-          "command": ["python3", "scripts/dispatch.py", "audit_deps_and_warnings", "--tier=local"]
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "audit_deps_and_warnings",
+            "--tier=local"
+          ]
         },
         "cloud": {
-          "command": ["python3", "scripts/dispatch.py", "audit_deps_and_warnings", "--tier=cloud"]
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "audit_deps_and_warnings",
+            "--tier=cloud"
+          ]
         }
       }
     },
     "upgrade_and_fix_breaking_apis": {
-      "command": ["python3", "scripts/dispatch.py", "upgrade_and_fix_breaking_apis"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "upgrade_and_fix_breaking_apis"
+      ],
       "timeoutSeconds": 30,
       "environments": {
         "local": {
-          "command": ["python3", "scripts/dispatch.py", "upgrade_and_fix_breaking_apis", "--tier=local"],
-          "env": { "AI_UPGRADER_DEFAULT": "enabled" }
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "upgrade_and_fix_breaking_apis",
+            "--tier=local"
+          ],
+          "env": {
+            "AI_UPGRADER_DEFAULT": "enabled"
+          }
         },
         "cloud": {
-          "command": ["python3", "scripts/dispatch.py", "upgrade_and_fix_breaking_apis", "--tier=cloud"],
-          "env": { "AI_UPGRADER_DEFAULT": "disabled" }
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "upgrade_and_fix_breaking_apis",
+            "--tier=cloud"
+          ],
+          "env": {
+            "AI_UPGRADER_DEFAULT": "disabled"
+          }
         }
       }
     },
     "benchmark_regression_check": {
-      "command": ["python3", "scripts/dispatch.py", "benchmark_regression_check"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "benchmark_regression_check"
+      ],
       "timeoutSeconds": 30,
       "environments": {
         "local": {
-          "command": ["python3", "scripts/dispatch.py", "benchmark_regression_check", "--tier=local"]
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "benchmark_regression_check",
+            "--tier=local"
+          ]
         },
         "cloud": {
-          "command": ["python3", "scripts/dispatch.py", "benchmark_regression_check", "--tier=cloud"]
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "benchmark_regression_check",
+            "--tier=cloud"
+          ]
         }
       }
     },
     "morning_digest_and_notify": {
-      "command": ["python3", "scripts/dispatch.py", "morning_digest_and_notify"],
-      "timeoutSeconds": 60
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "morning_digest_and_notify"
+      ],
+      "timeoutSeconds": 30,
+      "environments": {
+        "local": {
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "morning_digest_and_notify",
+            "--tier=local"
+          ]
+        },
+        "cloud": {
+          "command": [
+            "python3",
+            "scripts/dispatch.py",
+            "morning_digest_and_notify",
+            "--tier=cloud"
+          ]
+        }
+      }
     }
   }
 }

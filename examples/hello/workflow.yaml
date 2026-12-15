@@ -1,6 +1,6 @@
 name: hello-docs
 version: 1.0.0
-default_group: python-standard
+default_group: wasm-micro
 phases:
   start:
     requires: []
@@ -9,7 +9,7 @@ phases:
     mode: sync_lambda
   finish:
     requires:
-      - start
+    - start
     service: hello
     scope: fan_in_all
     terminal: true

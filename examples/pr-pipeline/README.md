@@ -4,26 +4,25 @@ A local-first [Rippflow](https://rippflow.com) workflow that takes a **path to a
 
 ---
 
-## Architecture
+## Architecture (100% WASM Orchestration + `type: async_tool` Host Workers)
 
-All external LLM (`author_pr`, `codex_review`), test-runner (`local_test_suite`), and human-review (`human_gate`) phases use Rippflow's canonical `type: async_tool` + authenticated `scoped_token_hmac` callback model:
-- Every handler invocation finishes in milliseconds (`timeoutSeconds: 30`–`60`, `default_group: python-light`) and releases worker capacity immediately (`workerCapacityReleased: true`).
-- Detached background workers run the external LLM / test suites with zero handler timeout pressure and POST an authenticated HMAC callback (`AsyncCallbackPayload`) to resume the workflow, while lightweight `< 50ms` inline routers (`route_test_outcome`, `route_review_outcome`) drive declarative `rework` loops (`max_loops: 14`).
+- **Inline deterministic orchestration (`bind_shard`, `route_test_outcome`, `route_review_outcome`)** runs strictly inside air-gapped WASI 0.2 WASM (`../wasm-guests/dist/dev_automation.wasm`, `default_group: wasm-micro`, `httpOutbound: false`, `5s` cap) and drives bounded `rework` loops (`max_loops: 14`).
+- **All external host operations** (`prepare_workspace`, `author_pr`, `local_test_suite`, `codex_review`, `human_gate`, `publish_summary`) execute strictly outside the WASM sandbox via Rippflow's canonical `type: async_tool` + authenticated `scoped_token_hmac` callback model (`workerCapacityReleased: true`), so every launcher exits in milliseconds and detached host workers handle git worktrees, tests, LLMs, and desktop/human notifications without holding engine slots.
 
 ```mermaid
 flowchart TD
-    Plan["prepare_workspace (root, 60s)<br/>Validate dual GitHub identities & create isolated git worktrees"] --> Bind["bind_shard (per_shard, 30s)"]
+    Plan["prepare_workspace (root, async_tool, 5m cb)<br/>Validate dual GitHub identities & create isolated git worktrees"] --> Bind["bind_shard (per_shard, wasm-micro, dev_automation.wasm)"]
     Bind --> Author
     Author["author_pr (async_tool, 30s launcher + 15m HMAC callback)<br/>Google Antigravity SDK (Gemini Flash)<br/>Identity: authorGhUser"] --> Tests
-    Tests["local_test_suite (async_tool, 30s launcher + 15m HMAC callback)<br/>cargo test / pytest / npm test / go test"] --> RouteTests["route_test_outcome (inline, 30s)"]
+    Tests["local_test_suite (async_tool, 30s launcher + 15m HMAC callback)<br/>cargo test / pytest / npm test / go test"] --> RouteTests["route_test_outcome (inline, wasm-micro, dev_automation.wasm)"]
     RouteTests -- "Fail & turn < 15 (rework)" --> Author
     RouteTests -- "Pass (or turn == 15)" --> Review
-    Review["codex_review (async_tool, 30s launcher + 15m HMAC callback)<br/>Codex CLI (gpt-6.1-sol, read-only)<br/>Identity: reviewerGhUser"] --> RouteReview["route_review_outcome (inline, 30s)"]
+    Review["codex_review (async_tool, 30s launcher + 15m HMAC callback)<br/>Codex CLI (gpt-6.1-sol, read-only)<br/>Identity: reviewerGhUser"] --> RouteReview["route_review_outcome (inline, wasm-micro, dev_automation.wasm)"]
     RouteReview -- "Has comments & turn < 15<br/>gh pr review --comment" --> Author
     RouteReview -- "Clean (gh pr review --approve)" --> Gate
     RouteReview -- "Turn == 15 reached" --> Gate
     Gate["human_gate (async_tool, 30s launcher + 15m HMAC callback)<br/>Auto-completes approved shards;<br/>Pauses & fires macOS/Linux/Windows notification on 15-turn cap"] --> Summary
-    Summary["publish_summary (fan_in_all, terminal, 30s)<br/>Writes unified multi-repo PR report"]
+    Summary["publish_summary (fan_in_all, terminal, async_tool, 5m cb)<br/>Writes unified multi-repo PR report"]
 ```
 
 ---

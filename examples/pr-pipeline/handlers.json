@@ -2,39 +2,111 @@
   "version": 1,
   "handlers": {
     "prepare_workspace": {
-      "command": ["python3", "scripts/dispatch.py", "prepare_workspace"],
-      "timeoutSeconds": 60
-    },
-    "bind_shard": {
-      "command": ["python3", "scripts/dispatch.py", "bind_shard"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "prepare_workspace"
+      ],
       "timeoutSeconds": 30
     },
+    "bind_shard": {
+      "wasm": "../wasm-guests/dist/dev_automation.wasm",
+      "wasmSha256": "bb58ec8ade9c95d50b3fb31042b04048c58e91dee16bd46eaa98edd98137b9e0",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
+    },
     "author_pr": {
-      "command": ["python3", "scripts/dispatch.py", "author_pr"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "author_pr"
+      ],
       "timeoutSeconds": 30
     },
     "local_test_suite": {
-      "command": ["python3", "scripts/dispatch.py", "local_test_suite"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "local_test_suite"
+      ],
       "timeoutSeconds": 30
     },
     "route_test_outcome": {
-      "command": ["python3", "scripts/dispatch.py", "route_test_outcome"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/dev_automation.wasm",
+      "wasmSha256": "bb58ec8ade9c95d50b3fb31042b04048c58e91dee16bd46eaa98edd98137b9e0",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "codex_review": {
-      "command": ["python3", "scripts/dispatch.py", "codex_review"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "codex_review"
+      ],
       "timeoutSeconds": 30
     },
     "route_review_outcome": {
-      "command": ["python3", "scripts/dispatch.py", "route_review_outcome"],
-      "timeoutSeconds": 30
+      "wasm": "../wasm-guests/dist/dev_automation.wasm",
+      "wasmSha256": "bb58ec8ade9c95d50b3fb31042b04048c58e91dee16bd46eaa98edd98137b9e0",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     },
     "human_gate": {
-      "command": ["python3", "scripts/dispatch.py", "human_gate"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "human_gate"
+      ],
       "timeoutSeconds": 30
     },
     "publish_summary": {
-      "command": ["python3", "scripts/dispatch.py", "publish_summary"],
+      "command": [
+        "python3",
+        "scripts/dispatch.py",
+        "publish_summary"
+      ],
       "timeoutSeconds": 30
     }
   }

@@ -1,7 +1,7 @@
 # RF-EXAMPLES-01 + RF-EXAMPLES-07 — Local Release-Readiness Report
 
-**Date:** 2026-12-03  
-**Worktree Isolation Root:** `/mnt/barraford/projects/rust-lambda/.worktrees/rf-examples-01/`  
+**Date:** 2026-12-03
+**Worktree Isolation Root:** `<worktree-root>/`
 **Status:** **LOCAL RELEASE READY (100% local + clean-checkout verification passed across all 7 apps, 11 WASM components, 76 scenarios, and all 3 P0 audits; zero remote pushes, merges, cloud deployments, real emails, or paid API calls performed)**
 
 ---
@@ -24,7 +24,7 @@
 - **WIT ABI Contract:** `rippflow:handler@1.0.0` (`world rippflow-handler`), SHA-256 `7b0463d433a06b6f4265c5d0fc21fe70f893b0a895299a2f4fce026b1c0349e8` (`shared/wit/rippflow-handler-1.0.0.wit`)
 - **Embedded Engine:** Wasmtime `49.0.7`, `linux-x64` engine fingerprint `02edd10a439355c8b1bcbd92f51de7cb7153c3969e1837fef08d54767a8c4f89`
 - **Pinned Toolchains & Locked Dependencies:**
-  - **Rust `1.100.1`** (`wasm32-wasip2`, `wit-bindgen 0.57.1`), consolidated workspace `Cargo.lock` (`--locked`) + canonical `RUSTFLAGS="--remap-path-prefix=<REPO_ROOT>=/rf-src --remap-path-prefix=<CARGO_HOME>=/cargo"` — **100% path-independent bit-for-bit deterministic `.wasm` SHA-256 digests** verified across distinct checkout directories (`/mnt/barraford/...` vs clean `/tmp/rf-clean-checkout-repro`).
+  - **Rust `1.100.1`** (`wasm32-wasip2`, `wit-bindgen 0.57.1`), consolidated workspace `Cargo.lock` (`--locked`) + canonical `RUSTFLAGS="--remap-path-prefix=<REPO_ROOT>=/rf-src --remap-path-prefix=<CARGO_HOME>=/cargo"` — **100% path-independent bit-for-bit deterministic `.wasm` SHA-256 digests** verified across distinct checkout directories (`<local-checkout>/...` vs clean `/tmp/rf-clean-checkout-repro`).
   - **Node.js `v24.14.1`** (`stripTypeScriptTypes` + `@bytecodealliance/componentize-js 0.24.0` with `disableFeatures: ['http', 'fetch-event']`), installed strictly via `npm ci --no-audit --no-fund` from committed `package-lock.json` lockfiles across all 3 TS guests (`ai/model-evaluation/guest-ts`, `ai/insurance-claims/guest-ts`, `ai/software-supply-chain-security/guest-ts`). Because upstream Wizer/StarlingMonkey pre-initialization runs inside a randomized temp directory (`Math.random()` in `prepWorkDir()`), TS `.wasm` bytes vary slightly across invocations; `scripts/rf-examples build --verify-certified-digests` enforces fail-closed verification of every TS guest's deterministic `sourceBundleSha256` + `packageLockSha256` against `certification/certified-wasm-digests.json` plus `rippflow wasm validate` BEFORE any `--sync-wizer-pins` step.
 
 ## 3. Compiled WASM Artifacts (11 Components Across 7 Reference Applications)

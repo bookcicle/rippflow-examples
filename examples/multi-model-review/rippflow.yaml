@@ -6,10 +6,10 @@
   "catalog": "installed-groups.json",
   "artifacts": {
     "build": "handlers/review_agent.py",
-    "publish_pr": "handlers/review_agent.py",
+    "publish_pr": "../wasm-guests/dist/classic_rust.wasm",
     "reviewer_a": "handlers/review_agent.py",
     "reviewer_b": "handlers/review_agent.py",
-    "decision": "handlers/review_agent.py",
-    "human_gate": "handlers/review_agent.py"
+    "decision": "../wasm-guests/dist/classic_rust.wasm",
+    "human_gate": "../wasm-guests/dist/classic_rust.wasm"
   }
 }

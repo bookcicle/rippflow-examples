@@ -2,10 +2,24 @@
   "version": 1,
   "handlers": {
     "vision": {
-      "command": [
-        "./handler"
-      ],
-      "timeoutSeconds": 5
+      "wasm": "../../wasm-guests/dist/edge_wasm.wasm",
+      "wasmSha256": "7f11bf15523a771b9c5b3ca46f055ff0a0988bb8bd90d62fe55cf30a65f63539",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "allowLoopbackForLocalDev": false,
+          "maxCalls": 0,
+          "maxRequestBytes": 0,
+          "maxResponseBytes": 0,
+          "timeoutMs": 1000
+        },
+        "contextMutations": {
+          "enabled": false
+        }
+      }
     }
   }
 }

@@ -72,5 +72,6 @@
       },
       "terminal": true
     }
-  ]
+  ],
+  "default_group": "wasm-micro"
 }

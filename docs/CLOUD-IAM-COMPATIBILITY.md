@@ -41,7 +41,7 @@ No cross-account IAM roles, S3 buckets, DynamoDB tables, or speculative Cloud WA
 
 | Execution Environment | Current Status | Notes |
 |---|---|---|
-| **1. Local WASM Execution (`rippflow dev`, `rippflow wasm test`)** | **CERTIFIED** | Embedded Wasmtime `49.0.7` (`wasm-micro` strict envelope), zero containers, Rust + TypeScript polyglot guests verified. |
+| **1. Local WASM Execution (`rippflow dev`, `rippflow wasm test`)** | **CERTIFIED** | Embedded Wasmtime `48.0.11` LTS (`wasm-micro` strict envelope), zero containers, Rust + TypeScript polyglot guests verified. |
 | **2. Native Device / Edge Execution (`rippflow edge run/recover --db`, `rippflow build edge`)** | **CERTIFIED** | SQLite WAL checkpoints, crash recovery, ownership-epoch commit fencing, 100% offline air-gapped guest execution (`httpOutbound.enabled: false`). |
 | **3. Durable Cloud Execution** | **PENDING (`wasm-runtime-v1`)** | Blocked until Cloud Controller advertises `wasm-runtime-v1` via `/v1/installation` and enables Cloud WASM runner execution. Examples serve as acceptance workloads once enabled. |
 | **4. Replayable Cloud Execution** | **PENDING (Branch Consolidation)** | Blocked until `release/1.11.0-replayable` consolidates with `release/wasm`. Core deterministic WASM replay (`is_replay: true` + `WasmDurableHttpReceiptStore`) is verified locally today. |

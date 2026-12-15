@@ -1,7 +1,7 @@
 {
   "name": "hello-docs",
   "version": "1.0.0",
-  "default_group": "python-standard",
+  "default_group": "wasm-micro",
   "phases": {
     "start": {
       "requires": [],
