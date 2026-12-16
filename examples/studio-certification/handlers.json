@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "handlers": {
+    "certify": {
+      "wasm": "dist/handler.wasm",
+      "wasmSha256": "af0df665c08c21c23723a4f953ec342c51be99f87e031145dd5dd4ba1be06e79",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "allowContextRead": true,
+        "allowStructuredLogs": true,
+        "allowContextMutations": false,
+        "allowHttp": false
+      }
+    }
+  }
+}
