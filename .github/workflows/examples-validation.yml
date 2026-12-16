@@ -78,6 +78,7 @@ jobs:
               ("examples/scoped-iam/workflow.json", "examples/scoped-iam/workflow.yaml"),
               ("examples/async-research-agent/workflow.json", "examples/async-research-agent/workflow.yaml"),
               ("examples/replayable-order-scoring/workflow.json", "examples/replayable-order-scoring/workflow.yaml"),
+              ("examples/studio-certification/workflow.json", "examples/studio-certification/workflow.yaml"),
           ]
           for jp, yp in pairs:
               j = json.loads(pathlib.Path(jp).read_text())
@@ -91,6 +92,25 @@ jobs:
 
       - name: Run replayable-order-scoring unit tests
         run: python3 -m unittest discover -s examples/replayable-order-scoring -p 'test_*.py' -v
+
+      - name: Run studio-certification WASI 0.2 unit tests and artifact integrity check
+        run: |
+          cargo test --locked --manifest-path examples/studio-certification/Cargo.toml
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+
+          cert_dir = pathlib.Path("examples/studio-certification")
+          handlers = json.loads((cert_dir / "handlers.json").read_text())
+          spec = handlers["handlers"]["certify"]
+          assert "wasm" in spec and "command" not in spec, "studio-certification must use a WASI 0.2 WASM handler"
+          assert spec["runtimeGroup"] == "wasm-micro"
+          wasm_path = cert_dir / spec["wasm"]
+          raw = wasm_path.read_bytes()
+          assert raw[:4] == b"\x00asm", "dist/handler.wasm must have valid WebAssembly magic bytes"
+          digest = hashlib.sha256(raw).hexdigest()
+          assert digest == spec["wasmSha256"], f"wasmSha256 mismatch: {digest} != {spec['wasmSha256']}"
+          print(f"Verified studio-certification WASI 0.2 component ({len(raw)} bytes, sha256={digest[:12]})")
+          PY
 
       - name: Verify public repository hygiene
         run: |

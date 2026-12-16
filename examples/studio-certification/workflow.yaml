@@ -1,0 +1,114 @@
+name: studio-certification
+version: "1.0.0"
+defaultGroup: wasm-micro
+phases:
+  prepare:
+    service: certify
+    scope: root
+    group: wasm-micro
+    requires: []
+    timeout: 30s
+    inputs:
+      track: prepare
+    outcomes:
+      completed:
+        next:
+          - lifecycle
+          - dev
+          - attribution
+          - verify
+          - propagate
+  lifecycle:
+    service: certify
+    scope: root
+    group: wasm-micro
+    requires:
+      - prepare
+    timeout: 30s
+    inputs:
+      track: lifecycle
+    outcomes:
+      completed:
+        next:
+          - report
+  dev:
+    service: certify
+    scope: root
+    group: wasm-micro
+    requires:
+      - prepare
+    timeout: 30s
+    inputs:
+      track: dev
+    outcomes:
+      completed:
+        next:
+          - report
+  attribution:
+    service: certify
+    scope: root
+    group: wasm-micro
+    requires:
+      - prepare
+    timeout: 30s
+    inputs:
+      track: attribution
+    outcomes:
+      completed:
+        next:
+          - report
+  verify:
+    service: certify
+    scope: root
+    group: wasm-micro
+    requires:
+      - prepare
+    timeout: 30s
+    inputs:
+      track: verify
+    outcomes:
+      completed:
+        next:
+          - report
+  propagate:
+    service: certify
+    scope: root
+    group: wasm-micro
+    requires:
+      - prepare
+    timeout: 30s
+    inputs:
+      track: propagate
+    outcomes:
+      completed:
+        next:
+          - capsules
+  capsules:
+    service: certify
+    scope: root
+    group: wasm-micro
+    requires:
+      - propagate
+    timeout: 30s
+    inputs:
+      track: capsules
+    outcomes:
+      completed:
+        next:
+          - report
+  report:
+    service: certify
+    scope: root
+    group: wasm-micro
+    requires:
+      - lifecycle
+      - dev
+      - attribution
+      - verify
+      - capsules
+    timeout: 30s
+    terminal: true
+    inputs:
+      track: report
+    outcomes:
+      completed: {}
