@@ -1,0 +1,48 @@
+name: ai-enrichment-pipeline-reference
+version: "1.0.0"
+controls:
+  budgets:
+    - id: pipeline-token-budget
+      resource: tokens_input
+      unit: tokens
+      limit: 100000
+phases:
+  prepare_records:
+    requires: []
+    service: ai.prepare_records
+    scope: root
+  enrich_primary:
+    requires: [prepare_records]
+    service: ai.enrich_primary
+    scope: per_shard
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 3
+    controls:
+      pacing:
+        rate:
+          requests: 120
+          per: 1m
+          burst: 15
+        maxInFlight: 5
+        queue:
+          onLimit: queue
+          maxQueueDepth: 1024
+          maxQueueWait: 15m
+    outcomes:
+      completed:
+        next: [publish_index]
+      failed:
+        next: [enrich_fallback]
+  enrich_fallback:
+    requires: [enrich_primary]
+    service: ai.enrich_fallback
+    scope: root
+    outcomes:
+      completed:
+        next: [publish_index]
+  publish_index:
+    requires: [prepare_records]
+    service: ai.publish_index
+    scope: root
+    terminal: true

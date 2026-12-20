@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "claims-positive-parallel-fanout-and-rework",
+  "seed": 202611,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "insure-corp",
+  "requestId": "clm-pos-001",
+  "shards": ["panel-front", "panel-rear", "glass-windshield"],
+  "simulatedWorkerConcurrency": 6,
+  "initialInput": {
+    "claimId": "CLM-2026-8801",
+    "reassessDamageOnce": true
+  },
+  "syntheticProviders": {
+    "validate_docs": { "defaultOutcome": "completed", "defaultOutput": { "documentsValid": true } },
+    "assess_damage": { "defaultOutcome": "completed", "defaultOutput": { "estimatedRepairUsd": 4250 } },
+    "assess_fraud": { "defaultOutcome": "completed", "defaultOutput": { "fraudRiskScore": 8 } },
+    "adjudicate": {
+      "defaultOutcome": "settle",
+      "outcomeByLoop": { "0": "reassess", "1": "settle" },
+      "defaultOutput": { "approvedPayoutUsd": 4250 }
+    },
+    "finalize_payout": { "defaultOutcome": "completed", "defaultOutput": { "status": "CLAIM_SETTLED" } }
+  },
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedReworkCount": 1,
+    "expectedSideEffectCounts": {
+      "validate_docs": 2,
+      "assess_damage": 6,
+      "finalize_payout": 1
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "ai-enrichment-positive-pacing-and-throttling",
+  "seed": 202631,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "ml-platform",
+  "requestId": "ai-pos-001",
+  "shards": ["rec-0", "rec-1", "rec-2", "rec-3"],
+  "simulatedWorkerConcurrency": 8,
+  "initialInput": { "datasetId": "ds-enterprise-leads-q4" },
+  "syntheticProviders": {
+    "prepare_records": { "defaultOutcome": "completed", "defaultOutput": { "prepared": true } },
+    "enrich_primary": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "provider": "synthetic-llm-primary", "embeddingDim": 16 },
+      "reportedUsage": { "tokens_input": 1200 }
+    },
+    "publish_index": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "status": "ENRICHMENT_INDEX_COMMITTED" }
+    }
+  },
+  "faultInjections": [
+    {
+      "id": "primary-429-throttle",
+      "kind": "provider_throttling",
+      "phaseKey": "enrich_primary",
+      "onAttempt": 1,
+      "maxTriggers": 1,
+      "retryable": true,
+      "retryAfterMs": 1500
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedRetryCount": 1,
+    "expectedOutputSubset": { "status": "ENRICHMENT_INDEX_COMMITTED" }
+  }
+}

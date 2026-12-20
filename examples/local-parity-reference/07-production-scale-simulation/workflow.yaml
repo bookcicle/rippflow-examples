@@ -1,0 +1,29 @@
+name: production-scale-simulation-reference
+version: "1.0.0"
+durability:
+  mode: replayable
+  replay:
+    maxReplaySpanPhases: 4
+    requireExplicitHandlerSafety: true
+phases:
+  ingest:
+    requires: []
+    service: scale.ingest
+    scope: root
+    replaySafety: deterministic_replay_safe
+    estimatedDurationMs: 15
+    handlerSha256: "78a6dcae891989ca100e34137d0cf1ebadc15133943dc97af17cb4e9b8d19651"
+  transform:
+    requires: [ingest]
+    service: scale.transform
+    scope: root
+    replaySafety: deterministic_replay_safe
+    estimatedDurationMs: 20
+    handlerSha256: "78a6dcae891989ca100e34137d0cf1ebadc15133943dc97af17cb4e9b8d19651"
+  commit:
+    requires: [transform]
+    service: scale.commit
+    scope: root
+    terminal: true
+    replaySafety: side_effect_idempotent
+    estimatedDurationMs: 25

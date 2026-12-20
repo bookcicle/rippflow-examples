@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "scale-negative-permanent-commit-rejection",
+  "seed": 202662,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "tenant-002",
+  "requestId": "scale-neg-001",
+  "simulatedWorkerConcurrency": 64,
+  "initialInput": { "workload": "invalid-batch" },
+  "syntheticProviders": {
+    "ingest": { "defaultOutcome": "completed", "defaultOutput": { "admitted": true } },
+    "transform": { "defaultOutcome": "completed", "defaultOutput": { "transformed": true } }
+  },
+  "faultInjections": [
+    {
+      "id": "permanent-commit-error",
+      "kind": "handler_failure",
+      "phaseKey": "commit",
+      "maxTriggers": 1,
+      "retryable": false,
+      "errorCode": "INVALID_SCHEMA_PAYLOAD"
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "failed"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "ai-enrichment-recovery-partial-shard-restart-and-queue-saturation",
+  "seed": 202633,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "ml-platform",
+  "requestId": "ai-rec-001",
+  "shards": ["rec-0", "rec-1", "rec-2"],
+  "simulatedWorkerConcurrency": 6,
+  "initialInput": { "datasetId": "ds-recovery" },
+  "syntheticProviders": {
+    "prepare_records": { "defaultOutcome": "completed", "defaultOutput": { "prepared": true } },
+    "enrich_primary": { "defaultOutcome": "completed", "defaultOutput": { "provider": "primary" }, "reportedUsage": { "tokens_input": 500 } },
+    "publish_index": { "defaultOutcome": "completed", "defaultOutput": { "status": "ENRICHMENT_INDEX_COMMITTED" } }
+  },
+  "faultInjections": [
+    {
+      "id": "crash-mid-batch",
+      "kind": "worker_termination",
+      "phaseKey": "enrich_primary",
+      "shardKey": "rec-1",
+      "onAttempt": 1,
+      "maxTriggers": 1,
+      "retryable": true
+    }
+  ],
+  "timelineSteps": [
+    {
+      "action": "saturate_external_queue",
+      "entries_to_fill": 100
+    },
+    {
+      "action": "simulate_process_restart",
+      "advance_past_lease_ms": 30000
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedSideEffectCounts": {
+      "prepare_records": 1,
+      "publish_index": 1
+    }
+  }
+}

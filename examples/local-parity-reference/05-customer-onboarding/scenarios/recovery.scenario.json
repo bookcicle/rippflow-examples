@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "onboarding-recovery-idempotent-retry-and-restart",
+  "seed": 202643,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "saas-onboarding",
+  "requestId": "onb-rec-001",
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": { "customerId": "cust-410" },
+  "syntheticProviders": {
+    "provision_workspace": { "defaultOutcome": "completed", "defaultOutput": { "workspaceProvisioned": true } },
+    "verify_kyc": { "defaultOutcome": "completed", "defaultOutput": { "kycStatus": "VERIFIED" } },
+    "activate_account": { "defaultOutcome": "completed", "defaultOutput": { "status": "CUSTOMER_ACTIVE" } }
+  },
+  "faultInjections": [
+    {
+      "id": "network-drop-on-provision",
+      "kind": "network_interruption",
+      "phaseKey": "provision_workspace",
+      "onAttempt": 1,
+      "maxTriggers": 1,
+      "retryable": true
+    }
+  ],
+  "timelineSteps": [
+    {
+      "action": "simulate_process_restart",
+      "advance_past_lease_ms": 30000
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedRetryCount": 1,
+    "expectedSideEffectCounts": {
+      "provision_workspace": 1,
+      "activate_account": 1
+    }
+  }
+}

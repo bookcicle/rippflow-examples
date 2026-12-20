@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "legal-negative-counsel-rejection-branch",
+  "seed": 202622,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "legal-ops",
+  "requestId": "msa-neg-reject-001",
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": {
+    "documentId": "MSA-2026-020",
+    "documentRevision": "rev-1"
+  },
+  "syntheticProviders": {
+    "classify_clauses": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "classification": "UNCAPPED_INDEMNITY" }
+    },
+    "record_rejection": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "status": "COUNSEL_REJECTED", "auditRecorded": true }
+    }
+  },
+  "scriptedApprovals": [
+    {
+      "gateId": "general-counsel-gate",
+      "approve": false,
+      "reviewerId": "gc-dana@company.example",
+      "reason": "Uncapped IP indemnity rejected",
+      "waitVirtualMsBeforeDecision": 5000
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedOutputSubset": {
+      "counsel_signoff": {
+        "rejectedBy": "gc-dana@company.example"
+      },
+      "record_rejection": {
+        "status": "COUNSEL_REJECTED",
+        "auditRecorded": true
+      }
+    }
+  }
+}

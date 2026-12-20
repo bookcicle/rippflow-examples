@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "scale-positive-multi-tenant-functional-baseline",
+  "seed": 202661,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "tenant-001",
+  "requestId": "scale-pos-001",
+  "simulatedWorkerConcurrency": 64,
+  "initialInput": { "workload": "synthetic-1m-reference" },
+  "syntheticProviders": {
+    "ingest": { "defaultOutcome": "completed", "defaultOutput": { "admitted": true } },
+    "transform": { "defaultOutcome": "completed", "defaultOutput": { "transformed": true } },
+    "commit": { "defaultOutcome": "completed", "defaultOutput": { "status": "COMPLETED" } }
+  },
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedOutputSubset": { "status": "COMPLETED" }
+  }
+}
