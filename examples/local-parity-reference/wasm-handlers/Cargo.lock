@@ -248,7 +248,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rippflow-local-parity-reference-wasm"
+name = "rippflow-parity-reference-wasm"
 version = "1.0.0"
 dependencies = [
  "hex",

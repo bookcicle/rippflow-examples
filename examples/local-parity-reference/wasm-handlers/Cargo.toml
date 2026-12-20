@@ -1,5 +1,5 @@
 [package]
-name = "rippflow-local-parity-reference-wasm"
+name = "rippflow-parity-reference-wasm"
 version = "1.0.0"
 edition = "2021"
 publish = false
@@ -7,6 +7,7 @@ publish = false
 [workspace]
 
 [lib]
+name = "rippflow_local_parity_reference_wasm"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
