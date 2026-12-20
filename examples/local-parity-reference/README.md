@@ -40,3 +40,12 @@ python3 examples/local-parity-reference/verify-all-examples.py \
 | **1. Real Portable WASM Runs (`real_wasm_run`)** | **22 / 22** | Actual Wasmtime `wasm32-wasip2` guest execution across positive paths, negative permanent errors, duplicate rejection, human approval & rejection, JSON-Schema structured reviewer input, HTTP 429 retry, primary-to-fallback failover, KYC saga compensation, `dpv = 3` causal durable-vs-replayable comparison, and mid-run SQLite crash interruption + store reopen + expired-lease reclaim (`verify-cloud --run-local-suite`) | Live multi-cell AWS IAM/ABAC or Valkey network behavior |
 | **2. Synthetic Deterministic Scenarios (`synthetic_scenario`)** | **21 / 21** *(+ `1,000,000`-submission scale run)* | Deterministic virtual-time orchestration, seeded fault injection, pacing window rollover, and bounded-memory logical workload simulation | Real WASM guest execution or measured physical production throughput |
 
+
+### Wave 12 local review
+
+[Wave 12 evidence](verification-evidence-wave12.json) records the CLI revision,
+CLI binary digest and measured guest digest. Use a new output filename for
+each candidate to preserve earlier evidence. The runner requires Python
+assertions and executes temporary copies of the reference fixtures so existing
+run records stay intact. The paired core revision is pinned by the CLI in
+`.github/parity-core-revision`.

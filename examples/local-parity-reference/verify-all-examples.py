@@ -14,6 +14,7 @@ Executes and records **two strictly separated evidence tracks** (Wave 11 Gate 7)
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -70,13 +71,23 @@ def write_tmp_json(tmp: Path, name: str, data: dict[str, Any]) -> str:
     return str(p)
 
 
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def main() -> int:
+    if not __debug__:
+        raise SystemExit("Verification requires Python assertions. Remove -O or PYTHONOPTIMIZE.")
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--rippflow-bin",
         default=os.environ.get(
             "RIPPFLOW_BIN",
-            "/Users/andrewbarraford/.cargo/target/debug/rippflow",
+            "rippflow",
         ),
     )
     ap.add_argument("--out-json", default=None)
@@ -87,11 +98,24 @@ def main() -> int:
     if not wasm_path.is_file():
         raise SystemExit(f"Missing compiled WASM component: {wasm_path}")
 
+    binary = shutil.which(ns.rippflow_bin)
+    if not binary:
+        raise SystemExit(f"CLI not found: {ns.rippflow_bin}")
+    ns.rippflow_bin = str(Path(binary).resolve())
+    cli_digest = sha256(Path(ns.rippflow_bin))
+    _, version, _ = run_cli(ns.rippflow_bin, base, ["--version", "--json"])
     real_wasm_results: list[dict[str, Any]] = []
     synthetic_results: list[dict[str, Any]] = []
 
     with tempfile.TemporaryDirectory(prefix="rf-w11-examples-") as td:
         tmp = Path(td)
+        # Keep all generated output inside this run, even on assertion failure.
+        source = base
+        base = tmp / "fixtures"
+        for directory in [source / "dist", *source.glob("0*-*")]:
+            shutil.copytree(directory, base / directory.name, ignore=shutil.ignore_patterns(".outputs"))
+        guest = base / "dist" / wasm_path.name
+        guest_digest = sha256(guest)
 
         def record_wasm(example: str, category: str, case_id: str, detail: str) -> None:
             real_wasm_results.append(
@@ -1029,13 +1053,16 @@ def main() -> int:
         assert scale_j["ok"] is True and scale_j["simulated"] is True
         assert scale_j["report"]["totalSubmissions"] == 1_000_000
 
-    # Clean up `.outputs` run records written in example working directories during verification
-    for out_dir in base.glob("0*-*/.outputs"):
-        shutil.rmtree(out_dir, ignore_errors=True)
+        if sha256(guest) != guest_digest or sha256(Path(ns.rippflow_bin)) != cli_digest:
+            raise RuntimeError("CLI or WASM changed during verification")
+        if len(real_wasm_results) != 22 or len(synthetic_results) != 21:
+            raise RuntimeError("Expected 22 real WASM cases and 21 synthetic scenarios")
 
     summary = {
         "schemaVersion": 1,
-        "wasmArtifactSha256": "78a6dcae891989ca100e34137d0cf1ebadc15133943dc97af17cb4e9b8d19651",
+        "cliRevision": version["gitSha"],
+        "cliBinarySha256": cli_digest,
+        "wasmArtifactSha256": guest_digest,
         "realWasmRuns": {
             "evidenceCategory": "real_wasm_run",
             "whatItEstablishes": "Actual Wasmtime WASI 0.2 guest execution, positive/negative routing, approvals, failover, saga compensation, and mid-run SQLite crash recovery",
