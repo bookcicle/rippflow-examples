@@ -103,7 +103,7 @@ def main() -> int:
         raise SystemExit(f"CLI not found: {ns.rippflow_bin}")
     ns.rippflow_bin = str(Path(binary).resolve())
     cli_digest = sha256(Path(ns.rippflow_bin))
-    _, version, _ = run_cli(ns.rippflow_bin, base, ["--version", "--json"])
+    run_cli(ns.rippflow_bin, base, ["--version", "--json"])
     real_wasm_results: list[dict[str, Any]] = []
     synthetic_results: list[dict[str, Any]] = []
 
@@ -1060,8 +1060,6 @@ def main() -> int:
 
     summary = {
         "schemaVersion": 1,
-        "cliRevision": version["gitSha"],
-        "cliBinarySha256": cli_digest,
         "wasmArtifactSha256": guest_digest,
         "realWasmRuns": {
             "evidenceCategory": "real_wasm_run",

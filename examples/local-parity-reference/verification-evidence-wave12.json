@@ -1,7 +1,5 @@
 {
   "schemaVersion": 1,
-  "cliRevision": "83a6757474528fdc7af2099810f14fa61f1c22ce",
-  "cliBinarySha256": "bca1c5dd1d50ae02090980a04dd4157c0c212605399dd988175c5923ac2c0171",
   "wasmArtifactSha256": "78a6dcae891989ca100e34137d0cf1ebadc15133943dc97af17cb4e9b8d19651",
   "realWasmRuns": {
     "evidenceCategory": "real_wasm_run",

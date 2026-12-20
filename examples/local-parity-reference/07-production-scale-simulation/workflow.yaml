@@ -12,14 +12,14 @@ phases:
     scope: root
     replaySafety: deterministic_replay_safe
     estimatedDurationMs: 15
-    handlerSha256: "78a6dcae891989ca100e34137d0cf1ebadc15133943dc97af17cb4e9b8d19651"
+    handlerSha256: "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca"
   transform:
     requires: [ingest]
     service: scale.transform
     scope: root
     replaySafety: deterministic_replay_safe
     estimatedDurationMs: 20
-    handlerSha256: "78a6dcae891989ca100e34137d0cf1ebadc15133943dc97af17cb4e9b8d19651"
+    handlerSha256: "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca"
   commit:
     requires: [transform]
     service: scale.commit

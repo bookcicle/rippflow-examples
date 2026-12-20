@@ -19,20 +19,19 @@ Portable WASI 0.2 Component Model (`rippflow:handler@1.0.0`, `wasm-micro`) refer
 ## Rebuilding the Portable WASM Component
 
 ```sh
-cargo build --manifest-path examples/local-parity-reference/wasm-handlers/Cargo.toml \
-  --target wasm32-wasip2 --release --locked
-cp examples/local-parity-reference/wasm-handlers/target/wasm32-wasip2/release/rippflow_local_parity_reference_wasm.wasm \
-  examples/local-parity-reference/dist/local_parity_handlers.wasm
+bash examples/local-parity-reference/rebuild-guest.sh
 ```
 
-## Two-Track Verification Evidence (Real Portable WASM vs. Synthetic Scenarios)
+The build script remaps workstation paths and updates the seven handler manifests and simulation workflow with the new guest digest. Re-run verification after each rebuild.
 
-Per Wave 11 verification governance, **real Wasmtime WASI 0.2 guest executions** (`dist/local_parity_handlers.wasm`, SHA-256 `78a6dcae891989ca100e34137d0cf1ebadc15133943dc97af17cb4e9b8d19651`) and **synthetic `ScenarioRunner` simulations** (`SyntheticFaultInvoker` + `VirtualClock`) are executed and recorded separately in [`verification-evidence-matrix.json`](verification-evidence-matrix.json) via [`verify-all-examples.py`](verify-all-examples.py):
+## Verification
+
+[Integration results](verification-evidence-integration.json) identify the portable guest by SHA-256. The runner also checks that the CLI binary remains unchanged throughout the run. The runner records real Wasmtime executions separately from deterministic simulations. Write each run to a fresh file.
 
 ```sh
 python3 examples/local-parity-reference/verify-all-examples.py \
   --rippflow-bin /path/to/rippflow \
-  --out-json examples/local-parity-reference/verification-evidence-matrix.json
+  --out-json verification-local.json
 ```
 
 | Evidence Track | Cases Verified | What It Establishes | What It Does NOT Claim |
@@ -41,11 +40,6 @@ python3 examples/local-parity-reference/verify-all-examples.py \
 | **2. Synthetic Deterministic Scenarios (`synthetic_scenario`)** | **21 / 21** *(+ `1,000,000`-submission scale run)* | Deterministic virtual-time orchestration, seeded fault injection, pacing window rollover, and bounded-memory logical workload simulation | Real WASM guest execution or measured physical production throughput |
 
 
-### Wave 12 local review
+### Earlier local reviews
 
-[Wave 12 evidence](verification-evidence-wave12.json) records the CLI revision,
-CLI binary digest and measured guest digest. Use a new output filename for
-each candidate to preserve earlier evidence. The runner requires Python
-assertions and executes temporary copies of the reference fixtures so existing
-run records stay intact. The paired core revision is pinned by the CLI in
-`.github/parity-core-revision`.
+The [initial verification](verification-evidence-matrix.json) and [Wave 12 results](verification-evidence-wave12.json) describe the earlier guest identified by their recorded digests. The public Wave 12 summary omits local CLI build identifiers. These results do not certify rebuilt guests or cloud deployments.
