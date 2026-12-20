@@ -1,0 +1,9 @@
+{
+  "approvals": {
+    "finance-threshold-approval": {
+      "approve": true,
+      "operator": "vp.finance@enterprise.test",
+      "reason": "Approved >= $10,000 vendor disbursement in isolated verification test mode"
+    }
+  }
+}

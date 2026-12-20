@@ -24,3 +24,19 @@ cargo build --manifest-path examples/local-parity-reference/wasm-handlers/Cargo.
 cp examples/local-parity-reference/wasm-handlers/target/wasm32-wasip2/release/rippflow_local_parity_reference_wasm.wasm \
   examples/local-parity-reference/dist/local_parity_handlers.wasm
 ```
+
+## Two-Track Verification Evidence (Real Portable WASM vs. Synthetic Scenarios)
+
+Per Wave 11 verification governance, **real Wasmtime WASI 0.2 guest executions** (`dist/local_parity_handlers.wasm`, SHA-256 `78a6dcae891989ca100e34137d0cf1ebadc15133943dc97af17cb4e9b8d19651`) and **synthetic `ScenarioRunner` simulations** (`SyntheticFaultInvoker` + `VirtualClock`) are executed and recorded separately in [`verification-evidence-matrix.json`](verification-evidence-matrix.json) via [`verify-all-examples.py`](verify-all-examples.py):
+
+```sh
+python3 examples/local-parity-reference/verify-all-examples.py \
+  --rippflow-bin /path/to/rippflow \
+  --out-json examples/local-parity-reference/verification-evidence-matrix.json
+```
+
+| Evidence Track | Cases Verified | What It Establishes | What It Does NOT Claim |
+| --- | ---: | --- | --- |
+| **1. Real Portable WASM Runs (`real_wasm_run`)** | **22 / 22** | Actual Wasmtime `wasm32-wasip2` guest execution across positive paths, negative permanent errors, duplicate rejection, human approval & rejection, JSON-Schema structured reviewer input, HTTP 429 retry, primary-to-fallback failover, KYC saga compensation, `dpv = 3` causal durable-vs-replayable comparison, and mid-run SQLite crash interruption + store reopen + expired-lease reclaim (`verify-cloud --run-local-suite`) | Live multi-cell AWS IAM/ABAC or Valkey network behavior |
+| **2. Synthetic Deterministic Scenarios (`synthetic_scenario`)** | **21 / 21** *(+ `1,000,000`-submission scale run)* | Deterministic virtual-time orchestration, seeded fault injection, pacing window rollover, and bounded-memory logical workload simulation | Real WASM guest execution or measured physical production throughput |
+
