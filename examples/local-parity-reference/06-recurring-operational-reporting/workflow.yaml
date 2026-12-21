@@ -1,0 +1,19 @@
+name: recurring-operational-reporting-reference
+version: "1.0.0"
+phases:
+  open_window:
+    requires: []
+    service: reporting.open_window
+    scope: root
+  collect_region:
+    requires: [open_window]
+    service: reporting.collect_region
+    scope: per_shard
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 3
+  publish_digest:
+    requires: [collect_region]
+    service: reporting.publish_digest
+    scope: fan_in_all
+    terminal: true

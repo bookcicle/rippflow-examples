@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "legal-positive-structured-counsel-approval",
+  "seed": 202621,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "legal-ops",
+  "requestId": "msa-pos-001",
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": {
+    "documentId": "MSA-2026-019",
+    "documentRevision": "rev-3"
+  },
+  "syntheticProviders": {
+    "classify_clauses": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "classification": "HIGH_SENSITIVITY_COUNSEL_REQUIRED", "sensitiveDataRedacted": true }
+    },
+    "counsel_signoff": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "status": "COUNSEL_APPROVED" }
+    }
+  },
+  "scriptedApprovals": [
+    {
+      "gateId": "general-counsel-gate",
+      "approve": true,
+      "reviewerId": "gc-dana@company.example",
+      "reason": "Approved with mutual liability caprider",
+      "structuredInput": {
+        "riskRating": "MODERATE",
+        "counselInitials": "DR"
+      },
+      "waitVirtualMsBeforeDecision": 10000
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedOutputSubset": { "status": "COUNSEL_APPROVED" }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "legal-recovery-restart-while-awaiting-counsel-approval",
+  "seed": 202623,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "legal-ops",
+  "requestId": "msa-rec-001",
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": {
+    "documentId": "MSA-2026-021",
+    "documentRevision": "rev-2"
+  },
+  "syntheticProviders": {
+    "classify_clauses": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "classification": "HIGH_SENSITIVITY_COUNSEL_REQUIRED" }
+    },
+    "counsel_signoff": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "status": "COUNSEL_APPROVED" }
+    }
+  },
+  "timelineSteps": [
+    {
+      "action": "simulate_process_restart",
+      "advance_past_lease_ms": 60000
+    }
+  ],
+  "scriptedApprovals": [
+    {
+      "gateId": "general-counsel-gate",
+      "approve": true,
+      "reviewerId": "gc-dana@company.example",
+      "reason": "Approved after application restart",
+      "structuredInput": {
+        "riskRating": "LOW",
+        "counselInitials": "DR"
+      },
+      "waitVirtualMsBeforeDecision": 2000
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedSideEffectCounts": {
+      "classify_clauses": 1,
+      "counsel_signoff": 1
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "invoice-negative-budget-exhaustion",
+  "seed": 202602,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "acme-finance",
+  "requestId": "inv-neg-budget-001",
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": {
+    "invoiceId": "INV-2026-9999",
+    "amountUsd": 25000.0
+  },
+  "syntheticProviders": {
+    "extract": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "invoiceId": "INV-2026-9999" }
+    },
+    "enrich_ai": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "glAccount": "6200-OPEX" },
+      "reportedUsage": {
+        "tokens_input": 95000
+      }
+    }
+  },
+  "assertions": {
+    "expectedTerminalStatus": "failed",
+    "expectedSideEffectCounts": {
+      "extract": 1,
+      "enrich_ai": 1
+    }
+  }
+}

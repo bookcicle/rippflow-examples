@@ -1,0 +1,124 @@
+package rippflow:handler@1.0.0;
+
+interface types {
+    enum log-level {
+        trace,
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    enum error-kind {
+        retryable,
+        permanent,
+        invalid-input,
+        capability-denied,
+        resource-exceeded,
+    }
+
+    record handler-error {
+        kind: error-kind,
+        code: string,
+        message: string,
+        retry-after-ms: option<u64>,
+        details-json: option<string>,
+    }
+
+    record execution-metadata {
+        abi-version: string,
+        runtime-env: string,
+        runtime-group: string,
+        installation-id: string,
+        tenant-id: string,
+        project-id: option<string>,
+        workflow-name: string,
+        workflow-version: string,
+        execution-id: string,
+        correlation-id: string,
+        phase: string,
+        service: string,
+        shard: option<string>,
+        loop-count: u32,
+        attempt: u32,
+        rerun: bool,
+        is-replay: bool,
+        ownership-epoch: u64,
+        artifact-sha256: string,
+        logical-timestamp-ms: u64,
+    }
+
+    record invocation-context {
+        metadata: execution-metadata,
+        input-pointer: option<string>,
+        options-json: string,
+        payload-json: option<string>,
+    }
+
+    record async-continuation-request {
+        operation-name: string,
+        callback-timeout-secs: option<u32>,
+        correlation-token: option<string>,
+        payload-json: string,
+    }
+
+    record handler-outcome {
+        outcome: string,
+        output-pointer: option<string>,
+        payload-json: option<string>,
+        context-mutations-json: option<string>,
+        async-continuation: option<async-continuation-request>,
+    }
+
+    record http-header {
+        name: string,
+        value: string,
+    }
+
+    record http-request {
+        method: string,
+        url: string,
+        headers: list<http-header>,
+        body: list<u8>,
+        timeout-ms: option<u32>,
+        idempotency-key: option<string>,
+        sign-rippflow-auth: bool,
+    }
+
+    record http-response {
+        status: u16,
+        headers: list<http-header>,
+        body: list<u8>,
+        auth-envelope-id: option<string>,
+    }
+}
+
+interface host {
+    use types.{
+        execution-metadata,
+        handler-error,
+        http-request,
+        http-response,
+        log-level,
+    };
+
+    get-metadata: func() -> execution-metadata;
+    read-context-field: func(path: string) -> result<option<string>, handler-error>;
+    mutate-context-field: func(key: string, value-json: string) -> result<_, handler-error>;
+    emit-log: func(
+        level: log-level,
+        message: string,
+        fields-json: option<string>,
+    ) -> result<_, handler-error>;
+    http-invoke: func(req: http-request) -> result<http-response, handler-error>;
+}
+
+interface guest {
+    use types.{handler-error, handler-outcome, invocation-context};
+    handle: func(ctx: invocation-context) -> result<handler-outcome, handler-error>;
+}
+
+world rippflow-handler {
+    import host;
+    export guest;
+}

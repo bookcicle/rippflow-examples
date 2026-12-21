@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "reporting-recovery-dst-transition-and-restart",
+  "seed": 202653,
+  "initialEpochMs": 1710050000000,
+  "tenantId": "sre-ops",
+  "requestId": "rep-rec-001",
+  "shards": ["us-east", "eu-west", "ap-south"],
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": { "reportWindow": "2026-03-08T07:00Z" },
+  "syntheticProviders": {
+    "open_window": { "defaultOutcome": "completed", "defaultOutput": { "scheduleSlotVerified": true } },
+    "collect_region": { "defaultOutcome": "completed", "defaultOutput": { "availabilityPct": 99.98 } },
+    "publish_digest": { "defaultOutcome": "completed", "defaultOutput": { "status": "OPERATIONAL_REPORT_PUBLISHED" } }
+  },
+  "faultInjections": [
+    {
+      "id": "dst-spring-forward",
+      "kind": "daylight_saving_transition",
+      "maxTriggers": 1
+    },
+    {
+      "id": "transient-region-timeout",
+      "kind": "lost_acknowledgement",
+      "phaseKey": "collect_region",
+      "shardKey": "ap-south",
+      "onAttempt": 1,
+      "maxTriggers": 1,
+      "retryable": true
+    }
+  ],
+  "timelineSteps": [
+    {
+      "action": "jump_virtual_clock_to",
+      "target_epoch_ms": 1710057600000,
+      "is_dst_transition": true
+    },
+    {
+      "action": "simulate_process_restart",
+      "advance_past_lease_ms": 30000
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedSideEffectCounts": {
+      "open_window": 1,
+      "publish_digest": 1
+    }
+  }
+}

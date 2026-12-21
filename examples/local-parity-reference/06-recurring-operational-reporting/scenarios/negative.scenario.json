@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "reporting-negative-region-collection-failure",
+  "seed": 202652,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "sre-ops",
+  "requestId": "rep-neg-001",
+  "shards": ["us-east", "eu-west"],
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": { "reportWindow": "2026-12-20T01:00Z" },
+  "syntheticProviders": {
+    "open_window": { "defaultOutcome": "completed", "defaultOutput": { "scheduleSlotVerified": true } },
+    "collect_region": { "defaultOutcome": "completed", "defaultOutput": { "availabilityPct": 99.99 } }
+  },
+  "faultInjections": [
+    {
+      "id": "region-telemetry-down",
+      "kind": "handler_failure",
+      "phaseKey": "collect_region",
+      "shardKey": "eu-west",
+      "maxTriggers": 5,
+      "retryable": true,
+      "errorCode": "REGION_METRICS_UNAVAILABLE"
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "failed"
+  }
+}

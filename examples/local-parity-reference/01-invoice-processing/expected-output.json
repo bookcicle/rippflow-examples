@@ -1,0 +1,5 @@
+{
+  "status": "PAID",
+  "invoiceId": "INV-2026-1042",
+  "idempotentSideEffectProtected": true
+}

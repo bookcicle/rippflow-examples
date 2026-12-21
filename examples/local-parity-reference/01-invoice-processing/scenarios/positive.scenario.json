@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "invoice-positive-approval-rework-and-pacing",
+  "seed": 202601,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "acme-finance",
+  "requestId": "inv-pos-001",
+  "simulatedWorkerConcurrency": 8,
+  "initialInput": {
+    "invoiceId": "INV-2026-1042",
+    "vendor": "Acme Cloud Robotics",
+    "amountUsd": 18500.0,
+    "requireGlCorrectionFirstPass": true
+  },
+  "syntheticProviders": {
+    "extract": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "invoiceId": "INV-2026-1042", "amountUsd": 18500.0 }
+    },
+    "enrich_ai": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "glAccount": "6210-CAPEX" },
+      "reportedUsage": { "tokens_input": 850, "model_cost": 40000 }
+    },
+    "triage": {
+      "defaultOutcome": "requires_approval",
+      "outcomeByLoop": {
+        "0": "needs_correction",
+        "1": "requires_approval"
+      },
+      "defaultOutput": { "amountUsd": 18500.0 }
+    },
+    "approve_and_pay": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "status": "PAID", "invoiceId": "INV-2026-1042", "idempotentSideEffectProtected": true }
+    }
+  },
+  "scriptedApprovals": [
+    {
+      "gateId": "finance-threshold-approval",
+      "approve": true,
+      "reviewerId": "cfo-alice@acme.example",
+      "reason": "Verified PO-9921 and CAPEX GL classification",
+      "waitVirtualMsBeforeDecision": 5000
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedReworkCount": 1,
+    "expectedSideEffectCounts": {
+      "extract": 1,
+      "enrich_ai": 2,
+      "approve_and_pay": 1
+    },
+    "expectedOutputSubset": {
+      "status": "PAID",
+      "idempotentSideEffectProtected": true
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "claims-recovery-duplicate-submission-and-restart",
+  "seed": 202613,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "insure-corp",
+  "requestId": "clm-rec-001",
+  "shards": ["panel-front", "panel-rear"],
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": { "claimId": "CLM-2026-8803" },
+  "syntheticProviders": {
+    "validate_docs": { "defaultOutcome": "completed", "defaultOutput": { "documentsValid": true } },
+    "assess_damage": { "defaultOutcome": "completed", "defaultOutput": { "estimatedRepairUsd": 2200 } },
+    "assess_fraud": { "defaultOutcome": "completed", "defaultOutput": { "fraudRiskScore": 5 } },
+    "adjudicate": { "defaultOutcome": "settle", "defaultOutput": { "approvedPayoutUsd": 2200 } },
+    "finalize_payout": { "defaultOutcome": "completed", "defaultOutput": { "status": "CLAIM_SETTLED" } }
+  },
+  "faultInjections": [
+    {
+      "id": "damage-shard-transient",
+      "kind": "handler_failure",
+      "phaseKey": "assess_damage",
+      "onAttempt": 1,
+      "maxTriggers": 1,
+      "retryable": true,
+      "errorCode": "VISION_MODEL_TIMEOUT"
+    }
+  ],
+  "timelineSteps": [
+    {
+      "action": "submit_duplicate_workflow"
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedRetryCount": 1,
+    "expectedSideEffectCounts": {
+      "finalize_payout": 1
+    }
+  }
+}

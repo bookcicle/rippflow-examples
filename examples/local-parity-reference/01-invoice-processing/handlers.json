@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "handlers": {
+    "invoice.extract": {
+      "wasm": "../dist/local_parity_handlers.wasm",
+      "wasmSha256": "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": { "allowContextRead": true, "allowStructuredLogs": true, "allowContextMutations": false, "allowHttp": false }
+    },
+    "invoice.enrich_ai": {
+      "wasm": "../dist/local_parity_handlers.wasm",
+      "wasmSha256": "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": { "allowContextRead": true, "allowStructuredLogs": true, "allowContextMutations": false, "allowHttp": false }
+    },
+    "invoice.triage": {
+      "wasm": "../dist/local_parity_handlers.wasm",
+      "wasmSha256": "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": { "allowContextRead": true, "allowStructuredLogs": true, "allowContextMutations": false, "allowHttp": false }
+    },
+    "invoice.disburse_payment": {
+      "wasm": "../dist/local_parity_handlers.wasm",
+      "wasmSha256": "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": { "allowContextRead": true, "allowStructuredLogs": true, "allowContextMutations": false, "allowHttp": false }
+    },
+    "invoice.reject_or_quarantine": {
+      "wasm": "../dist/local_parity_handlers.wasm",
+      "wasmSha256": "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": { "allowContextRead": true, "allowStructuredLogs": true, "allowContextMutations": false, "allowHttp": false }
+    }
+  }
+}
