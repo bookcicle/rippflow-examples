@@ -1,0 +1,87 @@
+name: invoice-processing-reference
+version: "1.0.0"
+controls:
+  budgets:
+    - id: invoice-ai-token-budget
+      resource: tokens_input
+      unit: tokens
+      limit: 50000
+    - id: invoice-model-usd-budget
+      resource: model_cost
+      unit: usd
+      limit: "50.00"
+phases:
+  extract:
+    requires: []
+    service: invoice.extract
+    scope: root
+    outcomes:
+      completed:
+        next: [enrich_ai]
+      duplicate:
+        next: [reject_invoice]
+  enrich_ai:
+    requires: [extract]
+    service: invoice.enrich_ai
+    scope: root
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 3
+    controls:
+      pacing:
+        rate:
+          requests: 100
+          per: 1m
+          burst: 10
+        maxInFlight: 4
+        queue:
+          onLimit: queue
+          maxQueueDepth: 256
+          maxQueueWait: 10m
+  triage:
+    requires: [enrich_ai]
+    service: invoice.triage
+    scope: root
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 3
+    outcomes:
+      needs_correction:
+        rerunPhase: enrich_ai
+        maxLoops: 2
+      requires_approval:
+        next: [approve_and_pay]
+      auto_approved:
+        next: [disburse_auto]
+  approve_and_pay:
+    requires: [triage]
+    service: invoice.disburse_payment
+    scope: root
+    terminal: true
+    controls:
+      gates:
+        - id: finance-threshold-approval
+          enforcementPoint: before_external_side_effect
+          action: "*"
+          target: approve_and_pay
+          timeout: 24h
+          onTimeout: terminate
+          prompt: "Approve vendor invoice disbursement exceeding $10,000"
+          requireReason: true
+          onRejectOutcome: rejected
+    outcomes:
+      completed:
+        next: []
+      rejected:
+        next: [reject_invoice]
+  disburse_auto:
+    requires: [triage]
+    service: invoice.disburse_payment
+    scope: root
+    terminal: true
+    replaySafety: idempotent_side_effect
+  reject_invoice:
+    requires: [extract]
+    service: invoice.reject_or_quarantine
+    scope: root
+    terminal: true

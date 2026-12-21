@@ -1,0 +1,7 @@
+{
+  "invoiceId": "INV-2026-1042",
+  "vendor": "Acme Cloud Robotics",
+  "amountUsd": 6500.0,
+  "isDuplicateInvoice": false,
+  "requireGlCorrectionFirstPass": false
+}

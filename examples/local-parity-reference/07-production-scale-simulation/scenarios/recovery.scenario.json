@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "scale-recovery-partial-write-and-stale-ownership-fence",
+  "seed": 202663,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "tenant-003",
+  "requestId": "scale-rec-001",
+  "simulatedWorkerConcurrency": 64,
+  "initialInput": { "workload": "recovery-batch" },
+  "syntheticProviders": {
+    "ingest": { "defaultOutcome": "completed", "defaultOutput": { "admitted": true } },
+    "transform": { "defaultOutcome": "completed", "defaultOutput": { "transformed": true } },
+    "commit": { "defaultOutcome": "completed", "defaultOutput": { "status": "COMPLETED" } }
+  },
+  "faultInjections": [
+    {
+      "id": "storage-partial-write",
+      "kind": "partial_write",
+      "maxTriggers": 1
+    }
+  ],
+  "timelineSteps": [
+    {
+      "action": "simulate_process_restart",
+      "advance_past_lease_ms": 30000
+    },
+    {
+      "action": "probe_stale_ownership_fence",
+      "stale_epoch": 1
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedSideEffectCounts": {
+      "commit": 1
+    }
+  }
+}

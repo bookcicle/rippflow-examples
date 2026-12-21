@@ -1,0 +1,24 @@
+[package]
+name = "rippflow-parity-reference-wasm"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+name = "rippflow_local_parity_reference_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hex = "0.4"
+serde_json = "1"
+sha2 = "0.10"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.57.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

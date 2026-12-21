@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "invoice-recovery-worker-interruption-and-dedup",
+  "seed": 202603,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "acme-finance",
+  "requestId": "inv-rec-001",
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": {
+    "invoiceId": "INV-2026-1042",
+    "amountUsd": 6500.0
+  },
+  "syntheticProviders": {
+    "extract": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "invoiceId": "INV-2026-1042", "amountUsd": 6500.0 }
+    },
+    "enrich_ai": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "glAccount": "6210-CAPEX" },
+      "reportedUsage": { "tokens_input": 500 }
+    },
+    "triage": {
+      "defaultOutcome": "auto_approved",
+      "defaultOutput": { "amountUsd": 6500.0 }
+    },
+    "disburse_auto": {
+      "defaultOutcome": "completed",
+      "defaultOutput": { "status": "PAID", "idempotentSideEffectProtected": true }
+    }
+  },
+  "faultInjections": [
+    {
+      "id": "throttle-enrich-attempt-1",
+      "kind": "provider_throttling",
+      "phaseKey": "enrich_ai",
+      "onAttempt": 1,
+      "maxTriggers": 1,
+      "retryable": true,
+      "retryAfterMs": 1000
+    },
+    {
+      "id": "worker-crash-before-triage",
+      "kind": "worker_termination",
+      "phaseKey": "triage",
+      "onAttempt": 1,
+      "maxTriggers": 1,
+      "retryable": true
+    }
+  ],
+  "timelineSteps": [
+    {
+      "action": "simulate_process_restart",
+      "advance_past_lease_ms": 30000
+    },
+    {
+      "action": "submit_duplicate_workflow"
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedRetryCount": 2,
+    "expectedSideEffectCounts": {
+      "extract": 1,
+      "disburse_auto": 1
+    }
+  }
+}

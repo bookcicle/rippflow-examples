@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "claims-negative-escalation-deadline-expiration",
+  "seed": 202612,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "insure-corp",
+  "requestId": "clm-neg-deadline-001",
+  "shards": ["panel-front"],
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": {
+    "claimId": "CLM-2026-8802",
+    "escalateToAdjuster": true
+  },
+  "syntheticProviders": {
+    "validate_docs": { "defaultOutcome": "completed", "defaultOutput": { "documentsValid": true } },
+    "assess_damage": { "defaultOutcome": "completed", "defaultOutput": { "estimatedRepairUsd": 19000 } },
+    "assess_fraud": { "defaultOutcome": "completed", "defaultOutput": { "fraudRiskScore": 65 } },
+    "adjudicate": { "defaultOutcome": "escalate", "defaultOutput": { "escalationQueue": "senior-adjuster" } },
+    "human_escalation": { "defaultOutcome": "completed", "defaultOutput": { "status": "ESCALATED" } }
+  },
+  "faultInjections": [
+    {
+      "id": "expire-adjuster-approval",
+      "kind": "approval_expiration",
+      "phaseKey": "human_escalation",
+      "maxTriggers": 1
+    }
+  ],
+  "timelineSteps": [
+    {
+      "action": "advance_virtual_clock",
+      "delta_ms": 18000000
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "failed"
+  }
+}

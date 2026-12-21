@@ -1,0 +1,44 @@
+name: legal-document-review-reference
+version: "1.0.0"
+phases:
+  classify_clauses:
+    requires: []
+    service: legal.classify_clauses
+    scope: root
+  counsel_signoff:
+    requires: [classify_clauses]
+    service: legal.finalize_review
+    scope: root
+    terminal: true
+    controls:
+      gates:
+        - id: general-counsel-gate
+          enforcementPoint: before_external_side_effect
+          action: "*"
+          target: counsel_signoff
+          timeout: 48h
+          onTimeout: terminate
+          prompt: "General Counsel review of indemnity cap exception"
+          requireReason: true
+          onRejectOutcome: rejected
+          inputSchema:
+            type: object
+            required: [riskRating, counselInitials]
+            additionalProperties: false
+            properties:
+              riskRating:
+                type: string
+                minLength: 2
+              counselInitials:
+                type: string
+                minLength: 2
+    outcomes:
+      completed:
+        next: []
+      rejected:
+        next: [record_rejection]
+  record_rejection:
+    requires: [counsel_signoff]
+    service: legal.record_rejection
+    scope: root
+    terminal: true

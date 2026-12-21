@@ -1,0 +1,13 @@
+{
+  "approvals": {
+    "general-counsel-gate": {
+      "approve": true,
+      "operator": "general.counsel@enterprise.test",
+      "reason": "Approved indemnity cap exception in isolated verification test mode",
+      "structuredInput": {
+        "riskRating": "LOW_ACCEPTED",
+        "counselInitials": "GC"
+      }
+    }
+  }
+}

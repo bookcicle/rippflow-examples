@@ -1,0 +1,50 @@
+name: insurance-claims-reference
+version: "1.0.0"
+phases:
+  validate_docs:
+    requires: []
+    service: claims.validate_documents
+    scope: root
+  assess_damage:
+    requires: [validate_docs]
+    service: claims.assess_damage
+    scope: per_shard
+    sla:
+      timeoutSecs: 30
+      maxAttempts: 3
+  assess_fraud:
+    requires: [validate_docs]
+    service: claims.assess_fraud
+    scope: root
+  adjudicate:
+    requires: [assess_damage, assess_fraud]
+    service: claims.adjudicate
+    scope: fan_in_all
+    outcomes:
+      reassess:
+        rerunPhase: validate_docs
+        maxLoops: 2
+      escalate:
+        next: [human_escalation]
+      settle:
+        next: [finalize_payout]
+  finalize_payout:
+    requires: [adjudicate]
+    service: claims.finalize
+    scope: root
+    terminal: true
+  human_escalation:
+    requires: [adjudicate]
+    service: claims.human_escalation
+    scope: root
+    terminal: true
+    controls:
+      gates:
+        - id: senior-adjuster-review
+          enforcementPoint: before_external_side_effect
+          action: "*"
+          target: human_escalation
+          timeout: 4h
+          onTimeout: terminate
+          prompt: "Senior adjuster sign-off for escalated claim"
+          requireReason: true

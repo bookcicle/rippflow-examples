@@ -19,6 +19,9 @@ jobs:
       - name: Install PyYAML
         run: pip install pyyaml
 
+      - name: Check portable guest and public evidence
+        run: python3 .github/test_public_examples.py -v
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

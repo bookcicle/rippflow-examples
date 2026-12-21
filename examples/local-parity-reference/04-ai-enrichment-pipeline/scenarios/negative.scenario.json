@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "ai-enrichment-negative-retry-exhaustion-to-fallback-provider",
+  "seed": 202632,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "ml-platform",
+  "requestId": "ai-neg-exhaust-001",
+  "shards": ["rec-0"],
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": { "datasetId": "ds-outage" },
+  "syntheticProviders": {
+    "prepare_records": { "defaultOutcome": "completed", "defaultOutput": { "prepared": true } },
+    "enrich_primary": { "defaultOutcome": "completed", "defaultOutput": { "provider": "primary" } },
+    "enrich_fallback": { "defaultOutcome": "completed", "defaultOutput": { "provider": "synthetic-llm-fallback", "degradedRecovery": true } },
+    "publish_index": { "defaultOutcome": "completed", "defaultOutput": { "status": "ENRICHMENT_INDEX_COMMITTED" } }
+  },
+  "faultInjections": [
+    {
+      "id": "exhaust-all-3-primary-attempts",
+      "kind": "handler_failure",
+      "phaseKey": "enrich_primary",
+      "maxTriggers": 5,
+      "retryable": true,
+      "errorCode": "PRIMARY_PROVIDER_503"
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedVisitedPhases": ["prepare_records", "enrich_fallback", "publish_index"]
+  }
+}

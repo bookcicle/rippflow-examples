@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "onboarding-negative-kyc-failure-triggers-saga-compensation",
+  "seed": 202642,
+  "initialEpochMs": 1710000000000,
+  "tenantId": "saas-onboarding",
+  "requestId": "onb-neg-comp-001",
+  "simulatedWorkerConcurrency": 4,
+  "initialInput": { "customerId": "cust-sanctioned-99", "kycVerificationFails": true },
+  "syntheticProviders": {
+    "provision_workspace": { "defaultOutcome": "completed", "defaultOutput": { "workspaceProvisioned": true } },
+    "compensate_workspace": { "defaultOutcome": "completed", "defaultOutput": { "status": "ROLLED_BACK_COMPENSATED", "workspaceDeprovisioned": true } }
+  },
+  "faultInjections": [
+    {
+      "id": "kyc-permanent-rejection",
+      "kind": "handler_failure",
+      "phaseKey": "verify_kyc",
+      "maxTriggers": 3,
+      "retryable": false,
+      "errorCode": "KYC_SANCTIONS_CHECK_FAILED"
+    }
+  ],
+  "assertions": {
+    "expectedTerminalStatus": "completed",
+    "expectedVisitedPhases": ["provision_workspace", "compensate_workspace"],
+    "expectedOutputSubset": { "status": "ROLLED_BACK_COMPENSATED", "workspaceDeprovisioned": true }
+  }
+}

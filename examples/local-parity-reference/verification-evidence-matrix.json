@@ -1,0 +1,349 @@
+{
+  "schemaVersion": 1,
+  "wasmArtifactSha256": "78a6dcae891989ca100e34137d0cf1ebadc15133943dc97af17cb4e9b8d19651",
+  "realWasmRuns": {
+    "evidenceCategory": "real_wasm_run",
+    "whatItEstablishes": "Actual Wasmtime WASI 0.2 guest execution, positive/negative routing, approvals, failover, saga compensation, and mid-run SQLite crash recovery",
+    "totalCases": 22,
+    "passedCases": 22,
+    "cases": [
+      {
+        "example": "01-invoice-processing",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "positive",
+        "caseId": "wasm_gl_rework_and_auto_disburse",
+        "passed": true,
+        "detail": "loop 0 -> needs_correction -> loop 1 CAPEX -> PAID"
+      },
+      {
+        "example": "01-invoice-processing",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "positive",
+        "caseId": "wasm_threshold_human_approval_resume",
+        "passed": true,
+        "detail": "$18,000 parked at finance-threshold-approval, resumed by human to PAID"
+      },
+      {
+        "example": "01-invoice-processing",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "negative",
+        "caseId": "wasm_duplicate_quarantine_and_permanent_error",
+        "passed": true,
+        "detail": "duplicate -> REJECTED_NO_PAYMENT; forcePermanentErrorPhase -> exit!=0"
+      },
+      {
+        "example": "01-invoice-processing",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "crash_recovery_and_compat",
+        "caseId": "wasm_verify_cloud_crash_recovery_level4",
+        "passed": true,
+        "detail": "Level 4 verified on generic-shared (both auto-disburse & scripted-approval crash recovery)"
+      },
+      {
+        "example": "02-insurance-claims",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "positive",
+        "caseId": "wasm_parallel_shards_fanin_and_rework",
+        "passed": true,
+        "detail": "2 shards + fraud parallel join -> reassess loop 0 -> CLAIM_SETTLED loop 1"
+      },
+      {
+        "example": "02-insurance-claims",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "negative",
+        "caseId": "wasm_fraud_phase_permanent_error",
+        "passed": true,
+        "detail": "permanent error in parallel branch fails closed with exit!=0"
+      },
+      {
+        "example": "02-insurance-claims",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "crash_recovery_and_compat",
+        "caseId": "wasm_verify_cloud_crash_recovery_level4",
+        "passed": true,
+        "detail": "Level 4 verified on generic-shared with mid-run crash recovery"
+      },
+      {
+        "example": "03-legal-document-review",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "positive",
+        "caseId": "wasm_structured_counsel_approval",
+        "passed": true,
+        "detail": "JSON-Schema structured input validated & COUNSEL_APPROVED"
+      },
+      {
+        "example": "03-legal-document-review",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "negative",
+        "caseId": "wasm_counsel_rejection_and_unscripted_park_block",
+        "passed": true,
+        "detail": "human rejection -> COUNSEL_REJECTED; unscripted parked verify-cloud blocked at Level 1 (exit!=0)"
+      },
+      {
+        "example": "03-legal-document-review",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "crash_recovery_and_compat",
+        "caseId": "wasm_verify_cloud_scripted_crash_recovery_level4",
+        "passed": true,
+        "detail": "Level 4 verified on generic-shared via isolated scripted approval + crash recovery"
+      },
+      {
+        "example": "04-ai-enrichment-pipeline",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "positive",
+        "caseId": "wasm_429_transient_retry_and_pacing",
+        "passed": true,
+        "detail": "HTTP 429 retryable failure recovered on attempt 2 under 120 RPM pacing"
+      },
+      {
+        "example": "04-ai-enrichment-pipeline",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "negative",
+        "caseId": "wasm_primary_exhaustion_failover_and_permanent_error",
+        "passed": true,
+        "detail": "primary retry exhaustion -> fallback provider degradedRecovery=true; root permanent error -> exit!=0"
+      },
+      {
+        "example": "04-ai-enrichment-pipeline",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "crash_recovery_and_compat",
+        "caseId": "wasm_verify_cloud_crash_recovery_level4",
+        "passed": true,
+        "detail": "Level 4 verified on generic-shared with mid-run crash recovery"
+      },
+      {
+        "example": "05-customer-onboarding",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "positive",
+        "caseId": "wasm_idempotent_provision_retry_and_activate",
+        "passed": true,
+        "detail": "transient provision failure retried -> KYC verified -> CUSTOMER_ACTIVE"
+      },
+      {
+        "example": "05-customer-onboarding",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "negative",
+        "caseId": "wasm_kyc_failure_saga_compensation",
+        "passed": true,
+        "detail": "KYC_SANCTIONS_CHECK_FAILED -> declarative compensate_workspace ROLLED_BACK_COMPENSATED"
+      },
+      {
+        "example": "05-customer-onboarding",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "crash_recovery_and_compat",
+        "caseId": "wasm_verify_cloud_crash_recovery_level4",
+        "passed": true,
+        "detail": "Level 4 verified on generic-shared with mid-run crash recovery"
+      },
+      {
+        "example": "06-recurring-operational-reporting",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "positive",
+        "caseId": "wasm_three_region_fanout_fanin",
+        "passed": true,
+        "detail": "3 regions collected in parallel -> OPERATIONAL_REPORT_PUBLISHED"
+      },
+      {
+        "example": "06-recurring-operational-reporting",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "negative",
+        "caseId": "wasm_region_shard_permanent_failure",
+        "passed": true,
+        "detail": "regional shard permanent error aborts fan-in and exits non-zero"
+      },
+      {
+        "example": "06-recurring-operational-reporting",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "crash_recovery_and_compat",
+        "caseId": "wasm_verify_cloud_crash_recovery_level4",
+        "passed": true,
+        "detail": "Level 4 verified on generic-shared with mid-run crash recovery"
+      },
+      {
+        "example": "07-production-scale-simulation",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "positive",
+        "caseId": "wasm_dpv3_durable_vs_replayable_causal_parity",
+        "passed": true,
+        "detail": "causal trace ['ingest','transform','commit'] & anchor reduction 3 -> 1 verified on real WASM"
+      },
+      {
+        "example": "07-production-scale-simulation",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "negative",
+        "caseId": "wasm_equivalent_failure_and_shared_cloud_dpv3_rejection",
+        "passed": true,
+        "detail": "equivalent WASM failure rejected (compatibleParityVerified=false, exit!=0); generic-shared rejects dpv=3"
+      },
+      {
+        "example": "07-production-scale-simulation",
+        "evidenceCategory": "real_wasm_run",
+        "caseType": "crash_recovery_and_compat",
+        "caseId": "wasm_verify_cloud_replayable_crash_recovery_level4",
+        "passed": true,
+        "detail": "Level 4 verified on generic-byoc-replayable with mid-segment replayable crash recovery"
+      }
+    ]
+  },
+  "syntheticScenarios": {
+    "evidenceCategory": "synthetic_scenario",
+    "whatItEstablishes": "Deterministic virtual-time orchestration, fault injection, and bounded-memory logical workload simulation (does NOT invoke WASM guest bytes)",
+    "totalDeclarativeScenarios": 21,
+    "passedDeclarativeScenarios": 21,
+    "productionScaleSimulation1M": {
+      "simulated": true,
+      "totalSubmissions": 1000000,
+      "simulatedWorkers": 500,
+      "simulatedTenants": 100
+    },
+    "scenarios": [
+      {
+        "example": "01-invoice-processing",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "negative.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "01-invoice-processing",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "positive.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "01-invoice-processing",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "recovery.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "02-insurance-claims",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "negative.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "02-insurance-claims",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "positive.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "02-insurance-claims",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "recovery.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "03-legal-document-review",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "negative.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "03-legal-document-review",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "positive.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "03-legal-document-review",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "recovery.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "04-ai-enrichment-pipeline",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "negative.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "04-ai-enrichment-pipeline",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "positive.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "04-ai-enrichment-pipeline",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "recovery.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "05-customer-onboarding",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "negative.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "05-customer-onboarding",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "positive.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "05-customer-onboarding",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "recovery.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "06-recurring-operational-reporting",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "negative.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "06-recurring-operational-reporting",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "positive.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "06-recurring-operational-reporting",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "recovery.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "07-production-scale-simulation",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "negative.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "07-production-scale-simulation",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "positive.scenario.json",
+        "passed": true,
+        "simulated": true
+      },
+      {
+        "example": "07-production-scale-simulation",
+        "evidenceCategory": "synthetic_scenario",
+        "scenarioFile": "recovery.scenario.json",
+        "passed": true,
+        "simulated": true
+      }
+    ]
+  }
+}
