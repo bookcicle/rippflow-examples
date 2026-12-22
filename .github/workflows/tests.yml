@@ -1,0 +1,20 @@
+name: Synthetic tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: fedora:44
+    timeout-minutes: 10
+    steps:
+      - run: dnf install -y git python3.13 python3-pip ImageMagick ImageMagick-libs librsvg2 dejavu-sans-fonts
+      - uses: actions/checkout@v4
+      - run: python3.13 -m venv .venv && .venv/bin/pip install numpy av pillow PyYAML
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: .venv/bin/python -m unittest test_cuts test_privacy test_notifications test_tracking test_chapters test_youtube test_thumbnail
+      - run: |
+          for path in fixture.log logs/events.json debug.log.1 runs/example/output/report.json; do
+            git check-ignore -q "$path" || exit 1
+          done
+          test -z "$(git ls-files -ci --exclude-standard)"

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "handlers": {
+    "mask.approval": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/blur.py"
+      ],
+      "timeoutSeconds": 300
+    },
+    "mask.blur": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py",
+        "launch"
+      ],
+      "timeoutSeconds": 300
+    },
+    "mask.verify": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/blur.py"
+      ],
+      "timeoutSeconds": 300
+    }
+  }
+}
