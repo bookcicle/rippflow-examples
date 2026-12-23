@@ -1,0 +1,79 @@
+{
+  "schemaVersion": "1.0.0",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "workflowName": "customer-order-flow",
+  "workflowVersion": "1.0.0",
+  "sourceDigestSha256": "916173d23d8f9a59c82bd10e6af406704c0a36cff8bfb5f3043b6fdde1e5b843",
+  "entries": {
+    "$.States.AwaitFinanceCallbackToken": {
+      "targetConstructId": "AwaitFinanceCallbackToken",
+      "targetConstructKind": "Task",
+      "sourceLocation": {
+        "file": "customer-order-flow.asl.json",
+        "line": 1,
+        "column": 1,
+        "jsonPointer": "$.States.AwaitFinanceCallbackToken"
+      },
+      "classification": "REQUIRES_EXPLICIT_ADAPTATION",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+      "notes": "Native ASL construct preserved unchanged (progressive portability: REQUIRES_ADAPTATION)"
+    },
+    "$.States.CompleteOrder": {
+      "targetConstructId": "CompleteOrder",
+      "targetConstructKind": "Succeed",
+      "sourceLocation": {
+        "file": "customer-order-flow.asl.json",
+        "line": 1,
+        "column": 1,
+        "jsonPointer": "$.States.CompleteOrder"
+      },
+      "classification": "NATIVE_EQUIVALENT",
+      "generatedIntermediate": false,
+      "notes": "Native ASL construct preserved unchanged (progressive portability: PORTABLE)"
+    },
+    "$.States.PersistOrderDynamo": {
+      "targetConstructId": "PersistOrderDynamo",
+      "targetConstructKind": "Task",
+      "sourceLocation": {
+        "file": "customer-order-flow.asl.json",
+        "line": 1,
+        "column": 1,
+        "jsonPointer": "$.States.PersistOrderDynamo"
+      },
+      "classification": "NATIVE_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "arn:aws:states:::dynamodb:putItem",
+      "notes": "Native ASL construct preserved unchanged (progressive portability: PROVIDER_SPECIFIC)"
+    },
+    "$.States.RouteApproval": {
+      "targetConstructId": "RouteApproval",
+      "targetConstructKind": "Choice",
+      "sourceLocation": {
+        "file": "customer-order-flow.asl.json",
+        "line": 1,
+        "column": 1,
+        "jsonPointer": "$.States.RouteApproval"
+      },
+      "classification": "NATIVE_EQUIVALENT",
+      "generatedIntermediate": false,
+      "notes": "Native ASL construct preserved unchanged (progressive portability: PORTABLE)"
+    },
+    "$.States.ValidateOrderLambda": {
+      "targetConstructId": "ValidateOrderLambda",
+      "targetConstructKind": "Task",
+      "sourceLocation": {
+        "file": "customer-order-flow.asl.json",
+        "line": 1,
+        "column": 1,
+        "jsonPointer": "$.States.ValidateOrderLambda"
+      },
+      "classification": "NATIVE_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "arn:aws:states:::lambda:invoke",
+      "notes": "Native ASL construct preserved unchanged (progressive portability: PORTABLE)"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "handlers": {
+    "image-classifier": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "catalog-publisher": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "moderation-quarantine": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    }
+  }
+}

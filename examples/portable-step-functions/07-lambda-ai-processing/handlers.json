@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "handlers": {
+    "pii-redactor": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "bedrock-inference-lambda": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "safety-verifier": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    }
+  }
+}

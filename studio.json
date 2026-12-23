@@ -90,6 +90,12 @@
         "examples/polyglot"
       ],
       [
+        "Portable and native Step Functions",
+        "Cloud, Governance",
+        "Advanced",
+        "examples/portable-step-functions"
+      ],
+      [
         "Review pull requests",
         "AI, Human review, Async work",
         "Advanced",

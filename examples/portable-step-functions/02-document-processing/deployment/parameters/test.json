@@ -1,0 +1,34 @@
+[
+  {
+    "ParameterKey": "Environment",
+    "ParameterValue": "test"
+  },
+  {
+    "ParameterKey": "StateMachineNamePrefix",
+    "ParameterValue": "customer-workflow-document-processing"
+  },
+  {
+    "ParameterKey": "LogLevel",
+    "ParameterValue": "ERROR"
+  },
+  {
+    "ParameterKey": "LogRetentionDays",
+    "ParameterValue": "30"
+  },
+  {
+    "ParameterKey": "EnableXRayTracing",
+    "ParameterValue": "false"
+  },
+  {
+    "ParameterKey": "EntityIndexerLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:entity-indexer"
+  },
+  {
+    "ParameterKey": "OcrExtractorLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:ocr-extractor"
+  },
+  {
+    "ParameterKey": "SchemaValidatorLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:schema-validator"
+  }
+]

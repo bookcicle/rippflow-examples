@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "handlers": {
+    "ledger-debitor": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "partner-gateway": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "ledger-compensator": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    }
+  }
+}

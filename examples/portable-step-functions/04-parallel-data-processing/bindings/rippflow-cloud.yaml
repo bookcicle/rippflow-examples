@@ -1,0 +1,20 @@
+schemaVersion: "1.0.0"
+target: "rippflow-cloud"
+workflow: "parallel-data-processing"
+handlers:
+  order-normalizer:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "order-normalizer"
+  fraud-scorer:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "fraud-scorer"
+  tax-calculator:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "tax-calculator"
+  settlement-joiner:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "settlement-joiner"

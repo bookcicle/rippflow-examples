@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "handlers": {
+    "order-normalizer": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "fraud-scorer": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "tax-calculator": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "settlement-joiner": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    }
+  }
+}

@@ -1,0 +1,34 @@
+[
+  {
+    "ParameterKey": "Environment",
+    "ParameterValue": "test"
+  },
+  {
+    "ParameterKey": "StateMachineNamePrefix",
+    "ParameterValue": "customer-workflow-customer-onboarding"
+  },
+  {
+    "ParameterKey": "LogLevel",
+    "ParameterValue": "ERROR"
+  },
+  {
+    "ParameterKey": "LogRetentionDays",
+    "ParameterValue": "30"
+  },
+  {
+    "ParameterKey": "EnableXRayTracing",
+    "ParameterValue": "false"
+  },
+  {
+    "ParameterKey": "KycVerifierLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:kyc-verifier"
+  },
+  {
+    "ParameterKey": "WelcomeNotifierLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:welcome-notifier"
+  },
+  {
+    "ParameterKey": "WorkspaceProvisionerLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:workspace-provisioner"
+  }
+]

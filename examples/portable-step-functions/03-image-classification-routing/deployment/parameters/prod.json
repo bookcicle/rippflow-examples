@@ -1,0 +1,34 @@
+[
+  {
+    "ParameterKey": "Environment",
+    "ParameterValue": "prod"
+  },
+  {
+    "ParameterKey": "StateMachineNamePrefix",
+    "ParameterValue": "customer-workflow-image-classification-routing"
+  },
+  {
+    "ParameterKey": "LogLevel",
+    "ParameterValue": "ERROR"
+  },
+  {
+    "ParameterKey": "LogRetentionDays",
+    "ParameterValue": "30"
+  },
+  {
+    "ParameterKey": "EnableXRayTracing",
+    "ParameterValue": "false"
+  },
+  {
+    "ParameterKey": "CatalogPublisherLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:catalog-publisher"
+  },
+  {
+    "ParameterKey": "ImageClassifierLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:image-classifier"
+  },
+  {
+    "ParameterKey": "ModerationQuarantineLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:moderation-quarantine"
+  }
+]

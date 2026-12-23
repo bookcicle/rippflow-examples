@@ -1,0 +1,30 @@
+version: "1.0"
+name: "retry-failure-compensation"
+phases:
+  debit_ledger:
+    service: "ledger-debitor"
+    scope: "root"
+    sla:
+      timeout_secs: 20
+      max_attempts: 2
+  dispatch_partner_wire:
+    service: "partner-gateway"
+    scope: "root"
+    requires: ["debit_ledger"]
+    sla:
+      timeout_secs: 30
+      max_attempts: 4
+      initial_interval: "2s"
+      max_interval: "16s"
+      backoff: "exponential"
+    inputs:
+      portableCatch:
+        - errorEquals: ["States.ALL"]
+          next: "compensate_ledger"
+          resultPath: "$.gatewayError"
+  compensate_ledger:
+    service: "ledger-compensator"
+    scope: "root"
+    sla:
+      timeout_secs: 25
+      max_attempts: 3

@@ -1,0 +1,11 @@
+schemaVersion: "1.0.0"
+target: step-functions
+handlers: {}
+infrastructure:
+  stackNamePrefix: customer-workflow
+  logLevel: ERROR
+  includeExecutionDataInLogs: false
+  logRetentionDays: 30
+  enableXrayTracing: false
+  publishVersionAndAlias: true
+  aliasName: live

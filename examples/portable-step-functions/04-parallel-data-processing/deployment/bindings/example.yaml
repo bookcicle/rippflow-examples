@@ -1,0 +1,28 @@
+schemaVersion: "1.0.0"
+target: step-functions
+workflow: parallel-data-processing
+handlers:
+  fraud-scorer:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:fraud-scorer
+    envelope: payload_only
+  order-normalizer:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:order-normalizer
+    envelope: payload_only
+  settlement-joiner:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:settlement-joiner
+    envelope: payload_only
+  tax-calculator:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:tax-calculator
+    envelope: payload_only
+infrastructure:
+  stackNamePrefix: customer-workflow
+  logLevel: ERROR
+  includeExecutionDataInLogs: false
+  logRetentionDays: 30
+  enableXrayTracing: false
+  publishVersionAndAlias: true
+  aliasName: live

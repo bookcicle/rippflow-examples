@@ -1,0 +1,258 @@
+{
+  "schemaVersion": "1.0.0",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "workflowName": "parallel-data-processing",
+  "workflowVersion": "1.0",
+  "sourceDigestSha256": "9551805799b03014490f811f1e258cd474f5c8455ae95fcbff46555e901508e8",
+  "bindingsProvided": true,
+  "compatibleForCompilation": true,
+  "compatibleForDeployment": true,
+  "summaryCounts": {
+    "NATIVE_EQUIVALENT": 3,
+    "TRANSLATED_EQUIVALENT": 5
+  },
+  "featureEvaluations": [
+    {
+      "featureId": "global_workflow_pacing",
+      "featureLabel": "Rippflow global workflow pacing (GCRA rate, fairness, zero-compute parking)",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Step Functions Standard has no cross-execution GCRA rate limiter, per-key fairness scheduler, or zero-compute admission queue; concurrency bounds do not provide equivalent guarantees."
+    },
+    {
+      "featureId": "token_aware_llm_pacing",
+      "featureLabel": "Token-aware LLM pacing & multi-meter reservation/settlement",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Step Functions has no token/cost quota reservation or signed usage receipt settlement ledger."
+    },
+    {
+      "featureId": "global_strict_execution",
+      "featureLabel": "Global Strict Execution cross-region admission quorum",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Step Functions Standard executions are strictly single-Region."
+    },
+    {
+      "featureId": "mrsc_ownership_semantics",
+      "featureLabel": "MRSC multi-region strong consistency ownership fencing",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Step Functions does not expose 2-of-3 multi-region Paxos/MRSC cell ownership leases."
+    },
+    {
+      "featureId": "regional_home_fast_semantics",
+      "featureLabel": "Regional Home Fast single-region initiation",
+      "presentInWorkflow": true,
+      "classification": "TRANSLATED_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Maps to regional Step Functions Standard StartExecution in the deployed AWS Region."
+    },
+    {
+      "featureId": "wormhole_execution",
+      "featureLabel": "Wormhole PQC peer-to-peer desktop/agent delegation",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Wormhole peer sessions require Rippflow Stdio desktop endpoints."
+    },
+    {
+      "featureId": "mobile_linked_execution",
+      "featureLabel": "Mobile-linked remote Stdio execution",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Mobile Link pairs directly with a Rippflow Stdio host."
+    },
+    {
+      "featureId": "local_mcp_tools",
+      "featureLabel": "Local MCP tool invocations",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Local stdio/loopback MCP servers are not reachable from AWS Step Functions."
+    },
+    {
+      "featureId": "local_filesystem_dependencies",
+      "featureLabel": "Local workstation filesystem paths",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Cloud-executed Step Functions cannot read local developer filesystem paths."
+    },
+    {
+      "featureId": "rippflow_managed_worker_queues",
+      "featureLabel": "Rippflow managed worker queues (managed-workers-v1)",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Rippflow managed worker queues depend on Rippflow Cloud/Controller queue leasing."
+    },
+    {
+      "featureId": "customer_managed_workers",
+      "featureLabel": "Customer-managed SQS/external async workers",
+      "presentInWorkflow": false,
+      "classification": "REQUIRES_EXPLICIT_ADAPTATION",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": true,
+      "targetNotes": "Requires explicit Step Functions `.waitForTaskToken` SQS integration or Lambda adapter."
+    },
+    {
+      "featureId": "human_approval_gates",
+      "featureLabel": "Rippflow governed human approval gates (separation of duties)",
+      "presentInWorkflow": false,
+      "classification": "REQUIRES_EXPLICIT_ADAPTATION",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": true,
+      "targetNotes": "Rippflow `controls.gates` principal separation-of-duties requires explicit customer `.waitForTaskToken` approval workflow in Step Functions."
+    },
+    {
+      "featureId": "external_effect_fencing",
+      "featureLabel": "Pre-invocation intent ledger & epoch fencing",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Step Functions does not issue Rippflow pre-invoke intent transactions or cell fencing epochs."
+    },
+    {
+      "featureId": "workflow_history_and_replay",
+      "featureLabel": "Workflow execution history & replayable mode",
+      "presentInWorkflow": true,
+      "classification": "TRANSLATED_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Step Functions Standard records durable state transition history (up to 25,000 events per execution)."
+    },
+    {
+      "featureId": "cross_region_recovery",
+      "featureLabel": "Automatic cross-region execution recovery",
+      "presentInWorkflow": false,
+      "classification": "UNSUPPORTED",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Step Functions Standard state machines do not fail over in-flight executions across AWS Regions."
+    },
+    {
+      "featureId": "idempotency_guarantees",
+      "featureLabel": "StartExecution & step-level idempotency guarantees",
+      "presentInWorkflow": true,
+      "classification": "TRANSLATED_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "StartExecution deduplicates by name+input for 90 days; task invocations are at-least-once."
+    },
+    {
+      "featureId": "cancellation_semantics",
+      "featureLabel": "Execution cancellation semantics",
+      "presentInWorkflow": true,
+      "classification": "TRANSLATED_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Step Functions StopExecution halts state transitions immediately but does not preempt an in-flight synchronous Lambda invocation."
+    },
+    {
+      "featureId": "native_process_execution",
+      "featureLabel": "Native process / unadapted WASM or Rust binary execution",
+      "presentInWorkflow": false,
+      "classification": "TRANSLATED_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Arbitrary native executables and WASM modules are never falsely translated to Lambda without an explicit Lambda runtime or adapter binding."
+    },
+    {
+      "featureId": "external_callback_contracts",
+      "featureLabel": "External callback contracts",
+      "presentInWorkflow": false,
+      "classification": "REQUIRES_EXPLICIT_ADAPTATION",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": true,
+      "targetNotes": "Step Functions uses Task Tokens (`SendTaskSuccess`/`SendTaskFailure`) rather than Rippflow HMAC callback tokens."
+    },
+    {
+      "featureId": "durable_waits",
+      "featureLabel": "Durable timers and Wait states",
+      "presentInWorkflow": false,
+      "classification": "NATIVE_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Compiles directly to ASL `Wait` state (`Seconds`, `Timestamp`, `SecondsPath`, `TimestampPath`)."
+    },
+    {
+      "featureId": "retry_semantics",
+      "featureLabel": "Task retry and exponential backoff policies",
+      "presentInWorkflow": true,
+      "classification": "NATIVE_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Compiles to ASL `Retry` (`ErrorEquals`, `IntervalSeconds`, `MaxAttempts`, `BackoffRate`, `MaxDelaySeconds`, `JitterStrategy`). Note: ASL `MaxAttempts` counts retries after the initial attempt (`rippflow_max_attempts - 1`)."
+    },
+    {
+      "featureId": "data_transformation_semantics",
+      "featureLabel": "JSONPath input/output data transformations",
+      "presentInWorkflow": false,
+      "classification": "NATIVE_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Supports ASL `InputPath`, `Parameters`, `ResultSelector`, `ResultPath`, and `OutputPath`."
+    },
+    {
+      "featureId": "execution_duration",
+      "featureLabel": "Execution duration bounds (<= 1 year Standard)",
+      "presentInWorkflow": true,
+      "classification": "NATIVE_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Step Functions Standard supports executions up to 1 year (31,536,000 seconds)."
+    },
+    {
+      "featureId": "state_and_payload_size_limits",
+      "featureLabel": "State payload (256 KiB) & definition (1 MiB) limits",
+      "presentInWorkflow": true,
+      "classification": "NATIVE_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Enforces 256 KiB per-state payload cap in target-aware local testing and 1 MiB ASL definition cap at compile time."
+    },
+    {
+      "featureId": "parallel_execution",
+      "featureLabel": "Parallel branch execution & deterministic output ordering",
+      "presentInWorkflow": true,
+      "classification": "TRANSLATED_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Compiles parallel subgraphs into ASL `Parallel` states with deterministic lexicographic branch ordering."
+    },
+    {
+      "featureId": "inline_map_iteration",
+      "featureLabel": "Inline Map array iteration",
+      "presentInWorkflow": false,
+      "classification": "TRANSLATED_EQUIVALENT",
+      "nativeRippflowSupported": true,
+      "requiresLiveVerification": false,
+      "targetNotes": "Compiles to ASL `Map` (`ItemProcessor` with `ProcessorConfig.Mode = INLINE`, `MaxConcurrency <= 40`)."
+    }
+  ],
+  "diagnostics": [],
+  "requiresLiveAwsVerification": [
+    "IAM execution role permission boundaries (`states.amazonaws.com` -> `lambda:InvokeFunction`)",
+    "Deployed AWS Lambda runtime cold-start, VPC networking, and memory limits",
+    "CloudWatch Logs delivery policy and AWS X-Ray trace segment emission",
+    "Account-level AWS Step Functions Standard transition and concurrency quotas"
+  ]
+}

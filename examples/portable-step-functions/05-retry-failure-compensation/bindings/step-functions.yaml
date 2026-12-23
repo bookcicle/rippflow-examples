@@ -1,0 +1,13 @@
+schemaVersion: "1.0.0"
+target: "step-functions"
+workflow: "retry-failure-compensation"
+handlers:
+  ledger-debitor:
+    kind: "aws_lambda_arn"
+    functionArn: "arn:aws:lambda:us-east-1:111122223333:function:ledger-debitor"
+  partner-gateway:
+    kind: "aws_lambda_arn"
+    functionArn: "arn:aws:lambda:us-east-1:111122223333:function:partner-gateway"
+  ledger-compensator:
+    kind: "aws_lambda_arn"
+    functionArn: "arn:aws:lambda:us-east-1:111122223333:function:ledger-compensator"

@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.0.0",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "workflowName": "lambda-ai-processing",
+  "workflowVersion": "1.0",
+  "sourceDigestSha256": "f4e6e5530d50f68cfa29169921e5e7cbd563b75308deaf49af3012a325fdc6b5",
+  "entries": {
+    "Invoke_Model": {
+      "targetConstructId": "Invoke_Model",
+      "targetConstructKind": "Task",
+      "originalStepId": "invoke_model",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 10,
+        "column": 3,
+        "jsonPointer": "/phases/invoke_model"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "bedrock-inference-lambda",
+      "notes": "Compiled from Rippflow step 'invoke_model'"
+    },
+    "Redact_Pii": {
+      "targetConstructId": "Redact_Pii",
+      "targetConstructKind": "Task",
+      "originalStepId": "redact_pii",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 4,
+        "column": 3,
+        "jsonPointer": "/phases/redact_pii"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "pii-redactor",
+      "notes": "Compiled from Rippflow step 'redact_pii'"
+    },
+    "Verify_Safety": {
+      "targetConstructId": "Verify_Safety",
+      "targetConstructKind": "Task",
+      "originalStepId": "verify_safety",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 20,
+        "column": 3,
+        "jsonPointer": "/phases/verify_safety"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "safety-verifier",
+      "notes": "Compiled from Rippflow step 'verify_safety'"
+    }
+  }
+}

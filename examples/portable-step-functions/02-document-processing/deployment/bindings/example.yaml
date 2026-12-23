@@ -1,0 +1,24 @@
+schemaVersion: "1.0.0"
+target: step-functions
+workflow: document-processing
+handlers:
+  entity-indexer:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:entity-indexer
+    envelope: payload_only
+  ocr-extractor:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:ocr-extractor
+    envelope: payload_only
+  schema-validator:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:schema-validator
+    envelope: payload_only
+infrastructure:
+  stackNamePrefix: customer-workflow
+  logLevel: ERROR
+  includeExecutionDataInLogs: false
+  logRetentionDays: 30
+  enableXrayTracing: false
+  publishVersionAndAlias: true
+  aliasName: live

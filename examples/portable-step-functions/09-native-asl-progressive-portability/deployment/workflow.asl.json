@@ -1,0 +1,57 @@
+{
+  "Comment": "Existing customer-authored AWS Step Functions Standard workflow preserved unchanged",
+  "StartAt": "ValidateOrderLambda",
+  "States": {
+    "ValidateOrderLambda": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "arn:aws:lambda:us-east-1:111122223333:function:order-validator",
+        "Payload.$": "$"
+      },
+      "OutputPath": "$.Payload",
+      "Next": "PersistOrderDynamo"
+    },
+    "PersistOrderDynamo": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:putItem",
+      "Parameters": {
+        "TableName": "CustomerOrdersTable",
+        "Item": {
+          "orderId": {
+            "S.$": "$.orderId"
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "RouteApproval"
+    },
+    "RouteApproval": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.requiresFinanceCallback",
+          "BooleanEquals": true,
+          "Next": "AwaitFinanceCallbackToken"
+        }
+      ],
+      "Default": "CompleteOrder"
+    },
+    "AwaitFinanceCallbackToken": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+      "Parameters": {
+        "QueueUrl": "https://sqs.us-east-1.amazonaws.com/111122223333/finance-approvals",
+        "MessageBody": {
+          "TaskToken.$": "$$.Task.Token",
+          "Prompt.$": "States.Format('Approve order {}', $.orderId)"
+        }
+      },
+      "TimeoutSeconds": 3600,
+      "Next": "CompleteOrder"
+    },
+    "CompleteOrder": {
+      "Type": "Succeed"
+    }
+  }
+}

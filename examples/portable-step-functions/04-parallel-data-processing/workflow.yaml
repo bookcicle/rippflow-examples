@@ -1,0 +1,30 @@
+version: "1.0"
+name: "parallel-data-processing"
+phases:
+  normalize_order:
+    service: "order-normalizer"
+    scope: "root"
+    sla:
+      timeout_secs: 20
+      max_attempts: 2
+  score_fraud:
+    service: "fraud-scorer"
+    scope: "root"
+    requires: ["normalize_order"]
+    sla:
+      timeout_secs: 20
+      max_attempts: 2
+  calculate_tax:
+    service: "tax-calculator"
+    scope: "root"
+    requires: ["normalize_order"]
+    sla:
+      timeout_secs: 20
+      max_attempts: 2
+  join_settlement:
+    service: "settlement-joiner"
+    scope: "root"
+    requires: ["score_fraud", "calculate_tax"]
+    sla:
+      timeout_secs: 25
+      max_attempts: 2

@@ -1,0 +1,16 @@
+schemaVersion: "1.0.0"
+target: "rippflow-cloud"
+workflow: "document-processing"
+handlers:
+  ocr-extractor:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "ocr-extractor"
+  schema-validator:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "schema-validator"
+  entity-indexer:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "entity-indexer"

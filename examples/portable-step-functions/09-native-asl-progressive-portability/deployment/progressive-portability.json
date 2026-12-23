@@ -1,0 +1,86 @@
+{
+  "schemaVersion": "1.0.0",
+  "sourceMode": "native_provider",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "artifactFormat": "asl-json",
+  "workflowName": "customer-order-flow",
+  "workflowVersion": "1.0.0",
+  "sourceDigestSha256": "916173d23d8f9a59c82bd10e6af406704c0a36cff8bfb5f3043b6fdde1e5b843",
+  "validNativeArtifact": true,
+  "preservesUnsupportedConstructsUnchanged": true,
+  "requiresRippflowConversion": false,
+  "readiness": {
+    "nativeDeployment": "READY",
+    "nativeDeploymentSummary": "Valid native Amazon States Language definition; ready for CloudFormation export and AWS Step Functions Standard deployment with all native constructs preserved unchanged.",
+    "localExecution": "UNSUPPORTED_LOCALLY_LIVE_PROVIDER_REQUIRED",
+    "localExecutionSummary": "2 state(s) use AWS-native integrations, `.waitForTaskToken`, `DISTRIBUTED` Map, `States.*` intrinsics, or `JSONata` that require live AWS Step Functions verification.",
+    "liveProviderOnlyConstructs": [
+      "$.States.AwaitFinanceCallbackToken (Task)",
+      "$.States.PersistOrderDynamo (Task)"
+    ],
+    "crossProviderPortability": "PROVIDER_SPECIFIC",
+    "crossProviderPortabilitySummary": "1 state(s) use AWS-specific integrations (e.g., direct AWS SDK/service resources or Distributed Map). Native Step Functions deployment requires zero changes; cross-provider migration requires encapsulating AWS-native integrations behind portable handlers."
+  },
+  "stateCounts": {
+    "PORTABLE": 3,
+    "PROVIDER_SPECIFIC": 1,
+    "REQUIRES_ADAPTATION": 1,
+    "UNVERIFIED": 0
+  },
+  "states": [
+    {
+      "statePath": "$.States.AwaitFinanceCallbackToken",
+      "stateName": "AwaitFinanceCallbackToken",
+      "stateType": "Task",
+      "resource": "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+      "classification": "REQUIRES_ADAPTATION",
+      "nativeConstructPreservedUnchanged": true,
+      "localExecutionSupported": false,
+      "summary": "Callback Task (`arn:aws:states:::sqs:sendMessage.waitForTaskToken`) uses Step Functions `.waitForTaskToken`; preserved unchanged for AWS deployment, requires live AWS callback or adaptation to Rippflow async callbacks.",
+      "adaptationGuidance": "Deploy natively to Step Functions as-is, or adapt task-token callback to Rippflow async callback token contract if porting to Rippflow Cloud."
+    },
+    {
+      "statePath": "$.States.CompleteOrder",
+      "stateName": "CompleteOrder",
+      "stateType": "Succeed",
+      "classification": "PORTABLE",
+      "nativeConstructPreservedUnchanged": true,
+      "localExecutionSupported": true,
+      "summary": "Standard ASL `Succeed` state maps cleanly across Step Functions, local runner, and portable Rippflow definitions.",
+      "adaptationGuidance": "Portable without semantic changes."
+    },
+    {
+      "statePath": "$.States.PersistOrderDynamo",
+      "stateName": "PersistOrderDynamo",
+      "stateType": "Task",
+      "resource": "arn:aws:states:::dynamodb:putItem",
+      "classification": "PROVIDER_SPECIFIC",
+      "nativeConstructPreservedUnchanged": true,
+      "localExecutionSupported": false,
+      "summary": "Direct AWS service integration (`arn:aws:states:::dynamodb:putItem`) is provider-specific to AWS Step Functions and preserved 100% unchanged.",
+      "adaptationGuidance": "No conversion needed to deploy to Step Functions. Ensure `StateMachineExecutionRole` or `AdditionalExecutionRolePolicyArns` grants the target AWS service permission; wrap in a handler only if migrating off AWS."
+    },
+    {
+      "statePath": "$.States.RouteApproval",
+      "stateName": "RouteApproval",
+      "stateType": "Choice",
+      "classification": "PORTABLE",
+      "nativeConstructPreservedUnchanged": true,
+      "localExecutionSupported": true,
+      "summary": "Standard ASL `Choice` state maps cleanly across Step Functions, local runner, and portable Rippflow definitions.",
+      "adaptationGuidance": "Portable without semantic changes."
+    },
+    {
+      "statePath": "$.States.ValidateOrderLambda",
+      "stateName": "ValidateOrderLambda",
+      "stateType": "Task",
+      "resource": "arn:aws:states:::lambda:invoke",
+      "classification": "PORTABLE",
+      "nativeConstructPreservedUnchanged": true,
+      "localExecutionSupported": true,
+      "summary": "AWS Lambda `Task` invocation is portable across local target-aware execution, Step Functions, and Rippflow handler bindings.",
+      "adaptationGuidance": "Bind service name in `handlers.json` for local runs or `bindings/rippflow-cloud.yaml` if porting to Rippflow Cloud."
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+[
+  {
+    "ParameterKey": "Environment",
+    "ParameterValue": "dev"
+  },
+  {
+    "ParameterKey": "StateMachineNamePrefix",
+    "ParameterValue": "customer-workflow-customer-order-flow"
+  },
+  {
+    "ParameterKey": "LogLevel",
+    "ParameterValue": "ERROR"
+  },
+  {
+    "ParameterKey": "LogRetentionDays",
+    "ParameterValue": "30"
+  },
+  {
+    "ParameterKey": "EnableXRayTracing",
+    "ParameterValue": "false"
+  }
+]

@@ -1,0 +1,85 @@
+{
+  "schemaVersion": "1.0.0",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "workflowName": "parallel-data-processing",
+  "workflowVersion": "1.0",
+  "sourceDigestSha256": "9551805799b03014490f811f1e258cd474f5c8455ae95fcbff46555e901508e8",
+  "entries": {
+    "Join_Settlement": {
+      "targetConstructId": "Join_Settlement",
+      "targetConstructKind": "Task",
+      "originalStepId": "join_settlement",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 24,
+        "column": 3,
+        "jsonPointer": "/phases/join_settlement"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "settlement-joiner",
+      "notes": "Compiled from Rippflow step 'join_settlement'"
+    },
+    "Normalize_Order": {
+      "targetConstructId": "Normalize_Order",
+      "targetConstructKind": "Task",
+      "originalStepId": "normalize_order",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 4,
+        "column": 3,
+        "jsonPointer": "/phases/normalize_order"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "order-normalizer",
+      "notes": "Compiled from Rippflow step 'normalize_order'"
+    },
+    "Parallel_Normalize_Order": {
+      "targetConstructId": "Parallel_Normalize_Order",
+      "targetConstructKind": "Parallel",
+      "originalStepId": "normalize_order",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 2,
+        "column": 1,
+        "jsonPointer": "/name"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": true,
+      "notes": "Parallel execution container preserving declaration order [calculate_tax, score_fraud]"
+    },
+    "Parallel_Normalize_Order/Calculate_Tax": {
+      "targetConstructId": "Parallel_Normalize_Order/Calculate_Tax",
+      "targetConstructKind": "ParallelBranchState",
+      "originalStepId": "calculate_tax",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 17,
+        "column": 3,
+        "jsonPointer": "/phases/calculate_tax"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "tax-calculator",
+      "notes": "Parallel branch state inside 'Parallel_Normalize_Order'"
+    },
+    "Parallel_Normalize_Order/Score_Fraud": {
+      "targetConstructId": "Parallel_Normalize_Order/Score_Fraud",
+      "targetConstructKind": "ParallelBranchState",
+      "originalStepId": "score_fraud",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 10,
+        "column": 3,
+        "jsonPointer": "/phases/score_fraud"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "fraud-scorer",
+      "notes": "Parallel branch state inside 'Parallel_Normalize_Order'"
+    }
+  }
+}
