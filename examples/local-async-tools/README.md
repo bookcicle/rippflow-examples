@@ -1,6 +1,26 @@
 # Slim launchers and local callbacks
 
-From the CLI repository root:
+<!-- catalog:start -->
+[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+
+**Goal** — Resume after both local callbacks arrive.
+
+**Flow** — Build → two reviews → finish
+
+**Requirements** — Python 3
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow validate --project examples/local-async-tools/rippflow.yaml --json
+```
+
+**Try changing it** — Change the simulated worker delay.
+
+**Next** — [Compare model reviews](../../examples/multi-model-review/README.md)
+<!-- catalog:end -->
+
+From the examples repository root:
 
 ```sh
 rippflow validate --project examples/local-async-tools/rippflow.yaml --json
@@ -16,4 +36,4 @@ rippflow deploy --local --project examples/local-async-tools/rippflow.yaml --jso
 
 A slim Python launcher passes its stdin envelope to an independent child, redirects both child stdout and stderr, acknowledges dispatch, and exits. External work takes 1.5 seconds while the launcher has a one-second active timeout. The build callback unlocks two parallel reviewer callbacks; both are required before finish. These are deterministic fixtures, with no real model calls, PR creation, or human approval.
 
-Read [the exact transport, security, resource, and recovery contract](../../docs/features/local-async-tool-callbacks.md) before adapting it. This illustrative local catalog is not a deployment catalog. Python3 is required; use an installed versioned runtime catalog and suitable provider adapter for deployment.
+Read the local-async-tool-callbacks guide in the Rippflow CLI docs before adapting it. This illustrative local catalog is not a deployment catalog. Python3 is required; use an installed versioned runtime catalog and suitable provider adapter for deployment.

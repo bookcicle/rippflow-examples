@@ -1,0 +1,16 @@
+{
+  "title": "Reconcile statements",
+  "capabilities": [
+    "Parallel work",
+    "Recovery"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10–20 min",
+  "requirements": "Python 3 · simulated statements",
+  "access": "Local walkthrough",
+  "flow": "Read → reconcile → retry one statement",
+  "result": "Repeat extraction only for stmt-feb.pdf",
+  "customize": "Run with the January statement alone",
+  "next": "replayable-order-scoring",
+  "command": "rippflow dev examples/fintech-reconciliation/workflow.json --handlers examples/fintech-reconciliation/handlers.json --shards stmt-jan.pdf,stmt-feb.pdf"
+}

@@ -1,0 +1,15 @@
+{
+  "title": "Hello world",
+  "capabilities": [
+    "Basics"
+  ],
+  "difficulty": "Starter",
+  "setup": "5 min",
+  "requirements": "Python 3",
+  "access": "Local walkthrough",
+  "flow": "Start → finish",
+  "result": "Complete two handler calls",
+  "customize": "Change the payload in handler.py",
+  "next": "resume",
+  "command": "(cd examples/hello && rippflow dev workflow.json --handlers handlers.json)"
+}

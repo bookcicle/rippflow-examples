@@ -1,5 +1,25 @@
 # Multi-Repo Release & Sync Train (`local` + `cloud`)
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Advanced** · About 30+ min · Live use may incur provider charges
+
+**Goal** — Coordinate version changes across repositories.
+
+**Flow** — Plan → update repositories → release
+
+**Requirements** — Python · GitHub · optional cloud services
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow validate examples/release-train/workflow.yaml --handlers examples/release-train/handlers.json
+```
+
+**Try changing it** — Test with a single disposable repository.
+
+**Next** — [Check a desktop release](../../examples/studio-certification/README.md)
+<!-- catalog:end -->
+
 A hybrid **local + cloud** Rippflow workflow (`multi-repo-release-train`) that coordinates version bumps, cross-repo pinned commit SHA updates (`PINNED_SOURCE_SHAS.json`), changelog synthesis, parallel build + SHA-256 checksum & benchmark verification, a **human release sign-off gate** (`24h` durable suspension with zero worker capacity held), and ordered tag/publish + `RELEASE_NOTES.md` sync across dependent repositories.
 
 ## Cloud-Ready by Design (`RIPPFLOW_ENV=cloud`)

@@ -1,0 +1,148 @@
+{
+  "id": "examples",
+  "title": "Automation examples",
+  "layout": {
+    "type": "Table",
+    "title": "Open the README in each directory",
+    "columns": [
+      "Project",
+      "Learn",
+      "Level",
+      "Directory"
+    ],
+    "rows": [
+      [
+        "Verify a callback",
+        "Basics, Async work, Governance",
+        "Starter",
+        "examples/async-callback"
+      ],
+      [
+        "Research with a budget",
+        "AI, Async work, Governance",
+        "Intermediate",
+        "examples/async-research-agent"
+      ],
+      [
+        "Process sensor readings",
+        "Languages, Desktop, Recovery",
+        "Intermediate",
+        "examples/edge-native"
+      ],
+      [
+        "Recover from a worker failure",
+        "Basics, Recovery",
+        "Starter",
+        "examples/failure"
+      ],
+      [
+        "Reconcile statements",
+        "Parallel work, Recovery",
+        "Intermediate",
+        "examples/fintech-reconciliation"
+      ],
+      [
+        "Control tool access",
+        "Governance, Human review, AI",
+        "Intermediate",
+        "examples/governed-tools"
+      ],
+      [
+        "Hello world",
+        "Basics",
+        "Starter",
+        "examples/hello"
+      ],
+      [
+        "Wait for external work",
+        "Async work, Parallel work",
+        "Intermediate",
+        "examples/local-async-tools"
+      ],
+      [
+        "Test seven portable workflows",
+        "WASM, Cloud, Scheduling, Human review, Recovery",
+        "Advanced",
+        "examples/local-parity-reference"
+      ],
+      [
+        "Process video segments",
+        "Parallel work, Recovery, Desktop",
+        "Intermediate",
+        "examples/media"
+      ],
+      [
+        "Compare model reviews",
+        "AI, Human review, Parallel work, Async work",
+        "Intermediate",
+        "examples/multi-model-review"
+      ],
+      [
+        "Schedule repository upkeep",
+        "Scheduling, Desktop, Recovery",
+        "Advanced",
+        "examples/nightwatch"
+      ],
+      [
+        "Connect four languages",
+        "Languages, Recovery",
+        "Intermediate",
+        "examples/polyglot"
+      ],
+      [
+        "Review pull requests",
+        "AI, Human review, Async work",
+        "Advanced",
+        "examples/pr-pipeline"
+      ],
+      [
+        "Coordinate releases",
+        "Cloud, Parallel work, Human review",
+        "Advanced",
+        "examples/release-train"
+      ],
+      [
+        "Replay an order score",
+        "Recovery, Parallel work",
+        "Advanced",
+        "examples/replayable-order-scoring"
+      ],
+      [
+        "Analyze a résumé",
+        "Basics, Parallel work",
+        "Starter",
+        "examples/resume"
+      ],
+      [
+        "Transform an S3 object",
+        "Cloud, Governance",
+        "Intermediate",
+        "examples/s3-pipeline"
+      ],
+      [
+        "Scope AWS permissions",
+        "Governance, Cloud",
+        "Intermediate",
+        "examples/scoped-iam"
+      ],
+      [
+        "Check a desktop release",
+        "WASM, Desktop, Governance",
+        "Advanced",
+        "examples/studio-certification"
+      ],
+      [
+        "Edit an OBS recording",
+        "Desktop, Human review, AI",
+        "Advanced",
+        "examples/video-editor"
+      ],
+      [
+        "Extend Studio",
+        "Desktop, Languages",
+        "Intermediate",
+        "plugins"
+      ]
+    ]
+  }
+}

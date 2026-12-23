@@ -1,5 +1,25 @@
 # Replayable Order Scoring (`dpv = 3`, `1.11.0+` Capability-Gated)
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Advanced** · About 30+ min · Local walkthrough
+
+**Goal** — Validate replay settings for a diamond workflow.
+
+**Flow** — Score branches → deterministic join
+
+**Requirements** — 1.11.0+ · replayable-execution-v1
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow --installation-version 1.11.0 validate examples/replayable-order-scoring/workflow.yaml --handlers examples/replayable-order-scoring/handlers.json --json
+```
+
+**Try changing it** — Change an input and compare join results.
+
+**Next** — [Recover from a worker failure](../../examples/failure/README.md)
+<!-- catalog:end -->
+
 > **Version & Capability Gate:** `durability.mode: replayable` requires a Rippflow `>= 1.11.0` installation that explicitly advertises `"replayable-execution-v1"` via `GET /v1/installation` (`RIPPFLOW_ENABLE_REPLAYABLE_MODE` is **disabled by default** pending live AWS certification). Targeting a `1.0.0–1.10.x` installation or an installation without `"replayable-execution-v1"` fails closed (`UNSUPPORTED_DURABILITY_MODE` / `VERSION_INCOMPATIBLE_REPLAYABLE_EXECUTION` / `REPLAYABLE_CAPABILITY_REQUIRED`) with zero silent downgrade.
 
 This example demonstrates a 4-phase diamond workflow configured for replayable execution (`dpv = 3`):

@@ -1,0 +1,17 @@
+{
+  "title": "Control tool access",
+  "capabilities": [
+    "Governance",
+    "Human review",
+    "AI"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10–20 min",
+  "requirements": "Dev or test CLI · preview tools",
+  "access": "Local walkthrough",
+  "flow": "Read → approve writes → limit research",
+  "result": "Validate an MCP read and inspect approval rules",
+  "customize": "Compare the read policy with the CRM write policy",
+  "next": "async-research-agent",
+  "command": "RIPPFLOW_ENABLE_PREVIEW_TOOLS=1 rippflow tools validate examples/governed-tools/example-1-mcp-read/tool.yaml"
+}

@@ -1,0 +1,17 @@
+{
+  "title": "Research with a budget",
+  "capabilities": [
+    "AI",
+    "Async work",
+    "Governance"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10–20 min",
+  "requirements": "CLI · simulated research",
+  "access": "Local walkthrough",
+  "flow": "Plan → research → publish",
+  "result": "Validate research budget and duration controls",
+  "customize": "Change the budget and validate the policy again",
+  "next": "multi-model-review",
+  "command": "rippflow controls validate examples/async-research-agent/workflow.yaml --json"
+}

@@ -1,0 +1,17 @@
+{
+  "title": "Test seven portable workflows",
+  "capabilities": [
+    "WASM",
+    "Cloud", "Scheduling", "Human review",
+    "Recovery"
+  ],
+  "difficulty": "Advanced",
+  "setup": "30+ min",
+  "requirements": "WASI 0.2 runtime",
+  "access": "Local walkthrough",
+  "flow": "Load fixture → execute → verify",
+  "result": "Compare success, failure and recovery across seven cases",
+  "customize": "Start with invoices and try a negative case",
+  "next": "replayable-order-scoring",
+  "command": "rippflow validate examples/local-parity-reference/01-invoice-processing/workflow.yaml --handlers examples/local-parity-reference/01-invoice-processing/handlers.json --json"
+}

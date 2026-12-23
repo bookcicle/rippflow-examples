@@ -1,0 +1,16 @@
+{
+  "title": "Wait for external work",
+  "capabilities": [
+    "Async work",
+    "Parallel work"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10–20 min",
+  "requirements": "Python 3",
+  "access": "Local walkthrough",
+  "flow": "Build → two reviews → finish",
+  "result": "Resume after both local callbacks arrive",
+  "customize": "Change the simulated worker delay",
+  "next": "multi-model-review",
+  "command": "rippflow validate --project examples/local-async-tools/rippflow.yaml --json"
+}

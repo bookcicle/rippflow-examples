@@ -1,5 +1,25 @@
 # Read an order with an approved IAM role
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Intermediate** · About 10–20 min · Live use may incur provider charges
+
+**Goal** — Validate phase-specific permissions.
+
+**Flow** — Assume role → read orders
+
+**Requirements** — CLI · AWS for live calls
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow validate examples/scoped-iam/workflow.yaml
+```
+
+**Try changing it** — Replace role placeholders before live use.
+
+**Next** — [Transform an S3 object](../../examples/s3-pipeline/README.md)
+<!-- catalog:end -->
+
 The managed Python handler reads `app-orders` using short-lived credentials for the approved `orders-reader` role. No dedicated handler Lambda or queue ARN belongs in the workflow.
 
 ```yaml

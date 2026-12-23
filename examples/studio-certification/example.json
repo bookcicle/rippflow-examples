@@ -1,0 +1,17 @@
+{
+  "title": "Check a desktop release",
+  "capabilities": [
+    "WASM",
+    "Desktop",
+    "Governance"
+  ],
+  "difficulty": "Advanced",
+  "setup": "30+ min",
+  "requirements": "WASI 0.2 runtime",
+  "access": "Local walkthrough",
+  "flow": "Collect evidence → check → decide",
+  "result": "Produce a release verdict across eight phases",
+  "customize": "Change one evidence input and compare verdicts",
+  "next": "local-parity-reference",
+  "command": "rippflow dev examples/studio-certification/workflow.json --handlers examples/studio-certification/handlers.json --input examples/studio-certification/input.json"
+}

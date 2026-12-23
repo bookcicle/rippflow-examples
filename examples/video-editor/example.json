@@ -1,0 +1,17 @@
+{
+  "title": "Edit an OBS recording",
+  "capabilities": [
+    "Desktop",
+    "Human review",
+    "AI"
+  ],
+  "difficulty": "Advanced",
+  "setup": "30+ min",
+  "requirements": "Linux · Python 3.13 · FFmpeg · local model",
+  "access": "Local walkthrough",
+  "flow": "Record → transcribe → review → export",
+  "result": "Produce a private MP4 and draft description",
+  "customize": "Adjust pauseMs in config.json and try a fresh project",
+  "next": "media",
+  "command": "(cd examples/video-editor && rippflow validate --project rippflow.yaml --json)"
+}

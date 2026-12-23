@@ -1,0 +1,16 @@
+{
+  "title": "Scope AWS permissions",
+  "capabilities": [
+    "Governance",
+    "Cloud"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10–20 min",
+  "requirements": "CLI · AWS for live calls",
+  "access": "Live use may incur provider charges",
+  "flow": "Assume role → read orders",
+  "result": "Validate phase-specific permissions",
+  "customize": "Replace role placeholders before live use",
+  "next": "s3-pipeline",
+  "command": "rippflow validate examples/scoped-iam/workflow.yaml"
+}

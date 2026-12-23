@@ -1,0 +1,390 @@
+{
+  "async-callback": {
+    "title": "Verify a callback",
+    "capabilities": [
+      "Basics",
+      "Async work",
+      "Governance"
+    ],
+    "difficulty": "Starter",
+    "setup": "5 min",
+    "requirements": "Python 3",
+    "access": "Local walkthrough",
+    "flow": "Build request → sign → verify",
+    "result": "Run the callback tests locally",
+    "customize": "Add a test for a changed payload",
+    "next": "local-async-tools",
+    "command": "python3 -m unittest discover -s examples/async-callback -p 'test_*.py'",
+    "path": "examples/async-callback"
+  },
+  "async-research-agent": {
+    "title": "Research with a budget",
+    "capabilities": [
+      "AI",
+      "Async work",
+      "Governance"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "CLI · simulated research",
+    "access": "Local walkthrough",
+    "flow": "Plan → research → publish",
+    "result": "Validate research budget and duration controls",
+    "customize": "Change the budget and validate the policy again",
+    "next": "multi-model-review",
+    "command": "rippflow controls validate examples/async-research-agent/workflow.yaml --json",
+    "path": "examples/async-research-agent"
+  },
+  "edge-native": {
+    "title": "Process sensor readings",
+    "capabilities": [
+      "Languages",
+      "Desktop",
+      "Recovery"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "Rust · Cargo",
+    "access": "Local walkthrough",
+    "flow": "Build → validate → run",
+    "result": "Run native sensor, vision and document handlers",
+    "customize": "Replace the sample sensor input",
+    "next": "studio-certification",
+    "command": "cargo build --locked --target-dir target -p rippflow-edge-example-handler",
+    "path": "examples/edge-native"
+  },
+  "failure": {
+    "title": "Recover from a worker failure",
+    "capabilities": [
+      "Basics",
+      "Recovery"
+    ],
+    "difficulty": "Starter",
+    "setup": "5 min",
+    "requirements": "Python 3",
+    "access": "Local walkthrough",
+    "flow": "Dispatch → retry or stop",
+    "result": "Recover one item and observe a fatal crash separately",
+    "customize": "Swap recoverable-item.bin for fatal-crash.bin",
+    "next": "async-callback",
+    "command": "rippflow dev examples/failure/failure.workflow.json --handlers examples/failure/failure.handlers.json --shards ok-item.bin,recoverable-item.bin",
+    "path": "examples/failure"
+  },
+  "fintech-reconciliation": {
+    "title": "Reconcile statements",
+    "capabilities": [
+      "Parallel work",
+      "Recovery"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "Python 3 · simulated statements",
+    "access": "Local walkthrough",
+    "flow": "Read → reconcile → retry one statement",
+    "result": "Repeat extraction only for stmt-feb.pdf",
+    "customize": "Run with the January statement alone",
+    "next": "replayable-order-scoring",
+    "command": "rippflow dev examples/fintech-reconciliation/workflow.json --handlers examples/fintech-reconciliation/handlers.json --shards stmt-jan.pdf,stmt-feb.pdf",
+    "path": "examples/fintech-reconciliation"
+  },
+  "governed-tools": {
+    "title": "Control tool access",
+    "capabilities": [
+      "Governance",
+      "Human review",
+      "AI"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "Dev or test CLI · preview tools",
+    "access": "Local walkthrough",
+    "flow": "Read → approve writes → limit research",
+    "result": "Validate an MCP read and inspect approval rules",
+    "customize": "Compare the read policy with the CRM write policy",
+    "next": "async-research-agent",
+    "command": "RIPPFLOW_ENABLE_PREVIEW_TOOLS=1 rippflow tools validate examples/governed-tools/example-1-mcp-read/tool.yaml",
+    "path": "examples/governed-tools"
+  },
+  "hello": {
+    "title": "Hello world",
+    "capabilities": [
+      "Basics"
+    ],
+    "difficulty": "Starter",
+    "setup": "5 min",
+    "requirements": "Python 3",
+    "access": "Local walkthrough",
+    "flow": "Start → finish",
+    "result": "Complete two handler calls",
+    "customize": "Change the payload in handler.py",
+    "next": "resume",
+    "command": "(cd examples/hello && rippflow dev workflow.json --handlers handlers.json)",
+    "path": "examples/hello"
+  },
+  "local-async-tools": {
+    "title": "Wait for external work",
+    "capabilities": [
+      "Async work",
+      "Parallel work"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "Python 3",
+    "access": "Local walkthrough",
+    "flow": "Build → two reviews → finish",
+    "result": "Resume after both local callbacks arrive",
+    "customize": "Change the simulated worker delay",
+    "next": "multi-model-review",
+    "command": "rippflow validate --project examples/local-async-tools/rippflow.yaml --json",
+    "path": "examples/local-async-tools"
+  },
+  "local-parity-reference": {
+    "title": "Test seven portable workflows",
+    "capabilities": [
+      "WASM",
+      "Cloud",
+      "Scheduling",
+      "Human review",
+      "Recovery"
+    ],
+    "difficulty": "Advanced",
+    "setup": "30+ min",
+    "requirements": "WASI 0.2 runtime",
+    "access": "Local walkthrough",
+    "flow": "Load fixture → execute → verify",
+    "result": "Compare success, failure and recovery across seven cases",
+    "customize": "Start with invoices and try a negative case",
+    "next": "replayable-order-scoring",
+    "command": "rippflow validate examples/local-parity-reference/01-invoice-processing/workflow.yaml --handlers examples/local-parity-reference/01-invoice-processing/handlers.json --json",
+    "path": "examples/local-parity-reference"
+  },
+  "media": {
+    "title": "Process video segments",
+    "capabilities": [
+      "Parallel work",
+      "Recovery",
+      "Desktop"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "Python 3 · simulated media",
+    "access": "Local walkthrough",
+    "flow": "Split → check loudness → assemble",
+    "result": "Reprocess scene-02.mp4 before assembling the playlist",
+    "customize": "Change the scene names in --shards",
+    "next": "video-editor",
+    "command": "rippflow dev examples/media/media.workflow.json --handlers examples/media/media.handlers.json --shards scene-01.mp4,scene-02.mp4",
+    "path": "examples/media"
+  },
+  "multi-model-review": {
+    "title": "Compare model reviews",
+    "capabilities": [
+      "AI",
+      "Human review",
+      "Parallel work",
+      "Async work"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "Python 3 · local fixtures",
+    "access": "Local walkthrough",
+    "flow": "Launch → compare reviews → approval",
+    "result": "Collect independent reviews before a human gate",
+    "customize": "Change a fixture verdict and inspect the gate",
+    "next": "pr-pipeline",
+    "command": "rippflow validate --project examples/multi-model-review/rippflow.yaml --json",
+    "path": "examples/multi-model-review"
+  },
+  "nightwatch": {
+    "title": "Schedule repository upkeep",
+    "capabilities": [
+      "Scheduling",
+      "Desktop",
+      "Recovery"
+    ],
+    "difficulty": "Advanced",
+    "setup": "30+ min",
+    "requirements": "Python · Git · live integrations need accounts",
+    "access": "Live use may incur provider charges",
+    "flow": "Schedule → audit → check changes",
+    "result": "Check repository health overnight",
+    "customize": "Start with a disposable repository and adjust maintenance thresholds",
+    "next": "release-train",
+    "command": "rippflow validate examples/nightwatch/workflow.yaml --handlers examples/nightwatch/handlers.json",
+    "path": "examples/nightwatch"
+  },
+  "polyglot": {
+    "title": "Connect four languages",
+    "capabilities": [
+      "Languages",
+      "Recovery"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "Cargo · Python 3 · Node.js · JDK 21+",
+    "access": "Local walkthrough",
+    "flow": "Rust → Python → Node.js → Java",
+    "result": "Pass one request through four runtimes",
+    "customize": "Change a handler while keeping its JSON contract",
+    "next": "edge-native",
+    "command": "cargo build --locked --target-dir target --bin rust-example-handler && javac examples/java/RippflowHandler.java && rippflow dev examples/polyglot/polyglot.workflow.json --handlers examples/polyglot/polyglot.handlers.json --shards stmt-jan.pdf,stmt-feb.pdf",
+    "path": "examples/polyglot"
+  },
+  "pr-pipeline": {
+    "title": "Review pull requests",
+    "capabilities": [
+      "AI",
+      "Human review",
+      "Async work"
+    ],
+    "difficulty": "Advanced",
+    "setup": "30+ min",
+    "requirements": "Python · GitHub identities · AI provider",
+    "access": "Live use may incur provider charges",
+    "flow": "Isolate → implement → test → review",
+    "result": "Route unresolved work to a reviewer",
+    "customize": "Try one sandbox repository and a short prompt",
+    "next": "nightwatch",
+    "command": "rippflow validate examples/pr-pipeline/workflow.yaml --handlers examples/pr-pipeline/handlers.json",
+    "path": "examples/pr-pipeline"
+  },
+  "release-train": {
+    "title": "Coordinate releases",
+    "capabilities": [
+      "Cloud",
+      "Parallel work",
+      "Human review"
+    ],
+    "difficulty": "Advanced",
+    "setup": "30+ min",
+    "requirements": "Python · GitHub · optional cloud services",
+    "access": "Live use may incur provider charges",
+    "flow": "Plan → update repositories → release",
+    "result": "Coordinate version changes across repositories",
+    "customize": "Test with a single disposable repository",
+    "next": "studio-certification",
+    "command": "rippflow validate examples/release-train/workflow.yaml --handlers examples/release-train/handlers.json",
+    "path": "examples/release-train"
+  },
+  "replayable-order-scoring": {
+    "title": "Replay an order score",
+    "capabilities": [
+      "Recovery",
+      "Parallel work"
+    ],
+    "difficulty": "Advanced",
+    "setup": "30+ min",
+    "requirements": "1.11.0+ · replayable-execution-v1",
+    "access": "Local walkthrough",
+    "flow": "Score branches → deterministic join",
+    "result": "Validate replay settings for a diamond workflow",
+    "customize": "Change an input and compare join results",
+    "next": "failure",
+    "command": "rippflow --installation-version 1.11.0 validate examples/replayable-order-scoring/workflow.yaml --handlers examples/replayable-order-scoring/handlers.json --json",
+    "path": "examples/replayable-order-scoring"
+  },
+  "resume": {
+    "title": "Analyze a résumé",
+    "capabilities": [
+      "Basics",
+      "Parallel work"
+    ],
+    "difficulty": "Starter",
+    "setup": "5 min",
+    "requirements": "Python 3",
+    "access": "Local walkthrough",
+    "flow": "Start → parallel analysis → finalize",
+    "result": "Join eight phases at finalize-resume-analysis",
+    "customize": "Add a branch before the join",
+    "next": "failure",
+    "command": "rippflow dev examples/resume/resume.workflow.json --handlers examples/resume/resume.handlers.json",
+    "path": "examples/resume"
+  },
+  "s3-pipeline": {
+    "title": "Transform an S3 object",
+    "capabilities": [
+      "Cloud",
+      "Governance"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "Python · AWS for live calls",
+    "access": "Live use may incur provider charges",
+    "flow": "Pull → transform → push",
+    "result": "Validate a three-phase object pipeline",
+    "customize": "Use a disposable bucket and separate output prefix",
+    "next": "scoped-iam",
+    "command": "rippflow validate examples/s3-pipeline/workflow.yaml --handlers examples/s3-pipeline/handlers.json",
+    "path": "examples/s3-pipeline"
+  },
+  "scoped-iam": {
+    "title": "Scope AWS permissions",
+    "capabilities": [
+      "Governance",
+      "Cloud"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "CLI · AWS for live calls",
+    "access": "Live use may incur provider charges",
+    "flow": "Assume role → read orders",
+    "result": "Validate phase-specific permissions",
+    "customize": "Replace role placeholders before live use",
+    "next": "s3-pipeline",
+    "command": "rippflow validate examples/scoped-iam/workflow.yaml",
+    "path": "examples/scoped-iam"
+  },
+  "studio-certification": {
+    "title": "Check a desktop release",
+    "capabilities": [
+      "WASM",
+      "Desktop",
+      "Governance"
+    ],
+    "difficulty": "Advanced",
+    "setup": "30+ min",
+    "requirements": "WASI 0.2 runtime",
+    "access": "Local walkthrough",
+    "flow": "Collect evidence → check → decide",
+    "result": "Produce a release verdict across eight phases",
+    "customize": "Change one evidence input and compare verdicts",
+    "next": "local-parity-reference",
+    "command": "rippflow dev examples/studio-certification/workflow.json --handlers examples/studio-certification/handlers.json --input examples/studio-certification/input.json",
+    "path": "examples/studio-certification"
+  },
+  "video-editor": {
+    "title": "Edit an OBS recording",
+    "capabilities": [
+      "Desktop",
+      "Human review",
+      "AI"
+    ],
+    "difficulty": "Advanced",
+    "setup": "30+ min",
+    "requirements": "Linux · Python 3.13 · FFmpeg · local model",
+    "access": "Local walkthrough",
+    "flow": "Record → transcribe → review → export",
+    "result": "Produce a private MP4 and draft description",
+    "customize": "Adjust pauseMs in config.json and try a fresh project",
+    "next": "media",
+    "command": "(cd examples/video-editor && rippflow validate --project rippflow.yaml --json)",
+    "path": "examples/video-editor"
+  },
+  "plugins": {
+    "title": "Extend Studio",
+    "capabilities": [
+      "Desktop",
+      "Languages"
+    ],
+    "difficulty": "Intermediate",
+    "setup": "10–20 min",
+    "requirements": "Python 3 · runtime varies by plugin",
+    "access": "Local walkthrough",
+    "flow": "Choose plugin → install → open",
+    "result": "Explore local tools, viewers and dashboards",
+    "customize": "Try a different transport or icon pack",
+    "next": "hello",
+    "command": "python3 -m unittest discover -s plugins",
+    "path": "plugins"
+  }
+}

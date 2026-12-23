@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rippflow workflow definition",
+  "description": "Structural schema. Use rippflow validate for dependency, outcome reference, cycle, terminal and lane checks. Local edition limits are enforced by dev.",
+  "type": "object",
+  "required": [
+    "name",
+    "version",
+    "phases"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string"
+    },
+    "durability": {
+      "$ref": "#/$defs/durability"
+    },
+    "lanes": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/lane"
+      }
+    },
+    "phases": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/phase"
+      }
+    }
+  },
+  "$defs": {
+    "mode": {
+      "enum": [
+        "async_sqs",
+        "sync_lambda"
+      ]
+    },
+    "lane": {
+      "type": "object",
+      "required": [
+        "target"
+      ],
+      "properties": {
+        "target": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/mode"
+        },
+        "concurrency_group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "phase": {
+      "type": "object",
+      "properties": {
+        "requires": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "service": {
+          "type": "string"
+        },
+        "inputs": {},
+        "lambda": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lane": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "enum": [
+            "root",
+            "per_shard",
+            "fan_in_all",
+            null
+          ]
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/mode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "terminal": {
+          "type": "boolean"
+        },
+        "checkpoint": {
+          "description": "Explicit durable checkpoint directive (suppression forbidden on mandatory boundaries)."
+        },
+        "replaySafety": {
+          "enum": [
+            "deterministic_replay_safe",
+            "nondeterministic_recorded",
+            "side_effect_idempotent",
+            "side_effect_irreversible",
+            "side_effect_barrier_required",
+            "idempotent_reexecutable",
+            "non_replayable_boundary"
+          ]
+        },
+        "pureComputation": {
+          "type": "boolean"
+        },
+        "idempotent": {
+          "type": "boolean"
+        },
+        "sideEffecting": {
+          "type": "boolean"
+        },
+        "handlerSha256": {
+          "type": "string",
+          "pattern": "^(sha256:)?[0-9a-fA-F]{64}$"
+        },
+        "estimatedDurationMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900000
+        },
+        "recordIntentBeforeInvoke": {
+          "type": "boolean"
+        },
+        "outcomes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/outcome"
+          }
+        },
+        "sla": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sla"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "properties": {
+        "next": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rerun_phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_loops": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "advance_barrier": {
+          "type": "boolean"
+        },
+        "override_inputs": {}
+      }
+    },
+    "sla": {
+      "type": "object",
+      "properties": {
+        "timeout_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 300
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 3
+        }
+      }
+    },
+    "durability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "durable",
+            "replayable"
+          ],
+          "default": "durable"
+        },
+        "stateEncoding": {
+          "type": "string"
+        },
+        "checkpoints": {
+          "type": "object",
+          "properties": {
+            "strategy": {
+              "type": "string"
+            }
+          }
+        },
+        "replay": {
+          "type": "object",
+          "properties": {
+            "maxReplaySpanPhases": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "requireExplicitHandlerSafety": {
+              "type": "boolean"
+            },
+            "requireSegmentClaim": {
+              "type": "boolean"
+            },
+            "maxSegmentDurationMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 900000
+            },
+            "allowIntraInvocationDag": {
+              "type": "boolean"
+            },
+            "maxIntraInvocationBranches": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 16
+            },
+            "checkpointEveryNLoops": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "joinPayloadContract": {
+              "const": "deterministic_canonical_v1"
+            },
+            "checkpointPolicy": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "admission_only",
+                    "fixed_span",
+                    "explicit",
+                    "adaptive_cost"
+                  ]
+                },
+                "assumedFailureRatePerStep": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 0.5
+                },
+                "assumedFailureRatePpm": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 500000
+                },
+                "targetRecoveryLatencyMs": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 900000
+                },
+                "checkpointCostNanoUsd": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 1000000000
+                },
+                "workerMemoryMib": {
+                  "type": "integer",
+                  "minimum": 128,
+                  "maximum": 10240
+                },
+                "stateSizeWcuMultiplier": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10
+                },
+                "minAdaptiveSpanPhases": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 64
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

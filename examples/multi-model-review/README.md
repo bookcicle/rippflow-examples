@@ -1,5 +1,25 @@
 # Bounded Multi-Model Build & Review Workflow
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+
+**Goal** — Collect independent reviews before a human gate.
+
+**Flow** — Launch → compare reviews → approval
+
+**Requirements** — Python 3 · local fixtures
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow validate --project examples/multi-model-review/rippflow.yaml --json
+```
+
+**Try changing it** — Change a fixture verdict and inspect the gate.
+
+**Next** — [Review pull requests](../../examples/pr-pipeline/README.md)
+<!-- catalog:end -->
+
 Canonical Rippflow local orchestration project demonstrating slim `async_tool` launchers, concurrent independent reviewer callbacks, dual-reviewer fan-in barriers, bounded rework loops (`max_loops: 9`, up to 10 total rounds), and fail-closed `REWORK_LIMIT_EXHAUSTED` termination.
 
 ## Workflow Topology (`workflows/review.yaml`)

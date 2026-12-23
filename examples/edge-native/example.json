@@ -1,0 +1,17 @@
+{
+  "title": "Process sensor readings",
+  "capabilities": [
+    "Languages",
+    "Desktop",
+    "Recovery"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10–20 min",
+  "requirements": "Rust · Cargo",
+  "access": "Local walkthrough",
+  "flow": "Build → validate → run",
+  "result": "Run native sensor, vision and document handlers",
+  "customize": "Replace the sample sensor input",
+  "next": "studio-certification",
+  "command": "cargo build --locked --target-dir target -p rippflow-edge-example-handler"
+}

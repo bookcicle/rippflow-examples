@@ -1,5 +1,25 @@
 # Scheduled Overnight Repo Hygiene & Dependency Upgrader (`rippflow-nightwatch`)
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Advanced** · About 30+ min · Live use may incur provider charges
+
+**Goal** — Check repository health overnight.
+
+**Flow** — Schedule → audit → check changes
+
+**Requirements** — Python · Git · live integrations need accounts
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow validate examples/nightwatch/workflow.yaml --handlers examples/nightwatch/handlers.json
+```
+
+**Try changing it** — Start with a disposable repository and adjust maintenance thresholds.
+
+**Next** — [Coordinate releases](../../examples/release-train/README.md)
+<!-- catalog:end -->
+
 A scheduled overnight repository hygiene, disk-reclamation, dependency-upgrading, benchmark-gating, and morning PR digest workflow (`rippflow-nightwatch`) built for both **local workstations** (`--rippflow-env local`) and **cloud / CI runners** (`--rippflow-env cloud`, zero Codex/Gemini dependencies).
 
 Trigger it nightly via **cron** or `/schedule` hitting your persistent local HTTPS endpoint:

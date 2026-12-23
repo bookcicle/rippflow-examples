@@ -1,0 +1,16 @@
+{
+  "title": "Transform an S3 object",
+  "capabilities": [
+    "Cloud",
+    "Governance"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10–20 min",
+  "requirements": "Python · AWS for live calls",
+  "access": "Live use may incur provider charges",
+  "flow": "Pull → transform → push",
+  "result": "Validate a three-phase object pipeline",
+  "customize": "Use a disposable bucket and separate output prefix",
+  "next": "scoped-iam",
+  "command": "rippflow validate examples/s3-pipeline/workflow.yaml --handlers examples/s3-pipeline/handlers.json"
+}

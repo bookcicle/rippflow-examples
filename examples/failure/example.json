@@ -1,0 +1,16 @@
+{
+  "title": "Recover from a worker failure",
+  "capabilities": [
+    "Basics",
+    "Recovery"
+  ],
+  "difficulty": "Starter",
+  "setup": "5 min",
+  "requirements": "Python 3",
+  "access": "Local walkthrough",
+  "flow": "Dispatch → retry or stop",
+  "result": "Recover one item and observe a fatal crash separately",
+  "customize": "Swap recoverable-item.bin for fatal-crash.bin",
+  "next": "async-callback",
+  "command": "rippflow dev examples/failure/failure.workflow.json --handlers examples/failure/failure.handlers.json --shards ok-item.bin,recoverable-item.bin"
+}

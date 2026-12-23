@@ -1,0 +1,17 @@
+{
+  "title": "Review pull requests",
+  "capabilities": [
+    "AI",
+    "Human review",
+    "Async work"
+  ],
+  "difficulty": "Advanced",
+  "setup": "30+ min",
+  "requirements": "Python · GitHub identities · AI provider",
+  "access": "Live use may incur provider charges",
+  "flow": "Isolate → implement → test → review",
+  "result": "Route unresolved work to a reviewer",
+  "customize": "Try one sandbox repository and a short prompt",
+  "next": "nightwatch",
+  "command": "rippflow validate examples/pr-pipeline/workflow.yaml --handlers examples/pr-pipeline/handlers.json"
+}
