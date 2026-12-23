@@ -1,5 +1,25 @@
 # Rippflow Chat Agent Plugins
 
+<!-- catalog:start -->
+[All examples](../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+
+**Goal** — Explore local tools, viewers and dashboards.
+
+**Flow** — Choose plugin → install → open
+
+**Requirements** — Python 3 · runtime varies by plugin
+
+First command from the repository root with prerequisites installed
+
+```sh
+python3 -m unittest discover -s plugins
+```
+
+**Try changing it** — Try a different transport or icon pack.
+
+**Next** — [Hello world](../examples/hello/README.md)
+<!-- catalog:end -->
+
 This directory contains three working example chat-agent plugins demonstrating Rippflow's extensible plugin architecture across:
 1. **CLI transport** (`plugins/ollama/`): Zero-code declarative YAML manifest invoking local CLI binaries directly with templated `{prompt}` and `{model}` placeholders.
 2. **Python `stdio` transport** (`plugins/py-repo-analyst/`): Pure Python 3 standard library agent consuming `rippflow-agent/v1` JSON over `stdin` and emitting streaming NDJSON `thinking` and `delta` events.

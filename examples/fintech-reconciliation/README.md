@@ -1,5 +1,25 @@
 # FinTech Statement Reconciliation
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+
+**Goal** — Repeat extraction only for stmt-feb.pdf.
+
+**Flow** — Read → reconcile → retry one statement
+
+**Requirements** — Python 3 · simulated statements
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow dev examples/fintech-reconciliation/workflow.json --handlers examples/fintech-reconciliation/handlers.json --shards stmt-jan.pdf,stmt-feb.pdf
+```
+
+**Try changing it** — Run with the January statement alone.
+
+**Next** — [Replay an order score](../../examples/replayable-order-scoring/README.md)
+<!-- catalog:end -->
+
 Demonstrates sharded statement parsing, math reconciliation, single-shard `rework` on `stmt-feb.pdf` (`loopCount: 0` -> re-runs `parse-statement` with `dpi: 600`), and fan-in underwriting summary.
 
 ## Run Locally from Repository Root

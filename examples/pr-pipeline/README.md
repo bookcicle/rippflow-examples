@@ -1,5 +1,25 @@
 # Rippflow Multi-Repo AI Feature & Dual-Identity PR Review Pipeline
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Advanced** · About 30+ min · Live use may incur provider charges
+
+**Goal** — Route unresolved work to a reviewer.
+
+**Flow** — Isolate → implement → test → review
+
+**Requirements** — Python · GitHub identities · AI provider
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow validate examples/pr-pipeline/workflow.yaml --handlers examples/pr-pipeline/handlers.json
+```
+
+**Try changing it** — Try one sandbox repository and a short prompt.
+
+**Next** — [Schedule repository upkeep](../../examples/nightwatch/README.md)
+<!-- catalog:end -->
+
 A local-first [Rippflow](https://rippflow.com) workflow that takes a **path to a full Codex/Markdown prompt file** (`promptFile`, or per-repo `repos[].promptFile`, with backward-compatible inline `featureRequest` support) and a list of repositories, authors pull requests in isolated git worktrees (`authorProvider: "codex"` or `"antigravity"`), runs each repository's local test suite, conducts automated code review under a **separate GitHub identity**, iterates up to **15 turns**, and escalates unresolved shards to a human reviewer via **multi-OS desktop notifications** + **Rippflow authenticated HTTPS async callbacks**.
 
 ---

@@ -1,0 +1,18 @@
+{
+  "title": "Compare model reviews",
+  "capabilities": [
+    "AI",
+    "Human review",
+    "Parallel work",
+    "Async work"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10–20 min",
+  "requirements": "Python 3 · local fixtures",
+  "access": "Local walkthrough",
+  "flow": "Launch → compare reviews → approval",
+  "result": "Collect independent reviews before a human gate",
+  "customize": "Change a fixture verdict and inspect the gate",
+  "next": "pr-pipeline",
+  "command": "rippflow validate --project examples/multi-model-review/rippflow.yaml --json"
+}

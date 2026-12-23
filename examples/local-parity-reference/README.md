@@ -1,5 +1,25 @@
 # Rippflow Local Parity & Durable Automation Reference Suite (`RF-LOCAL-PARITY-01`)
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Advanced** · About 30+ min · Local walkthrough
+
+**Goal** — Compare success, failure and recovery across seven cases.
+
+**Flow** — Load fixture → execute → verify
+
+**Requirements** — WASI 0.2 runtime
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow validate examples/local-parity-reference/01-invoice-processing/workflow.yaml --handlers examples/local-parity-reference/01-invoice-processing/handlers.json --json
+```
+
+**Try changing it** — Start with invoices and try a negative case.
+
+**Next** — [Replay an order score](../../examples/replayable-order-scoring/README.md)
+<!-- catalog:end -->
+
 Portable WASI 0.2 Component Model (`rippflow:handler@1.0.0`, `wasm-micro`) reference workflows demonstrating unified local-to-cloud execution semantics, durable SQLite persistence, human approvals, fixed-point execution budgets, GCRA pacing, retries/rework/compensation, replayable (`dpv = 3`) segment execution, and deterministic virtual-time simulation.
 
 **Zero paid API keys, cloud accounts, or external databases required.**

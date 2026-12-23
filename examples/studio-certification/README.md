@@ -1,5 +1,25 @@
 # Bookcicle Studio App Release Certification (WASI 0.2 / `wasm-micro`)
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Advanced** · About 30+ min · Local walkthrough
+
+**Goal** — Produce a release verdict across eight phases.
+
+**Flow** — Collect evidence → check → decide
+
+**Requirements** — WASI 0.2 runtime
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow dev examples/studio-certification/workflow.json --handlers examples/studio-certification/handlers.json --input examples/studio-certification/input.json
+```
+
+**Try changing it** — Change one evidence input and compare verdicts.
+
+**Next** — [Test seven portable workflows](../../examples/local-parity-reference/README.md)
+<!-- catalog:end -->
+
 Adapted from Bookcicle's real-world desktop app release certification workflow as a **portable WASI 0.2 WebAssembly component (`rippflow:handler@1.0.0`, `wasm-micro`)**. Runs an **8-phase parallel fan-out and fan-in Rippflow DAG** inside embedded Wasmtime with zero containers, zero native subprocesses, and zero cloud credentials inside handlers, computing an independent release verdict (`PASS` / `FAIL` / `BLOCKED`) strictly separated from workflow engine completion.
 
 ## Architecture

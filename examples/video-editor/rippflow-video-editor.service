@@ -3,9 +3,9 @@ Description=Queue new Raw recordings for local Rippflow review and export
 
 [Service]
 Type=simple
-WorkingDirectory=%h/Projects/rippflow-video-editor
+WorkingDirectory=%h/Projects/rippflow-examples/examples/video-editor
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 -u %h/Projects/rippflow-video-editor/watch_raw.py
+ExecStart=/usr/bin/python3 -u %h/Projects/rippflow-examples/examples/video-editor/watch_raw.py
 UMask=0077
 Restart=on-failure
 RestartSec=15

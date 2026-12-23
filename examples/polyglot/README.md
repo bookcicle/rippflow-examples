@@ -1,5 +1,25 @@
 # Polyglot Pipeline (Rust + Python + Node.js + Java)
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+
+**Goal** — Pass one request through four runtimes.
+
+**Flow** — Rust → Python → Node.js → Java
+
+**Requirements** — Cargo · Python 3 · Node.js · JDK 21+
+
+First command from the repository root with prerequisites installed
+
+```sh
+cargo build --locked --target-dir target --bin rust-example-handler && javac examples/java/RippflowHandler.java && rippflow dev examples/polyglot/polyglot.workflow.json --handlers examples/polyglot/polyglot.handlers.json --shards stmt-jan.pdf,stmt-feb.pdf
+```
+
+**Try changing it** — Change a handler while keeping its JSON contract.
+
+**Next** — [Process sensor readings](../../examples/edge-native/README.md)
+<!-- catalog:end -->
+
 Runs a four-phase workflow where each phase dispatches a different language runtime over Rippflow's stdin/stdout JSON contract:
 
 1. `ingest-packet` (`simulated.splitter`) -> Rust (`./target/debug/rust-example-handler`)
@@ -15,7 +35,7 @@ Runs a four-phase workflow where each phase dispatches a different language runt
 ## Run Locally from Repository Root
 
 ```sh
-cargo build --locked --bin rust-example-handler
+cargo build --locked --target-dir target --bin rust-example-handler
 javac examples/java/RippflowHandler.java
 rippflow dev examples/polyglot/polyglot.workflow.json \
   --handlers examples/polyglot/polyglot.handlers.json \

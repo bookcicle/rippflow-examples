@@ -1,0 +1,17 @@
+{
+  "title": "Verify a callback",
+  "capabilities": [
+    "Basics",
+    "Async work",
+    "Governance"
+  ],
+  "difficulty": "Starter",
+  "setup": "5 min",
+  "requirements": "Python 3",
+  "access": "Local walkthrough",
+  "flow": "Build request → sign → verify",
+  "result": "Run the callback tests locally",
+  "customize": "Add a test for a changed payload",
+  "next": "local-async-tools",
+  "command": "python3 -m unittest discover -s examples/async-callback -p 'test_*.py'"
+}

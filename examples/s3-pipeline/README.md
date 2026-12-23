@@ -1,5 +1,25 @@
 # Rippflow S3 pull → mutate → push pipeline example
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Intermediate** · About 10–20 min · Live use may incur provider charges
+
+**Goal** — Validate a three-phase object pipeline.
+
+**Flow** — Pull → transform → push
+
+**Requirements** — Python · AWS for live calls
+
+First command from the repository root with prerequisites installed
+
+```sh
+rippflow validate examples/s3-pipeline/workflow.yaml --handlers examples/s3-pipeline/handlers.json
+```
+
+**Try changing it** — Use a disposable bucket and separate output prefix.
+
+**Next** — [Scope AWS permissions](../../examples/scoped-iam/README.md)
+<!-- catalog:end -->
+
 Demonstrates local and `--docker` execution of a 3-phase S3 workflow with per-phase IAM role assumption (`sts:AssumeRole` + Rippflow session-policy guardrails) against an S3/STS Testcontainer (such as LocalStack):
 
 1. `pull_from_s3` (`s3.pull`, `role: s3-reader`, `hardened_subprocess_with_scoped_session`): assumes `arn:aws:iam::111122223333:role/s3-reader` via STS and reads `s3://app-orders/raw/<shard>.json` using `boto3`.

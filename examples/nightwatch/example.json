@@ -1,0 +1,17 @@
+{
+  "title": "Schedule repository upkeep",
+  "capabilities": [
+    "Scheduling",
+    "Desktop",
+    "Recovery"
+  ],
+  "difficulty": "Advanced",
+  "setup": "30+ min",
+  "requirements": "Python · Git · live integrations need accounts",
+  "access": "Live use may incur provider charges",
+  "flow": "Schedule → audit → check changes",
+  "result": "Check repository health overnight",
+  "customize": "Start with a disposable repository and adjust maintenance thresholds",
+  "next": "release-train",
+  "command": "rippflow validate examples/nightwatch/workflow.yaml --handlers examples/nightwatch/handlers.json"
+}

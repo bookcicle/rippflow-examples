@@ -1,9 +1,29 @@
 # Native edge examples
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+
+**Goal** — Run native sensor, vision and document handlers.
+
+**Flow** — Build → validate → run
+
+**Requirements** — Rust · Cargo
+
+First command from the repository root with prerequisites installed
+
+```sh
+cargo build --locked --target-dir target -p rippflow-edge-example-handler
+```
+
+**Try changing it** — Replace the sample sensor input.
+
+**Next** — [Check a desktop release](../../examples/studio-certification/README.md)
+<!-- catalog:end -->
+
 Build the native Rust edge handlers in this repository with Cargo, validate the workflow definitions with `rippflow validate`, and run `rippflow dev` locally:
 
 ```sh
-cargo build --locked -p rippflow-edge-example-handler
+cargo build --locked --target-dir target -p rippflow-edge-example-handler
 rippflow validate examples/edge-native/sensor/workflow.json
 rippflow validate examples/edge-native/vision/workflow.json
 rippflow validate examples/edge-native/document/workflow.json

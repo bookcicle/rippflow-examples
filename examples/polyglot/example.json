@@ -1,0 +1,16 @@
+{
+  "title": "Connect four languages",
+  "capabilities": [
+    "Languages",
+    "Recovery"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10–20 min",
+  "requirements": "Cargo · Python 3 · Node.js · JDK 21+",
+  "access": "Local walkthrough",
+  "flow": "Rust → Python → Node.js → Java",
+  "result": "Pass one request through four runtimes",
+  "customize": "Change a handler while keeping its JSON contract",
+  "next": "edge-native",
+  "command": "cargo build --locked --target-dir target --bin rust-example-handler && javac examples/java/RippflowHandler.java && rippflow dev examples/polyglot/polyglot.workflow.json --handlers examples/polyglot/polyglot.handlers.json --shards stmt-jan.pdf,stmt-feb.pdf"
+}

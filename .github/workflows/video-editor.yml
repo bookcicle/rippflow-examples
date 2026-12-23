@@ -1,0 +1,26 @@
+name: Video editor synthetic tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: fedora:44
+    timeout-minutes: 10
+    steps:
+      - run: dnf install -y git python3.13 python3-pip ImageMagick ImageMagick-libs librsvg2 dejavu-sans-fonts lsof
+      - uses: actions/checkout@v4
+      - working-directory: examples/video-editor
+        run: python3.13 -m venv .venv && .venv/bin/pip install numpy av pillow PyYAML
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - working-directory: examples/video-editor
+        run: .venv/bin/python -m unittest test_cuts test_privacy test_notifications test_tracking test_chapters test_youtube test_thumbnail test_watch_raw test_export
+      - working-directory: examples/video-editor
+        run: |
+          for path in fixture.log logs/events.json debug.log.1 runs/example/output/report.json; do
+            git check-ignore -q "$path" || exit 1
+          done
+          test -z "$(git ls-files -ci --exclude-standard)"

@@ -1,0 +1,16 @@
+{
+  "title": "Analyze a résumé",
+  "capabilities": [
+    "Basics",
+    "Parallel work"
+  ],
+  "difficulty": "Starter",
+  "setup": "5 min",
+  "requirements": "Python 3",
+  "access": "Local walkthrough",
+  "flow": "Start → parallel analysis → finalize",
+  "result": "Join eight phases at finalize-resume-analysis",
+  "customize": "Add a branch before the join",
+  "next": "failure",
+  "command": "rippflow dev examples/resume/resume.workflow.json --handlers examples/resume/resume.handlers.json"
+}

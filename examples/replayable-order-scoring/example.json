@@ -1,0 +1,16 @@
+{
+  "title": "Replay an order score",
+  "capabilities": [
+    "Recovery",
+    "Parallel work"
+  ],
+  "difficulty": "Advanced",
+  "setup": "30+ min",
+  "requirements": "1.11.0+ · replayable-execution-v1",
+  "access": "Local walkthrough",
+  "flow": "Score branches → deterministic join",
+  "result": "Validate replay settings for a diamond workflow",
+  "customize": "Change an input and compare join results",
+  "next": "failure",
+  "command": "rippflow --installation-version 1.11.0 validate examples/replayable-order-scoring/workflow.yaml --handlers examples/replayable-order-scoring/handlers.json --json"
+}

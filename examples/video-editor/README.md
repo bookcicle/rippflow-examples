@@ -1,5 +1,25 @@
 # Rippflow video editor
 
+<!-- catalog:start -->
+[All examples](../../README.md) · **Advanced** · About 30+ min · Local walkthrough
+
+**Goal** — Produce a private MP4 and draft description.
+
+**Flow** — Record → transcribe → review → export
+
+**Requirements** — Linux · Python 3.13 · FFmpeg · local model
+
+First command from the repository root with prerequisites installed
+
+```sh
+(cd examples/video-editor && rippflow validate --project rippflow.yaml --json)
+```
+
+**Try changing it** — Adjust pauseMs in config.json and try a fresh project.
+
+**Next** — [Process video segments](../../examples/media/README.md)
+<!-- catalog:end -->
+
 Local editorial review for OBS. Rippflow drives ten phases. A separate local Rippflow workflow can render human-approved cuts, trims and blurs. No automatic publishing, upload, accounts or remote deployment.
 
 ```mermaid
@@ -17,11 +37,20 @@ flowchart LR
 This MIT-licensed workflow uses native Python and FFmpeg on Linux. It requires local filesystem access. Cloud parity would require WASM handlers and a separate media worker.
 
 ```sh
-git clone https://github.com/bookcicle/rippflow-video-editor.git ~/Projects/rippflow-video-editor
-cd ~/Projects/rippflow-video-editor
+git clone https://github.com/bookcicle/rippflow-examples.git ~/Projects/rippflow-examples
+cd ~/Projects/rippflow-examples/examples/video-editor
 ```
 
 Complete the [setup](#fedora-setup), then [test with synthetic media](TESTING.md) before enabling the watcher. Install ImageMagick 7 with SVG support for thumbnails. Review the final recording and companion files before publishing. OCR and notification detection can miss sensitive content. Keep recordings, run data, logs and local overrides out of Git.
+
+## Moving an existing installation
+
+Let the current job finish and stop the user service before switching directories.
+Keep the original checkout for its private runs and local overrides. Create a fresh
+environment in the new directory, review your settings and test synthetic media.
+Reinstall the service file below, reload systemd and start the service again.
+Skip the baseline creation command. The watcher reuses the existing queue and
+video directories. To roll back, stop the watcher and reinstall the previous unit.
 
 ## Automatic local processing
 
@@ -51,13 +80,13 @@ systemctl --user disable --now rippflow-video-editor
 systemctl --user enable --now rippflow-video-editor
 ```
 
-For a fresh installation use the project location ~/Projects/rippflow-video-editor,
+For a fresh installation use the project location ~/Projects/rippflow-examples/examples/video-editor,
 install lsof and the existing media dependencies, and confirm rippflow is in
 ~/.local/bin or /usr/bin. Snapshot only the initial folder contents once before
 starting the service. Never reset a working queue to install an update.
 
 ```sh
-cd ~/Projects/rippflow-video-editor
+cd ~/Projects/rippflow-examples/examples/video-editor
 mkdir -p ~/.config/systemd/user ~/Videos/Rippflow/Raw
 python3 -c 'import watch_raw as w; w.os.umask(0o077); w.STATE.mkdir(parents=True,exist_ok=True); (w.STATE/"baseline.json").open("x").write(w.json.dumps(w.scan(w.RAW)))'
 install -m 644 rippflow-video-editor.service ~/.config/systemd/user/
@@ -70,7 +99,7 @@ systemctl --user enable --now rippflow-video-editor
 For a deliberate rerun or sources outside Raw, explicitly select paths in playback order.
 
 ```sh
-cd ~/Projects/rippflow-video-editor
+cd ~/Projects/rippflow-examples/examples/video-editor
 ./process-video "$HOME/Videos/Rippflow/Raw/Take one.mkv"
 ```
 

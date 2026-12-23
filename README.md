@@ -1,43 +1,61 @@
-# Rippflow Public Examples
+# Rippflow automation examples
 
-Official public example repository for [Rippflow](https://rippflow.bookcicle.com). Every workflow, handler, and governed tool recipe here runs locally with the `rippflow` CLI (`rippflow dev`, `rippflow validate`, `rippflow controls validate`, `rippflow tools validate`, `rippflow tools invoke --dry-run`).
-
-## Prerequisites
-
-- **`rippflow` CLI** installed and on `PATH`
-- **Python 3** (required by most example handlers)
-- **Rust (`cargo`), Node.js, and JDK 21+** (for the polyglot and native Rust handler examples)
-
-Build the simulated Rust handler binary and compile the Java handler once from the repository root:
+Run your first workflow locally with the [Rippflow CLI](https://rippflow.bookcicle.com) and Python 3. No account is needed for Hello.
 
 ```sh
-cargo build --locked --bin rust-example-handler
-javac examples/java/RippflowHandler.java
+git clone https://github.com/bookcicle/rippflow-examples.git
+cd rippflow-examples
+(cd examples/hello && rippflow dev workflow.json --handlers handlers.json)
 ```
 
-## Example Catalog
+Look for `Completed hello-docs` and two handler invocations.
 
-| Directory | Description | Primary CLI Command |
-|---|---|---|
-| [`examples/polyglot/`](examples/polyglot/README.md) | Four-language workflow (Rust, Python, Node.js, Java) with shard rework | `rippflow dev examples/polyglot/polyglot.workflow.json --handlers examples/polyglot/polyglot.handlers.json --shards stmt-jan.pdf,stmt-feb.pdf` |
-| [`examples/media/`](examples/media/README.md) | Media segment transcoding, loudness QA rework, and HLS fan-in | `rippflow dev examples/media/media.workflow.json --handlers examples/media/media.handlers.json --shards scene-01.mp4,scene-02.mp4` |
-| [`examples/resume/`](examples/resume/README.md) | Eight-phase parallel branching and converging DAG | `rippflow dev examples/resume/resume.workflow.json --handlers examples/resume/resume.handlers.json` |
-| [`examples/failure/`](examples/failure/README.md) | Transient rework recovery (`recoverable-item.bin`) and fail-closed crash (`fatal-crash.bin`) | `rippflow dev examples/failure/failure.workflow.json --handlers examples/failure/failure.handlers.json --shards ok-item.bin,recoverable-item.bin` |
-| [`examples/fintech-reconciliation/`](examples/fintech-reconciliation/README.md) | Statement reconciliation with DPI rework loop | `rippflow dev examples/fintech-reconciliation/workflow.json --handlers examples/fintech-reconciliation/handlers.json --shards stmt-jan.pdf,stmt-feb.pdf` |
-| [`examples/hello/`](examples/hello/README.md) | Minimal single-phase Python starter matching the quickstart docs | `rippflow validate examples/hello/workflow.yaml --handlers examples/hello/handlers.json` |
-| [`examples/governed-tools/`](examples/governed-tools/) | Governed MCP reads, approval-gated CRM writes, and budgeted research | `rippflow tools validate examples/governed-tools/example-1-mcp-read/tool.yaml` |
-| [`examples/async-research-agent/`](examples/async-research-agent/README.md) | Durable `async_tool` callback and control-policy workflow | `rippflow controls validate examples/async-research-agent/workflow.yaml --json` |
-| [`examples/replayable-order-scoring/`](examples/replayable-order-scoring/README.md) | Replayable `dpv = 3` diamond workflow (`1.11.0+` + `replayable-execution-v1` gated, `deterministic_canonical_v1` join) | `rippflow --installation-version 1.11.0 validate examples/replayable-order-scoring/workflow.yaml --handlers examples/replayable-order-scoring/handlers.json --json` |
-| [`examples/async-callback/`](examples/async-callback/README.md) | Authenticated async callback adapter and HMAC test suite | `python3 -m unittest discover -s examples/async-callback -p 'test_*.py'` |
-| [`examples/scoped-iam/`](examples/scoped-iam/README.md) | Least-privilege STS phase role template and workflow validation | `rippflow validate examples/scoped-iam/workflow.yaml` |
-| [`examples/s3-pipeline/`](examples/s3-pipeline/README.md) | Scoped S3 pull/mutate/push subprocess pipeline | `rippflow validate examples/s3-pipeline/workflow.yaml --handlers examples/s3-pipeline/handlers.json` |
-| [`examples/local-async-tools/`](examples/local-async-tools/README.md) | Project-mode async tool orchestration with `rippflow.yaml` | `rippflow validate --project examples/local-async-tools/rippflow.yaml --json` |
-| [`examples/multi-model-review/`](examples/multi-model-review/README.md) | Project-mode multi-reviewer fan-out and human gate | `rippflow validate --project examples/multi-model-review/rippflow.yaml --json` |
-| [`examples/edge-native/`](examples/edge-native/README.md) | Native Rust edge workflows (sensor, vision, document, recovery) | `cargo build --locked -p rippflow-edge-example-handler` |
-| [`examples/native-handlers/`](examples/native-handlers/Cargo.toml) | Standalone Rust edge example handlers crate | `cargo build --locked --bins` |
-| [`examples/pr-pipeline/`](examples/pr-pipeline/README.md) | Autonomous PR validation and fix pipeline | See directory README |
-| [`examples/nightwatch/`](examples/nightwatch/README.md) | Nightly repository maintenance and audit workflow | See directory README |
-| [`examples/release-train/`](examples/release-train/README.md) | Coordinated multi-repo release train workflow | See directory README |
-| [`examples/studio-certification/`](examples/studio-certification/README.md) | Bookcicle Studio 8-phase WASI 0.2 (`wasm-micro`) app release certification DAG with independent verdict engine & zero-credential evidence validation | `rippflow dev examples/studio-certification/workflow.json --handlers examples/studio-certification/handlers.json --input examples/studio-certification/input.json` |
-| [`examples/local-parity-reference/`](examples/local-parity-reference/README.md) | Seven portable WASI 0.2 (`wasm-micro`) reference automations (invoice processing, insurance claims, legal review, AI enrichment, onboarding compensation, scheduled reporting, 1M-submission simulation) with positive, negative, and recovery scenarios | `rippflow verify-cloud examples/local-parity-reference/01-invoice-processing/workflow.yaml --handlers examples/local-parity-reference/01-invoice-processing/handlers.json --run-local-suite --json` |
-| [`plugins/`](plugins/README.md) | Chat agent plugins proving CLI, Python stdio, and Node.js stdio transports | `python3 -m unittest discover -s plugins -p "test_*.py"` |
+## Start here
+
+1. [Hello world](examples/hello/README.md) — Complete two handler calls.
+2. [Analyze a résumé](examples/resume/README.md) — Join eight phases at finalize-resume-analysis.
+3. [Recover from a worker failure](examples/failure/README.md) — Recover one item and observe a fatal crash separately.
+4. [Verify a callback](examples/async-callback/README.md) — Run the callback tests locally.
+
+## Featured automations
+
+| Project | What you can do | Setup |
+| --- | --- | --- |
+| [Edit an OBS recording](examples/video-editor/README.md) | Produce a private MP4 and draft description | Linux · Python 3.13 · FFmpeg · local model |
+| [Research with a budget](examples/async-research-agent/README.md) | Validate research budget and duration controls | CLI · simulated research |
+| [Compare model reviews](examples/multi-model-review/README.md) | Collect independent reviews before a human gate | Python 3 · local fixtures |
+| [Schedule repository upkeep](examples/nightwatch/README.md) | Check repository health overnight | Python · Git · live integrations need accounts |
+| [Review pull requests](examples/pr-pipeline/README.md) | Route unresolved work to a reviewer | Python · GitHub identities · AI provider |
+| [Coordinate releases](examples/release-train/README.md) | Coordinate version changes across repositories | Python · GitHub · optional cloud services |
+| [Reconcile statements](examples/fintech-reconciliation/README.md) | Repeat extraction only for stmt-feb.pdf | Python 3 · simulated statements |
+
+## Explore by capability
+
+| Learn | Examples |
+| --- | --- |
+| AI | [Research with a budget](examples/async-research-agent/README.md) · [Control tool access](examples/governed-tools/README.md) · [Compare model reviews](examples/multi-model-review/README.md) · [Review pull requests](examples/pr-pipeline/README.md) · [Edit an OBS recording](examples/video-editor/README.md) |
+| Async work | [Verify a callback](examples/async-callback/README.md) · [Research with a budget](examples/async-research-agent/README.md) · [Wait for external work](examples/local-async-tools/README.md) · [Compare model reviews](examples/multi-model-review/README.md) · [Review pull requests](examples/pr-pipeline/README.md) |
+| Basics | [Verify a callback](examples/async-callback/README.md) · [Recover from a worker failure](examples/failure/README.md) · [Hello world](examples/hello/README.md) · [Analyze a résumé](examples/resume/README.md) |
+| Cloud | [Test seven portable workflows](examples/local-parity-reference/README.md) · [Coordinate releases](examples/release-train/README.md) · [Transform an S3 object](examples/s3-pipeline/README.md) · [Scope AWS permissions](examples/scoped-iam/README.md) |
+| Desktop | [Process sensor readings](examples/edge-native/README.md) · [Process video segments](examples/media/README.md) · [Schedule repository upkeep](examples/nightwatch/README.md) · [Check a desktop release](examples/studio-certification/README.md) · [Edit an OBS recording](examples/video-editor/README.md) · [Extend Studio](plugins/README.md) |
+| Governance | [Verify a callback](examples/async-callback/README.md) · [Research with a budget](examples/async-research-agent/README.md) · [Control tool access](examples/governed-tools/README.md) · [Transform an S3 object](examples/s3-pipeline/README.md) · [Scope AWS permissions](examples/scoped-iam/README.md) · [Check a desktop release](examples/studio-certification/README.md) |
+| Human review | [Control tool access](examples/governed-tools/README.md) · [Test seven portable workflows](examples/local-parity-reference/README.md) · [Compare model reviews](examples/multi-model-review/README.md) · [Review pull requests](examples/pr-pipeline/README.md) · [Coordinate releases](examples/release-train/README.md) · [Edit an OBS recording](examples/video-editor/README.md) |
+| Languages | [Process sensor readings](examples/edge-native/README.md) · [Connect four languages](examples/polyglot/README.md) · [Extend Studio](plugins/README.md) |
+| Parallel work | [Reconcile statements](examples/fintech-reconciliation/README.md) · [Wait for external work](examples/local-async-tools/README.md) · [Process video segments](examples/media/README.md) · [Compare model reviews](examples/multi-model-review/README.md) · [Coordinate releases](examples/release-train/README.md) · [Replay an order score](examples/replayable-order-scoring/README.md) · [Analyze a résumé](examples/resume/README.md) |
+| Recovery | [Process sensor readings](examples/edge-native/README.md) · [Recover from a worker failure](examples/failure/README.md) · [Reconcile statements](examples/fintech-reconciliation/README.md) · [Test seven portable workflows](examples/local-parity-reference/README.md) · [Process video segments](examples/media/README.md) · [Schedule repository upkeep](examples/nightwatch/README.md) · [Connect four languages](examples/polyglot/README.md) · [Replay an order score](examples/replayable-order-scoring/README.md) |
+| Scheduling | [Test seven portable workflows](examples/local-parity-reference/README.md) · [Schedule repository upkeep](examples/nightwatch/README.md) |
+| WASM | [Test seven portable workflows](examples/local-parity-reference/README.md) · [Check a desktop release](examples/studio-certification/README.md) |
+
+## Find an example
+
+Run `python3 scripts/catalog.py --search recovery` to print matching guides and first commands. Replace `recovery` with a topic, language or tool.
+
+In Studio, open this checkout and ask your local MCP agent to call `rippflow_mount_view` with `id` set to `examples`, `title` set to `Automation examples` and `spec` set to `studio.json`.
+
+Setup times are estimates. Check each guide before using live services or enabling scheduled jobs.
+
+## Add an example
+
+Create a directory under `examples/` with a README and an [example.json](examples/hello/example.json). Run `python3 scripts/catalog.py` to rebuild this index, the guide introductions, [catalog.json](catalog.json) and the Studio view. Keep custom instructions outside the generated blocks.
+
+Shared code includes the [native Rust handlers](examples/native-handlers/Cargo.toml) and the [polyglot handlers](examples/polyglot/README.md).

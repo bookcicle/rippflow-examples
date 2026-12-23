@@ -1,0 +1,17 @@
+{
+  "title": "Coordinate releases",
+  "capabilities": [
+    "Cloud",
+    "Parallel work",
+    "Human review"
+  ],
+  "difficulty": "Advanced",
+  "setup": "30+ min",
+  "requirements": "Python · GitHub · optional cloud services",
+  "access": "Live use may incur provider charges",
+  "flow": "Plan → update repositories → release",
+  "result": "Coordinate version changes across repositories",
+  "customize": "Test with a single disposable repository",
+  "next": "studio-certification",
+  "command": "rippflow validate examples/release-train/workflow.yaml --handlers examples/release-train/handlers.json"
+}

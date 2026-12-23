@@ -1,0 +1,16 @@
+{
+  "title": "Extend Studio",
+  "capabilities": [
+    "Desktop",
+    "Languages"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10–20 min",
+  "requirements": "Python 3 · runtime varies by plugin",
+  "access": "Local walkthrough",
+  "flow": "Choose plugin → install → open",
+  "result": "Explore local tools, viewers and dashboards",
+  "customize": "Try a different transport or icon pack",
+  "next": "hello",
+  "command": "python3 -m unittest discover -s plugins"
+}
