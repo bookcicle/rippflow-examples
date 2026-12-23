@@ -1,0 +1,16 @@
+apiVersion: rippflow.dev/v1
+name: video-editorial-review
+workflow: workflows/editor.yaml
+handlers: handlers.json
+catalog: installed-groups.json
+artifacts:
+  editor.ingest: handlers/editor.py
+  editor.transcribe: handlers/editor.py
+  editor.audio: handlers/editor.py
+  editor.visual: handlers/editor.py
+  editor.delivery: handlers/editor.py
+  editor.technical: handlers/editor.py
+  editor.developer-experience: handlers/editor.py
+  editor.content: handlers/editor.py
+  editor.consolidate: handlers/editor.py
+  editor.review-ready: handlers/editor.py

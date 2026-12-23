@@ -1,0 +1,236 @@
+apiVersion: rippflow.dev/v1
+kind: Workflow
+defaultGroup: python-heavy
+handlers:
+  editor.ingest:
+    runtime: python
+    runtimeVersion: '3.13'
+  editor.transcribe:
+    runtime: python
+    runtimeVersion: '3.13'
+  editor.audio:
+    runtime: python
+    runtimeVersion: '3.13'
+  editor.visual:
+    runtime: python
+    runtimeVersion: '3.13'
+  editor.delivery:
+    runtime: python
+    runtimeVersion: '3.13'
+  editor.technical:
+    runtime: python
+    runtimeVersion: '3.13'
+  editor.developer-experience:
+    runtime: python
+    runtimeVersion: '3.13'
+  editor.content:
+    runtime: python
+    runtimeVersion: '3.13'
+  editor.consolidate:
+    runtime: python
+    runtimeVersion: '3.13'
+  editor.review-ready:
+    runtime: python
+    runtimeVersion: '3.13'
+workflow:
+  name: video-editorial-review
+  version: 1.0.0
+  phases:
+    ingest:
+      id: ingest
+      service: editor.ingest
+      scope: root
+      mode: sync_lambda
+      requires: []
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 2
+    transcribe:
+      id: transcribe
+      service: editor.transcribe
+      scope: root
+      mode: async_sqs
+      requires:
+      - ingest
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 2
+      type: async_tool
+      tool: transcribe
+      timeout: 15s
+      callback:
+        required: true
+        authenticated: true
+        timeout: 1800s
+      adapter:
+        kind: aws_lambda
+        target: local-process
+        idempotentDispatch: true
+    audio:
+      id: audio
+      service: editor.audio
+      scope: root
+      mode: async_sqs
+      requires:
+      - ingest
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 2
+      type: async_tool
+      tool: audio
+      timeout: 15s
+      callback:
+        required: true
+        authenticated: true
+        timeout: 1800s
+      adapter:
+        kind: aws_lambda
+        target: local-process
+        idempotentDispatch: true
+    visual:
+      id: visual
+      service: editor.visual
+      scope: root
+      mode: async_sqs
+      requires:
+      - ingest
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 2
+      type: async_tool
+      tool: visual
+      timeout: 15s
+      callback:
+        required: true
+        authenticated: true
+        timeout: 1800s
+      adapter:
+        kind: aws_lambda
+        target: local-process
+        idempotentDispatch: true
+    delivery:
+      id: delivery
+      service: editor.delivery
+      scope: root
+      mode: async_sqs
+      requires: &id001
+      - transcribe
+      - audio
+      - visual
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 2
+      type: async_tool
+      tool: delivery
+      timeout: 15s
+      callback:
+        required: true
+        authenticated: true
+        timeout: 1800s
+      adapter:
+        kind: aws_lambda
+        target: local-process
+        idempotentDispatch: true
+    technical:
+      id: technical
+      service: editor.technical
+      scope: root
+      mode: async_sqs
+      requires: *id001
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 2
+      type: async_tool
+      tool: technical
+      timeout: 15s
+      callback:
+        required: true
+        authenticated: true
+        timeout: 1800s
+      adapter:
+        kind: aws_lambda
+        target: local-process
+        idempotentDispatch: true
+    developer-experience:
+      id: developer-experience
+      service: editor.developer-experience
+      scope: root
+      mode: async_sqs
+      requires: *id001
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 2
+      type: async_tool
+      tool: developer-experience
+      timeout: 15s
+      callback:
+        required: true
+        authenticated: true
+        timeout: 1800s
+      adapter:
+        kind: aws_lambda
+        target: local-process
+        idempotentDispatch: true
+    content:
+      id: content
+      service: editor.content
+      scope: root
+      mode: async_sqs
+      requires: *id001
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 2
+      type: async_tool
+      tool: content
+      timeout: 15s
+      callback:
+        required: true
+        authenticated: true
+        timeout: 1800s
+      adapter:
+        kind: aws_lambda
+        target: local-process
+        idempotentDispatch: true
+    consolidate:
+      id: consolidate
+      service: editor.consolidate
+      scope: root
+      mode: sync_lambda
+      requires:
+      - delivery
+      - technical
+      - developer-experience
+      - content
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 2
+    review-ready:
+      id: review-ready
+      service: editor.review-ready
+      scope: root
+      mode: sync_lambda
+      requires:
+      - consolidate
+      terminal: true
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 2

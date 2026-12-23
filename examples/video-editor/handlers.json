@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "handlers": {
+    "editor.ingest": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py"
+      ],
+      "timeoutSeconds": 300
+    },
+    "editor.transcribe": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py",
+        "launch"
+      ],
+      "timeoutSeconds": 300
+    },
+    "editor.audio": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py",
+        "launch"
+      ],
+      "timeoutSeconds": 300
+    },
+    "editor.visual": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py",
+        "launch"
+      ],
+      "timeoutSeconds": 300
+    },
+    "editor.delivery": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py",
+        "launch"
+      ],
+      "timeoutSeconds": 300
+    },
+    "editor.technical": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py",
+        "launch"
+      ],
+      "timeoutSeconds": 300
+    },
+    "editor.developer-experience": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py",
+        "launch"
+      ],
+      "timeoutSeconds": 300
+    },
+    "editor.content": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py",
+        "launch"
+      ],
+      "timeoutSeconds": 300
+    },
+    "editor.consolidate": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py"
+      ],
+      "timeoutSeconds": 300
+    },
+    "editor.review-ready": {
+      "command": [
+        ".env13/bin/python",
+        "handlers/editor.py"
+      ],
+      "timeoutSeconds": 300
+    }
+  }
+}

@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import uuid
+
+parser = argparse.ArgumentParser(description="Start a local Rippflow video review")
+parser.add_argument(
+    "--review-only", action="store_true", help="Skip automatic MP4 export"
+)
+parser.add_argument("videos", nargs="+", type=Path)
+args = parser.parse_args()
+files = []
+for video in args.videos:
+    path = video.expanduser().resolve()
+    if not path.is_file() or path.suffix.lower() not in {".mov", ".mp4", ".mkv"}:
+        parser.error(f"Choose an existing MOV, MP4 or MKV recording: {video}")
+    files.append(str(path))
+
+root = Path(__file__).resolve().parent
+project = "video-" + uuid.uuid4().hex[:12]
+print(f"Starting {project}", flush=True)
+with tempfile.NamedTemporaryFile(mode="w", dir=root, suffix=".local.json") as job:
+    json.dump({"project": project, "files": files}, job)
+    job.flush()
+    result = subprocess.run(
+        [
+            "rippflow",
+            "run",
+            "--project",
+            "rippflow.yaml",
+            "--input",
+            job.name,
+            "--timeout-seconds",
+            "3600",
+        ],
+        cwd=root,
+    )
+if result.returncode:
+    raise SystemExit(result.returncode)
+print(f"Review with .env13/bin/python serve.py {project}")
+if not args.review_only:
+    subprocess.run(
+        [str(root / ".env13/bin/python"), "export-video", project], cwd=root, check=True
+    )

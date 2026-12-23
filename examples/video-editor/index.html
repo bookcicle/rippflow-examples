@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Rippflow • Editorial review</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #101419;
+      color: #eef3f6;
+      font: 15px/1.5 system-ui;
+    }
+    header,
+    section {
+      padding: 18px 3vw;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid #35404b;
+    }
+    strong,
+    h2 {
+      font-weight: 600;
+    }
+    strong {
+      font-size: 19px;
+    }
+    small,
+    time,
+    a,
+    #stats {
+      color: #8ce5c5;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 52% 48%;
+    }
+    section {
+      min-width: 0;
+    }
+    #stage {
+      position: relative;
+    }
+    #mask {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    #renderState {
+      overflow-wrap: anywhere;
+    }
+    video {
+      display: block;
+      width: 100%;
+      background: black;
+      aspect-ratio: 16/9;
+      border-radius: 10px;
+    }
+    input,
+    button,
+    select,
+    a {
+      font: inherit;
+      background: #202831;
+      color: inherit;
+      padding: 7px 10px;
+      border: 1px solid #414c57;
+      border-radius: 6px;
+      margin: 3px;
+      max-width: 100%;
+    }
+    button,
+    a,
+    select {
+      cursor: pointer;
+    }
+    button:hover,
+    a:hover,
+    .on {
+      background: #96e7c9;
+      color: #132c2c;
+    }
+    article {
+      padding: 16px;
+      margin: 12px 0;
+      border-radius: 10px;
+      background: #1a2028;
+      border-left: 3px solid #536173;
+    }
+    article.P0,
+    .P1 {
+      border-color: #ff996d;
+    }
+    p,
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    input[type="number"] {
+      width: 115px;
+    }
+    #rows,
+    #list {
+      overflow: auto;
+      max-height: 62vh;
+    }
+    #rows {
+      max-height: 32vh;
+    }
+    #rows button {
+      display: block;
+      text-align: left;
+      background: none;
+      color: #dae4ee;
+      border: 0;
+    }
+    #rows button:hover {
+      background: #25363c;
+    }
+    #notice,
+    .warning {
+      color: #ffb08d;
+    }
+    #search,
+    .comment {
+      width: 98%;
+    }
+    summary {
+      cursor: pointer;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 12px 0;
+    }
+    @media (max-width: 850px) {
+      main {
+        display: block;
+      }
+      #list {
+        max-height: none;
+      }
+    }
+  </style>
+  <header>
+    <strong>Rippflow / Editorial review</strong><span id="stats"></span
+    ><a href="/approved-edits.json" download>Export approved</a
+    ><span id="notice"></span>
+  </header>
+  <main>
+    <section>
+      <div id="stage">
+        <video id="player" controls preload="metadata"></video
+        ><canvas id="mask" aria-hidden="true"></canvas>
+      </div>
+      <small id="maskHelp"></small>
+      <label
+        >Context ± seconds
+        <input id="pad" type="number" min="0" max="60" value="3"
+      /></label>
+      <details>
+        <summary>Executive summary</summary>
+        <pre id="report"></pre>
+      </details>
+      <h2>Source transcript</h2>
+      <input placeholder="Search narration…" id="search" />
+      <div id="rows"></div>
+    </section>
+    <section>
+      <h2>Proposals</h2>
+      <button id="renderApproved" disabled>Render approved edits</button>
+      <div id="renderState" role="status"></div>
+      <small
+        >New MKV copies • all audio tracks • approved cuts, trims and blurs
+        only</small
+      ><br />
+      <label><input id="privacy" type="checkbox" /> Privacy checks only</label>
+      <label
+        ><input id="cuts" type="checkbox" /> Suggested editorial cuts</label
+      >
+      <div id="cutSummary"></div>
+      <div id="filters">
+        <select id="profile" aria-label="Profile">
+          <option>light</option>
+          <option>balanced</option>
+          <option>concise</option></select
+        ><label
+          ><input id="all" type="checkbox" checked />Show outside profile</label
+        ><br />
+      </div>
+      <div id="list"></div>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      v = $("player"),
+      clock = (n) => new Date(n).toISOString().slice(11, 23);
+    let stop = Infinity,
+      busy = false;
+    function el(parent, tag, text, cls = "") {
+      let e = document.createElement(tag);
+      e.className = cls;
+      e.textContent = text;
+      parent.append(e);
+      return e;
+    }
+    let selectedMask = null;
+    function drawMask() {
+      const canvas = $("mask"),
+        ctx = canvas.getContext("2d");
+      canvas.width = v.clientWidth;
+      canvas.height = v.clientHeight;
+      if (!selectedMask || !v.videoWidth) return;
+      const t = v.currentTime * 1000;
+      if (t < selectedMask.start || t >= selectedMask.end) return;
+      const scale = Math.min(
+        canvas.width / v.videoWidth,
+        canvas.height / v.videoHeight,
+      );
+      const left = (canvas.width - v.videoWidth * scale) / 2,
+        top = (canvas.height - v.videoHeight * scale) / 2;
+      ctx.strokeStyle = "#ffb05e";
+      ctx.lineWidth = 3;
+      ctx.fillStyle = "rgba(255,160,50,.24)";
+      for (const [a, b, x, y, w, h] of selectedMask.parameters.boxes || []) {
+        if (t < a || t >= b) continue;
+        ctx.fillRect(left + x * scale, top + y * scale, w * scale, h * scale);
+        ctx.strokeRect(
+          left + x * scale + 1,
+          top + y * scale + 1,
+          w * scale - 2,
+          h * scale - 2,
+        );
+      }
+    }
+    for (const event of ["seeked", "timeupdate", "loadedmetadata", "pause"])
+      v.addEventListener(event, drawMask);
+    new ResizeObserver(drawMask).observe(v);
+    let joinFrame;
+    function preview(r, context = true, join = false) {
+      cancelAnimationFrame(joinFrame);
+      if (join) {
+        const skip = () => {
+          if (v.currentTime >= r.start / 1000) {
+            v.currentTime = r.end / 1000;
+            return;
+          }
+          joinFrame = requestAnimationFrame(skip);
+        };
+        joinFrame = requestAnimationFrame(skip);
+      }
+      selectedMask = r.action === "BLUR" ? r : null;
+      $("maskHelp").textContent = selectedMask
+        ? "Orange shows the proposed area during the interval. The video is still unedited."
+        : "";
+      drawMask();
+      let p = context ? Math.max(0, +$("pad").value) : 0;
+      if (v.dataset.source !== r.source) {
+        v.src = "/" + r.source + ".mp4";
+        v.dataset.source = r.source;
+      }
+      v.currentTime = Math.max(0, r.start / 1000 - p);
+      if (join)
+        $("maskHelp").textContent =
+          "Join preview skips the proposed interval. Browser seeking is approximate.";
+      stop = context ? r.end / 1000 + p : Infinity;
+      v.play().catch(() => {});
+    }
+    v.ontimeupdate = () => {
+      if (v.currentTime >= stop) {
+        v.pause();
+        stop = Infinity;
+      }
+    };
+    async function init() {
+      let d = await (await fetch("/data")).json(),
+        s = d.state;
+      v.src = "/s1.mp4";
+      v.dataset.source = "s1";
+      $("report").textContent = d.summary;
+      $("profile").value = s.profile;
+      function transcript() {
+        let q = $("search").value.toLowerCase();
+        $("rows").replaceChildren();
+        for (let r of d.rows)
+          if (r.text.toLowerCase().includes(q)) {
+            let b = el($("rows"), "button", "");
+            el(b, "time", r.source + " " + clock(r.start) + "  ");
+            el(b, "span", r.text);
+            b.onclick = () => preview(r, false);
+          }
+      }
+      $("search").oninput = transcript;
+      transcript();
+      const privacy = $("privacy"),
+        cuts = $("cuts");
+      function viewFromHash() {
+        privacy.checked = location.hash === "#privacy";
+        cuts.checked = location.hash === "#cuts";
+      }
+      viewFromHash();
+      for (let box of [privacy, cuts])
+        box.onchange = () => {
+          history.replaceState(
+            null,
+            "",
+            box.checked ? "#" + box.id : location.pathname,
+          );
+          viewFromHash();
+          render();
+        };
+      window.addEventListener("hashchange", () => {
+        viewFromHash();
+        render();
+      });
+      const renderButton = $("renderApproved");
+      function selected() {
+        return d.items.filter(
+          (e) =>
+            ["CUT", "TRIM", "BLUR"].includes(e.action) &&
+            s.changes[e.id]?.status === "approved",
+        );
+      }
+      let rendering = false;
+      async function progress() {
+        try {
+          let state = await (
+            await fetch("/render", { cache: "no-store" })
+          ).json();
+          rendering = !!state.busy;
+          $("renderState").textContent =
+            state.status === "Idle"
+              ? ""
+              : state.status + " " + (state.folder || "");
+          renderButton.disabled = rendering || !selected().length;
+          if (rendering) setTimeout(progress, 3000);
+        } catch {
+          $("renderState").textContent =
+            "Unable to read render status. Reload.";
+        }
+      }
+      renderButton.onclick = async () => {
+        let masks = selected();
+        if (!masks.length || busy || rendering) return;
+        let summary = masks
+          .map(
+            (e) =>
+              e.action +
+              " " +
+              e.source +
+              " " +
+              clock(s.changes[e.id].start) +
+              "–" +
+              clock(s.changes[e.id].end) +
+              " " +
+              e.reason,
+          )
+          .join("\n");
+        if (
+          !confirm(
+            "Render these " +
+              masks.length +
+              " approved edits to new local MKV files? Other suggestions are excluded. Review the result before sharing.\n\n" +
+              summary,
+          )
+        )
+          return;
+        renderButton.disabled = true;
+        const response = await fetch("/render", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            revision: s.revision,
+            version: s.version,
+            ids: masks.map((e) => e.id).sort(),
+          }),
+        });
+        if (!response.ok) {
+          $("renderState").textContent =
+            "Render blocked. Reload and verify approved time ranges and mask positions.";
+          renderButton.disabled = false;
+          return;
+        }
+        progress();
+      };
+      progress();
+      let filters = [
+        (e) => !cuts.checked || e.reviewers.includes("editorial"),
+        (e) => !privacy.checked || e.priority === "P0" || e.action === "BLUR",
+      ];
+      for (let [name, values, get] of [
+        [
+          "Action",
+          [...new Set(d.items.map((e) => e.action))],
+          (e) => [e.action],
+        ],
+        ["Priority", ["P0", "P1", "P2", "P3"], (e) => [e.priority]],
+        [
+          "Reviewer",
+          [...new Set(d.items.flatMap((e) => e.reviewers))],
+          (e) => e.reviewers,
+        ],
+        [
+          "Confidence",
+          ["≥80%", "50–79%", "<50%"],
+          (e) => [
+            e.confidence >= 0.8
+              ? "≥80%"
+              : e.confidence >= 0.5
+                ? "50–79%"
+                : "<50%",
+          ],
+        ],
+        ["Decision", ["pending", "approved", "rejected"], (e) => [e.status]],
+      ]) {
+        let sel = el($("filters"), "select", "");
+        sel.setAttribute("aria-label", name);
+        el(sel, "option", name).value = "";
+        for (let val of values) el(sel, "option", val);
+        filters.push((e) => !sel.value || get(e).includes(sel.value));
+        sel.onchange = render;
+      }
+      async function save(next) {
+        if (rendering) {
+          $("notice").textContent = "Decisions locked while rendering.";
+          return;
+        }
+        if (busy) return;
+        busy = true;
+        $("notice").textContent = "Saving…";
+        try {
+          let res = await fetch("/save", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(next),
+          });
+          if (!res.ok) throw Error();
+          s = await res.json();
+          $("notice").textContent = "Saved locally";
+          render();
+        } catch {
+          $("notice").textContent =
+            "Not saved. Check bounds, split words or overlaps. Reload if another tab saved changes.";
+        } finally {
+          busy = false;
+          $("profile").value = s.profile;
+        }
+      }
+      $("profile").onchange = () => save({ ...s, profile: $("profile").value });
+      $("all").onchange = render;
+      function render() {
+        renderButton.disabled = rendering || !selected().length;
+        renderButton.textContent =
+          "Render approved edits (" + selected().length + ")";
+        let items = d.items.map((e) => ({ ...e, ...s.changes[e.id] })),
+          ids = new Set(d[s.profile].ids),
+          end = {},
+          duration = d.m.duration;
+        for (let e of [...items].sort((a, b) => a.start - b.start))
+          if (
+            ["CUT", "TRIM"].includes(e.action) &&
+            (e.status === "approved" ||
+              (ids.has(e.id) && e.status === "pending"))
+          ) {
+            duration -= Math.max(
+              0,
+              e.end - Math.max(e.start, end[e.source] || 0),
+            );
+            end[e.source] = Math.max(e.end, end[e.source] || 0);
+          }
+        $("stats").textContent =
+          clock(d.m.duration) +
+          " → " +
+          clock(duration) +
+          " estimated · " +
+          items.filter((e) => e.priority === "P0" && e.status !== "rejected")
+            .length +
+          " privacy holds · " +
+          items.filter((e) => e.status === "approved").length +
+          " approved";
+        const proposed = items.filter(
+          (e) => e.reviewers.includes("editorial") && e.status !== "rejected",
+        );
+        function remaining(rows) {
+          let total = d.m.duration,
+            last = {};
+          for (let e of [...rows].sort((a, b) => a.start - b.start)) {
+            if (!["CUT", "TRIM"].includes(e.action)) continue;
+            total -= Math.max(
+              0,
+              e.end - Math.max(e.start, last[e.source] || 0),
+            );
+            last[e.source] = Math.max(e.end, last[e.source] || 0);
+          }
+          return clock(total);
+        }
+        $("cutSummary").textContent =
+          (cuts.checked
+            ? proposed.length +
+              " editorial cuts → " +
+              remaining(proposed) +
+              " if accepted. "
+            : "") +
+          "Approved timeline → " +
+          remaining(items.filter((e) => e.status === "approved"));
+        $("list").replaceChildren();
+        for (let e of items) {
+          if (
+            !filters.every((f) => f(e)) ||
+            (!$("all").checked && !ids.has(e.id))
+          )
+            continue;
+          let a = el($("list"), "article", "", e.priority);
+          a.id = e.id;
+          el(
+            a,
+            "small",
+            e.priority +
+              "  /  " +
+              e.reviewers.join(", ") +
+              "  /  " +
+              Math.round(e.confidence * 100) +
+              "%  ·  " +
+              (ids.has(e.id) ? s.profile : "outside profile"),
+          );
+          el(a, "h2", e.action + " · " + e.status);
+          el(
+            a,
+            "button",
+            "▶ " + e.source + " " + clock(e.start) + " – " + clock(e.end),
+          ).onclick = () => preview(e);
+          el(a, "p", e.evidence.join(" · "));
+          if (Object.keys(e.parameters).length)
+            el(
+              a,
+              "small",
+              Object.entries(e.parameters)
+                .filter(([k]) => k !== "boxes")
+                .map(([k, v]) =>
+                  k === "region"
+                    ? v
+                    : k === "ocrSamples"
+                      ? v + " matching OCR samples"
+                      : k === "checkMotion"
+                        ? "Track moving content"
+                        : k + " " + v,
+                )
+                .join(" · "),
+            );
+          if (["CUT", "TRIM"].includes(e.action))
+            el(a, "button", "Preview join").onclick = () =>
+              preview(e, true, true);
+          if (e.excerpt) el(a, "p", "“" + e.excerpt + "”");
+          let overlaps = items.filter(
+            (x) =>
+              x.id !== e.id &&
+              !(
+                [x.action, e.action].includes("BLUR") &&
+                [x.action, e.action].every((op) =>
+                  ["BLUR", "CUT", "TRIM"].includes(op),
+                )
+              ) &&
+              x.source === e.source &&
+              x.start < e.end &&
+              x.end > e.start &&
+              x.status !== "rejected",
+          );
+          if (overlaps.length) {
+            let w = el(
+              a,
+              "div",
+              "Overlaps " + overlaps.length + " · ",
+              "warning",
+            );
+            for (let x of overlaps.slice(0, 4)) {
+              let b = el(w, "button", x.action + " " + clock(x.start));
+              b.onclick = () => {
+                preview(x);
+                $(x.id)?.scrollIntoView({ block: "center" });
+              };
+            }
+          }
+          function field(label, val, type) {
+            let l = el(a, "label", label),
+              i = el(l, "input", "");
+            i.type = type;
+            i.value = val;
+            return i;
+          }
+          let start = field("In ms ", e.start, "number"),
+            end = field("Out ms ", e.end, "number"),
+            comment = field("Comment ", e.comment || "", "text");
+          comment.className = "comment";
+          if (e.action === "BLUR") {
+            const original = d.items.find((x) => x.id === e.id);
+            start.min = original.start;
+            end.max = original.end;
+            el(
+              a,
+              "small",
+              " Preview the orange area before approving. Times can only be shortened. ",
+            );
+          }
+          for (let [label, status] of [
+            ["Approve", "approved"],
+            ["Reject", "rejected"],
+            ["Reset", "pending"],
+            ["Save", e.status],
+          ]) {
+            el(
+              a,
+              "button",
+              label,
+              status === e.status && label !== "Save" ? "on" : "",
+            ).onclick = () =>
+              save({
+                ...s,
+                changes: {
+                  ...s.changes,
+                  [e.id]: {
+                    start: +start.value,
+                    end: +end.value,
+                    comment: comment.value,
+                    status,
+                  },
+                },
+              });
+          }
+        }
+      }
+      render();
+    }
+    init().catch(() => {
+      $("notice").textContent =
+        "Unable to open review. Reload after workflow completes.";
+    });
+  </script>
+</html>

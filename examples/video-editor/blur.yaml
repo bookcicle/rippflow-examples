@@ -1,0 +1,9 @@
+apiVersion: rippflow.dev/v1
+name: approved-video-blur
+workflow: workflows/blur.yaml
+handlers: blur-handlers.json
+catalog: installed-groups.json
+artifacts:
+  mask.approval: handlers/blur.py
+  mask.blur: handlers/editor.py
+  mask.verify: handlers/blur.py

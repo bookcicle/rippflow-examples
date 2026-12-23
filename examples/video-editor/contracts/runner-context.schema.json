@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RunnerContext v1",
+  "type": "object",
+  "required": [
+    "tenantId",
+    "requestId",
+    "correlationId",
+    "phase",
+    "service"
+  ],
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "requestId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string"
+    },
+    "phase": {
+      "type": "string"
+    },
+    "service": {
+      "type": "string"
+    },
+    "shard": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "inputPointer": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "options": {},
+    "loopCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "rerun": {
+      "type": "boolean"
+    },
+    "payload": {},
+    "replayContext": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Optional deterministic replay context injected by dpv=3 replayable runners (>=1.11.0 with replayable-execution-v1).",
+      "properties": {
+        "durabilityMode": {
+          "enum": [
+            "durable",
+            "replayable"
+          ]
+        },
+        "replayGeneration": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "anchorStep": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "anchorTimestampMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "deterministicSeedHex": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "logicalOperationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isReplay": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

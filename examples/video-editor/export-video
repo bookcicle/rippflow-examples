@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Build a separate private viewing copy without changing review decisions."""
+
+import argparse
+import os
+import re
+import subprocess
+import uuid
+from pathlib import Path
+
+from handlers.blur import plan
+from handlers.delivery import deliver
+from handlers.editor import digest, read, write
+
+parser = argparse.ArgumentParser()
+parser.add_argument("project")
+project = parser.parse_args().project
+if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", project):
+    parser.error("Invalid project")
+os.chdir(Path(__file__).resolve().parent)
+os.umask(0o077)
+output = Path("runs") / project / "output"
+state = read(output / "edits/decisions.json")
+job = plan(output, state["revision"], state["version"], auto=True)
+request = dict(
+    project=project,
+    job=uuid.uuid4().hex,
+    auto=True,
+    revision=state["revision"],
+    version=state["version"],
+    snapshot=digest(job),
+)
+folder = output / "renders" / request["job"]
+folder.mkdir(parents=True)
+write(folder / "request.json", request)
+print("Exporting to", folder.resolve(), flush=True)
+with (folder / "rippflow.json").open("xb") as report:
+    subprocess.run(
+        [
+            "rippflow",
+            "run",
+            "--project",
+            "blur.yaml",
+            "--input",
+            str(folder / "request.json"),
+            "--timeout-seconds",
+            "7500",
+            "--json",
+        ],
+        stdout=report,
+        check=True,
+    )
+if (
+    read(folder / "rippflow.json")["status"] != "completed"
+    or read(folder / "verified.json") != job
+):
+    raise SystemExit("Export verification failed")
+for path in deliver(folder):
+    print("Watch", path)
+    thumbnail = path.with_suffix(".thumbnail.jpg")
+    if thumbnail.exists():
+        print("Suggested thumbnail", thumbnail)
+    else:
+        print("Thumbnail skipped. Check ImageMagick RSVG support.")
+    print("Suggested YouTube title", path.with_suffix(".title.txt"))
+    print("YouTube description", path.with_suffix(".description.txt"))
+    chapters = path.with_suffix(".chapters.txt")
+    if chapters.exists():
+        print("YouTube chapters", chapters)
+    else:
+        print("Not enough chapter breaks. Review manually.")

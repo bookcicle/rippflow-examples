@@ -1,0 +1,63 @@
+apiVersion: rippflow.dev/v1
+kind: Workflow
+defaultGroup: python-heavy
+handlers:
+  mask.approval:
+    runtime: python
+    runtimeVersion: '3.13'
+  mask.blur:
+    runtime: python
+    runtimeVersion: '3.13'
+  mask.verify:
+    runtime: python
+    runtimeVersion: '3.13'
+workflow:
+  name: approved-video-blur
+  version: 1.0.0
+  phases:
+    approval:
+      id: approval
+      service: mask.approval
+      scope: root
+      mode: sync_lambda
+      requires: []
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 1
+    blur:
+      id: blur
+      service: mask.blur
+      scope: root
+      mode: async_sqs
+      requires:
+      - approval
+      terminal: false
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 1
+      type: async_tool
+      tool: blur
+      timeout: 15s
+      callback:
+        required: true
+        authenticated: true
+        timeout: 7200s
+      adapter:
+        kind: aws_lambda
+        target: local-process
+        idempotentDispatch: true
+    verify:
+      id: verify
+      service: mask.verify
+      scope: root
+      mode: sync_lambda
+      requires:
+      - blur
+      terminal: true
+      outcomes: {}
+      sla:
+        timeout_secs: 300
+        max_attempts: 1

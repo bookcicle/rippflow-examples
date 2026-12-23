@@ -1,0 +1,1 @@
+{"schemaVersion":1,"cases":[{"name":"speech","input":"input.json","expectFailure":false,"invocations":10},{"name":"corrupt","input":"tests/workflow_tests/mismatch.json","expectFailure":true,"errorContains":"exited"}]}
