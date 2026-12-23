@@ -1,7 +1,7 @@
 # Polyglot Pipeline (Rust + Python + Node.js + Java)
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Intermediate** · 10–20 min · Local walkthrough
 
 **Goal** — Pass one request through four runtimes.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Cargo · Python 3 · Node.js · JDK 21+
 
-First command from the repository root with prerequisites installed
+**Run locally** from the repository root
 
 ```sh
 cargo build --locked --target-dir target --bin rust-example-handler && javac examples/java/RippflowHandler.java && rippflow dev examples/polyglot/polyglot.workflow.json --handlers examples/polyglot/polyglot.handlers.json --shards stmt-jan.pdf,stmt-feb.pdf

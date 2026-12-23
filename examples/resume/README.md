@@ -1,15 +1,15 @@
 # Résumé Analysis DAG
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Starter** · About 5 min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Starter** · 5 min · Local walkthrough
 
-**Goal** — Join eight phases at finalize-resume-analysis.
+**Goal** — Combine parallel résumé checks into one result.
 
 **Flow** — Start → parallel analysis → finalize
 
 **Requirements** — Python 3
 
-First command from the repository root with prerequisites installed
+**Run locally** from the repository root
 
 ```sh
 rippflow dev examples/resume/resume.workflow.json --handlers examples/resume/resume.handlers.json

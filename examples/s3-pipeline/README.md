@@ -1,7 +1,7 @@
 # Rippflow S3 pull → mutate → push pipeline example
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Intermediate** · About 10–20 min · Live use may incur provider charges
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Intermediate** · 10–20 min · Live use may incur provider charges
 
 **Goal** — Validate a three-phase object pipeline.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python · AWS for live calls
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 rippflow validate examples/s3-pipeline/workflow.yaml --handlers examples/s3-pipeline/handlers.json

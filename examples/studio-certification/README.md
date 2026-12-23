@@ -1,7 +1,7 @@
 # Bookcicle Studio App Release Certification (WASI 0.2 / `wasm-micro`)
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Advanced** · About 30+ min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Advanced** · 30+ min · Local walkthrough
 
 **Goal** — Produce a release verdict across eight phases.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — WASI 0.2 runtime
 
-First command from the repository root with prerequisites installed
+**Run locally** from the repository root
 
 ```sh
 rippflow dev examples/studio-certification/workflow.json --handlers examples/studio-certification/handlers.json --input examples/studio-certification/input.json

@@ -1,7 +1,7 @@
 # Slim launchers and local callbacks
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Intermediate** · 10–20 min · Local walkthrough
 
 **Goal** — Resume after both local callbacks arrive.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python 3
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 rippflow validate --project examples/local-async-tools/rippflow.yaml --json

@@ -1,7 +1,7 @@
 # Rippflow Local Parity & Durable Automation Reference Suite (`RF-LOCAL-PARITY-01`)
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Advanced** · About 30+ min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Advanced** · 30+ min · Local walkthrough
 
 **Goal** — Compare success, failure and recovery across seven cases.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — WASI 0.2 runtime
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 rippflow validate examples/local-parity-reference/01-invoice-processing/workflow.yaml --handlers examples/local-parity-reference/01-invoice-processing/handlers.json --json

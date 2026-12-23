@@ -1,7 +1,7 @@
 # Authenticated Async Callback Adapter (`examples/async-callback`)
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Starter** · About 5 min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Starter** · 5 min · Local walkthrough
 
 **Goal** — Run the callback tests locally.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python 3
 
-First command from the repository root with prerequisites installed
+**Run the tests** from the repository root
 
 ```sh
 python3 -m unittest discover -s examples/async-callback -p 'test_*.py'

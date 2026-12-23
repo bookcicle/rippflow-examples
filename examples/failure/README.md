@@ -1,7 +1,7 @@
 # Failure & Retry Semantics
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Starter** · About 5 min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Starter** · 5 min · Local walkthrough
 
 **Goal** — Recover one item and observe a fatal crash separately.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python 3
 
-First command from the repository root with prerequisites installed
+**Run locally** from the repository root
 
 ```sh
 rippflow dev examples/failure/failure.workflow.json --handlers examples/failure/failure.handlers.json --shards ok-item.bin,recoverable-item.bin

@@ -1,7 +1,7 @@
 # Read an order with an approved IAM role
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Intermediate** · About 10–20 min · Live use may incur provider charges
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Intermediate** · 10–20 min · Live use may incur provider charges
 
 **Goal** — Validate phase-specific permissions.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — CLI · AWS for live calls
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 rippflow validate examples/scoped-iam/workflow.yaml

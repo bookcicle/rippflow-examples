@@ -294,7 +294,7 @@
     "requirements": "Python 3",
     "access": "Local walkthrough",
     "flow": "Start → parallel analysis → finalize",
-    "result": "Join eight phases at finalize-resume-analysis",
+    "result": "Combine parallel résumé checks into one result",
     "customize": "Add a branch before the join",
     "next": "failure",
     "command": "rippflow dev examples/resume/resume.workflow.json --handlers examples/resume/resume.handlers.json",

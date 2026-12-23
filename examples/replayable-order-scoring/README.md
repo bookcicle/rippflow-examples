@@ -1,7 +1,7 @@
 # Replayable Order Scoring (`dpv = 3`, `1.11.0+` Capability-Gated)
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Advanced** · About 30+ min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Advanced** · 30+ min · Local walkthrough
 
 **Goal** — Validate replay settings for a diamond workflow.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — 1.11.0+ · replayable-execution-v1
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 rippflow --installation-version 1.11.0 validate examples/replayable-order-scoring/workflow.yaml --handlers examples/replayable-order-scoring/handlers.json --json

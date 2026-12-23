@@ -1,7 +1,7 @@
 # Scheduled Overnight Repo Hygiene & Dependency Upgrader (`rippflow-nightwatch`)
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Advanced** · About 30+ min · Live use may incur provider charges
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Advanced** · 30+ min · Live use may incur provider charges
 
 **Goal** — Check repository health overnight.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python · Git · live integrations need accounts
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 rippflow validate examples/nightwatch/workflow.yaml --handlers examples/nightwatch/handlers.json

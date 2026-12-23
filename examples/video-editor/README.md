@@ -1,7 +1,7 @@
 # Rippflow video editor
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Advanced** · About 30+ min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Advanced** · 30+ min · Local walkthrough
 
 **Goal** — Produce a private MP4 and draft description.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Linux · Python 3.13 · FFmpeg · local model
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 (cd examples/video-editor && rippflow validate --project rippflow.yaml --json)
