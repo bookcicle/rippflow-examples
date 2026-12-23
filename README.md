@@ -1,5 +1,7 @@
 # Rippflow automation examples
 
+[Start here](#start-here) · [Choose a learning path](#choose-a-learning-path) · [Business workflows](#business-workflows) · [Browse by capability](#explore-by-capability) · [All guides by difficulty](examples/README.md#all-guides)
+
 Run your first workflow locally with the [Rippflow CLI](https://rippflow.bookcicle.com) and Python 3. No account is needed for Hello.
 
 ```sh
@@ -13,7 +15,7 @@ Look for `Completed hello-docs` and two handler invocations.
 ## Start here
 
 1. [Hello world](examples/hello/README.md) — Complete two handler calls.
-2. [Analyze a résumé](examples/resume/README.md) — Join eight phases at finalize-resume-analysis.
+2. [Analyze a résumé](examples/resume/README.md) — Combine parallel résumé checks into one result.
 3. [Recover from a worker failure](examples/failure/README.md) — Recover one item and observe a fatal crash separately.
 4. [Verify a callback](examples/async-callback/README.md) — Run the callback tests locally.
 
@@ -28,6 +30,44 @@ Look for `Completed hello-docs` and two handler invocations.
 | [Review pull requests](examples/pr-pipeline/README.md) | Route unresolved work to a reviewer | Python · GitHub identities · AI provider |
 | [Coordinate releases](examples/release-train/README.md) | Coordinate version changes across repositories | Python · GitHub · optional cloud services |
 | [Reconcile statements](examples/fintech-reconciliation/README.md) | Repeat extraction only for stmt-feb.pdf | Python 3 · simulated statements |
+
+## Choose a learning path
+
+Pick a goal and follow the links from left to right.
+
+**Edit recordings** — Try simulated clips before processing an OBS recording.
+
+[Process video segments](examples/media/README.md) → [Edit an OBS recording](examples/video-editor/README.md)
+
+**Build an AI review process** — Wait for workers, compare their results and require approval.
+
+[Wait for external work](examples/local-async-tools/README.md) → [Compare model reviews](examples/multi-model-review/README.md) → [Research with a budget](examples/async-research-agent/README.md)
+
+**Maintain a codebase** — Schedule maintenance, review changes and coordinate releases.
+
+[Schedule repository upkeep](examples/nightwatch/README.md) → [Review pull requests](examples/pr-pipeline/README.md) → [Coordinate releases](examples/release-train/README.md)
+
+**Process data safely** — Retry a single statement before connecting a storage service.
+
+[Reconcile statements](examples/fintech-reconciliation/README.md) → [Scope AWS permissions](examples/scoped-iam/README.md) → [Transform an S3 object](examples/s3-pipeline/README.md)
+
+**Run your own code** — Compare native language handlers with portable WASM.
+
+[Connect four languages](examples/polyglot/README.md) → [Process sensor readings](examples/edge-native/README.md) → [Check a desktop release](examples/studio-certification/README.md)
+
+## Business workflows
+
+Use local fixtures without cloud credentials. Each guide includes a prompt you can adapt and commands to try.
+
+| Task | What to look for |
+| --- | --- |
+| [Process invoices](examples/local-parity-reference/01-invoice-processing/README.md) | Catch duplicates and require approval for large payments. |
+| [Assess insurance claims](examples/local-parity-reference/02-insurance-claims/README.md) | Combine damage and fraud checks before deciding a claim. |
+| [Review contracts](examples/local-parity-reference/03-legal-document-review/README.md) | Redact sensitive data and route clauses to a reviewer. |
+| [Enrich data with AI](examples/local-parity-reference/04-ai-enrichment-pipeline/README.md) | Respect rate limits and switch providers after throttling. |
+| [Onboard customers](examples/local-parity-reference/05-customer-onboarding/README.md) | Undo workspace setup if identity verification fails. |
+| [Schedule reports](examples/local-parity-reference/06-recurring-operational-reporting/README.md) | Collect regional results and recover a missed schedule. |
+| [Simulate a million submissions](examples/local-parity-reference/07-production-scale-simulation/README.md) | Compare quotas and worker capacity with simulated traffic. |
 
 ## Explore by capability
 

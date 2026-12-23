@@ -1,7 +1,7 @@
 # Rippflow Chat Agent Plugins
 
 <!-- catalog:start -->
-[All examples](../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+[All guides](../examples/README.md#all-guides) · [By capability](../README.md#explore-by-capability) · **Intermediate** · 10–20 min · Local walkthrough
 
 **Goal** — Explore local tools, viewers and dashboards.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python 3 · runtime varies by plugin
 
-First command from the repository root with prerequisites installed
+**Run the tests** from the repository root
 
 ```sh
 python3 -m unittest discover -s plugins

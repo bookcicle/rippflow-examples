@@ -1,7 +1,7 @@
 # Multi-Repo Release & Sync Train (`local` + `cloud`)
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Advanced** · About 30+ min · Live use may incur provider charges
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Advanced** · 30+ min · Live use may incur provider charges
 
 **Goal** — Coordinate version changes across repositories.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python · GitHub · optional cloud services
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 rippflow validate examples/release-train/workflow.yaml --handlers examples/release-train/handlers.json

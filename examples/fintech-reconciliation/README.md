@@ -1,7 +1,7 @@
 # FinTech Statement Reconciliation
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Intermediate** · 10–20 min · Local walkthrough
 
 **Goal** — Repeat extraction only for stmt-feb.pdf.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python 3 · simulated statements
 
-First command from the repository root with prerequisites installed
+**Run locally** from the repository root
 
 ```sh
 rippflow dev examples/fintech-reconciliation/workflow.json --handlers examples/fintech-reconciliation/handlers.json --shards stmt-jan.pdf,stmt-feb.pdf

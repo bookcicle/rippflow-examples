@@ -1,7 +1,7 @@
 # Bounded Multi-Model Build & Review Workflow
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Intermediate** · 10–20 min · Local walkthrough
 
 **Goal** — Collect independent reviews before a human gate.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python 3 · local fixtures
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 rippflow validate --project examples/multi-model-review/rippflow.yaml --json

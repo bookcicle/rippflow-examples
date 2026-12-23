@@ -1,7 +1,7 @@
 # Durable Asynchronous AI Research Agent (`RF-AGENT-03`)
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Intermediate** · 10–20 min · Local walkthrough
 
 **Goal** — Validate research budget and duration controls.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — CLI · simulated research
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 rippflow controls validate examples/async-research-agent/workflow.yaml --json

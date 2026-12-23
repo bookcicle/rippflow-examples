@@ -1,7 +1,7 @@
 # Rippflow Multi-Repo AI Feature & Dual-Identity PR Review Pipeline
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Advanced** · About 30+ min · Live use may incur provider charges
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Advanced** · 30+ min · Live use may incur provider charges
 
 **Goal** — Route unresolved work to a reviewer.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python · GitHub identities · AI provider
 
-First command from the repository root with prerequisites installed
+**Validate the configuration** from the repository root
 
 ```sh
 rippflow validate examples/pr-pipeline/workflow.yaml --handlers examples/pr-pipeline/handlers.json

@@ -1,7 +1,7 @@
 # Native edge examples
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Intermediate** · 10–20 min · Local walkthrough
 
 **Goal** — Run native sensor, vision and document handlers.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Rust · Cargo
 
-First command from the repository root with prerequisites installed
+**Build the handlers** from the repository root
 
 ```sh
 cargo build --locked --target-dir target -p rippflow-edge-example-handler

@@ -1,7 +1,7 @@
 # Media Segment Transcoder
 
 <!-- catalog:start -->
-[All examples](../../README.md) · **Intermediate** · About 10–20 min · Local walkthrough
+[All guides](../../examples/README.md#all-guides) · [By capability](../../README.md#explore-by-capability) · **Intermediate** · 10–20 min · Local walkthrough
 
 **Goal** — Reprocess scene-02.mp4 before assembling the playlist.
 
@@ -9,7 +9,7 @@
 
 **Requirements** — Python 3 · simulated media
 
-First command from the repository root with prerequisites installed
+**Run locally** from the repository root
 
 ```sh
 rippflow dev examples/media/media.workflow.json --handlers examples/media/media.handlers.json --shards scene-01.mp4,scene-02.mp4
