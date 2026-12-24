@@ -1,0 +1,24 @@
+schemaVersion: "1.0.0"
+target: step-functions
+workflow: image-classification-routing
+handlers:
+  catalog-publisher:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:catalog-publisher
+    envelope: payload_only
+  image-classifier:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:image-classifier
+    envelope: payload_only
+  moderation-quarantine:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:moderation-quarantine
+    envelope: payload_only
+infrastructure:
+  stackNamePrefix: customer-workflow
+  logLevel: ERROR
+  includeExecutionDataInLogs: false
+  logRetentionDays: 30
+  enableXrayTracing: false
+  publishVersionAndAlias: true
+  aliasName: live

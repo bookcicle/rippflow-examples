@@ -1,0 +1,24 @@
+schemaVersion: "1.0.0"
+target: step-functions
+workflow: lambda-ai-processing
+handlers:
+  bedrock-inference-lambda:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:bedrock-inference-lambda
+    envelope: payload_only
+  pii-redactor:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:pii-redactor
+    envelope: payload_only
+  safety-verifier:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:safety-verifier
+    envelope: payload_only
+infrastructure:
+  stackNamePrefix: customer-workflow
+  logLevel: ERROR
+  includeExecutionDataInLogs: false
+  logRetentionDays: 30
+  enableXrayTracing: false
+  publishVersionAndAlias: true
+  aliasName: live

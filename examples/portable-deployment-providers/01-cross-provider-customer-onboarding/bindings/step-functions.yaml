@@ -1,0 +1,12 @@
+schemaVersion: "1.0.0"
+target: step-functions
+handlers:
+  onboarding.validate:
+    kind: aws_lambda_arn
+    functionArn: "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:customer-onboarding-validate"
+  onboarding.provision:
+    kind: aws_lambda_arn
+    functionArn: "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:customer-onboarding-provision"
+  onboarding.welcome_email:
+    kind: aws_lambda_arn
+    functionArn: "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:customer-onboarding-welcome-email"

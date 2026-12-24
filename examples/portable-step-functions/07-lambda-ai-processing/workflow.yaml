@@ -1,0 +1,26 @@
+version: "1.0"
+name: "lambda-ai-processing"
+phases:
+  redact_pii:
+    service: "pii-redactor"
+    scope: "root"
+    sla:
+      timeout_secs: 15
+      max_attempts: 2
+  invoke_model:
+    service: "bedrock-inference-lambda"
+    scope: "root"
+    requires: ["redact_pii"]
+    sla:
+      timeout_secs: 60
+      max_attempts: 3
+      initial_interval: "2s"
+      max_interval: "20s"
+      backoff: "exponential"
+  verify_safety:
+    service: "safety-verifier"
+    scope: "root"
+    requires: ["invoke_model"]
+    sla:
+      timeout_secs: 15
+      max_attempts: 2

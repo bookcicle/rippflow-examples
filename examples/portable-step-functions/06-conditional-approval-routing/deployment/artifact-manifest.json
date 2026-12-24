@@ -1,0 +1,132 @@
+{
+  "schemaVersion": "1.0.0",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "workflowName": "conditional-approval-routing",
+  "workflowVersion": "1.0",
+  "sourceDigestSha256": "b594a672b64c70fd3d821078714809820e3b55c98e3c84f6abe1d4d2df1d33bf",
+  "bindingsDigestSha256": "3ba6db4942dfeb9d51a113015aeb4fc3ebccc90bc3487ede04a742051ee42ed7",
+  "artifacts": [
+    {
+      "relativePath": ".github/workflows/deploy.yml",
+      "mediaType": "application/yaml",
+      "ownership": "rippflow_generated",
+      "sha256": "bfbe5642ba980748db840149c706ce49eb2a63b2bd3af7136438b4ee055062d3",
+      "sizeBytes": 3740,
+      "description": "GitHub Actions OIDC-authenticated dev -> test -> protected production CloudFormation deployment workflow"
+    },
+    {
+      "relativePath": ".github/workflows/validate.yml",
+      "mediaType": "application/yaml",
+      "ownership": "rippflow_generated",
+      "sha256": "a28757976ada5c3f80236bdc23502974ad297d691b7b1650bfe66590850c18e6",
+      "sizeBytes": 656,
+      "description": "GitHub Actions PR/push validation workflow (never deploys production on PR)"
+    },
+    {
+      "relativePath": "README.md",
+      "mediaType": "text/markdown",
+      "ownership": "rippflow_generated",
+      "sha256": "d3a807c95f41ee9b679b0d02864b2f89d8da026be47e0ab620c7d5ad16f7434e",
+      "sizeBytes": 2649,
+      "description": "Complete customer deployment, OIDC CI setup, regeneration, and cleanup guide"
+    },
+    {
+      "relativePath": "bindings/example.yaml",
+      "mediaType": "application/yaml",
+      "ownership": "customer_owned_source",
+      "sha256": "59ffddd36afa9b41a89ef258ecd3e6a96cc1646cb6d834c3f05dc26ada8aa0d5",
+      "sizeBytes": 757,
+      "description": "Reference target handler bindings configuration (customer-owned)"
+    },
+    {
+      "relativePath": "compatibility.json",
+      "mediaType": "application/json",
+      "ownership": "rippflow_generated",
+      "sha256": "f3a0bde7dcef36b6daee2d73841ec8ba41b506361ae2d0500f336d319ba43374",
+      "sizeBytes": 11637,
+      "description": "Target compatibility report and feature classifications"
+    },
+    {
+      "relativePath": "handlers/README.md",
+      "mediaType": "text/markdown",
+      "ownership": "customer_handler_implementation",
+      "sha256": "7c9a03bb2a411f2e8982e9e57caf3e2e11698f11bb6bedc6fb5b0c07b4791d00",
+      "sizeBytes": 329,
+      "description": "Customer-maintained handler directory guide (never overwritten)"
+    },
+    {
+      "relativePath": "parameters/dev.json",
+      "mediaType": "application/json",
+      "ownership": "environment_configuration",
+      "sha256": "7f89b7a098487c9b91530555b293186086b8dcd04f9e1620cb23133c7a02be7f",
+      "sizeBytes": 857,
+      "description": "Customer-owned CloudFormation parameters for 'dev' environment (preserved on regenerate)"
+    },
+    {
+      "relativePath": "parameters/prod.json",
+      "mediaType": "application/json",
+      "ownership": "environment_configuration",
+      "sha256": "c1665f5683e3960f890d4c27c3accc0edc6da17a1c9b5c7886197fc4bb7a68af",
+      "sizeBytes": 858,
+      "description": "Customer-owned CloudFormation parameters for 'prod' environment (preserved on regenerate)"
+    },
+    {
+      "relativePath": "parameters/test.json",
+      "mediaType": "application/json",
+      "ownership": "environment_configuration",
+      "sha256": "5fc44c10c1130ed2500e018823940654da7231ff794e8c2141d55bd95e85a257",
+      "sizeBytes": 858,
+      "description": "Customer-owned CloudFormation parameters for 'test' environment (preserved on regenerate)"
+    },
+    {
+      "relativePath": "scripts/deploy-stack.sh",
+      "mediaType": "application/x-sh",
+      "ownership": "rippflow_generated",
+      "sha256": "6a1530fa52b612b09f5adadf79c07edde94311acdd411b8dee384910d22200c9",
+      "sizeBytes": 2367,
+      "description": "Standalone AWS CloudFormation Change Set deployment script (zero Rippflow dependency)"
+    },
+    {
+      "relativePath": "scripts/validate-offline.sh",
+      "mediaType": "application/x-sh",
+      "ownership": "rippflow_generated",
+      "sha256": "a8bc4495cd32b1cad0688da4aa02cc2ca18ecd86d5d58381c77415b768f985cb",
+      "sizeBytes": 446,
+      "description": "Standalone vendor-native artifact verification script (no Rippflow account or subscription required)"
+    },
+    {
+      "relativePath": "source-map.json",
+      "mediaType": "application/json",
+      "ownership": "rippflow_generated",
+      "sha256": "83bc406688ad83f420ce171874f050228e427a9a61f1013cbc786e2c43334945",
+      "sizeBytes": 3807,
+      "description": "Source mapping from generated ASL states back to canonical Rippflow workflow steps"
+    },
+    {
+      "relativePath": "template.yaml",
+      "mediaType": "application/yaml",
+      "ownership": "rippflow_generated",
+      "sha256": "b772dea0b72df160ebdb9ba2b4e15c0bce266d12d402aca2400148219d65b026",
+      "sizeBytes": 12213,
+      "description": "Customer-owned AWS CloudFormation template for Step Functions Standard workflow"
+    },
+    {
+      "relativePath": "tests/test_generated_project.py",
+      "mediaType": "text/x-python",
+      "ownership": "extension_point",
+      "sha256": "df1c4d18688a0cbdaecf2524ee4985fcd14e1da08841d854fba8186add44efbb",
+      "sizeBytes": 1371,
+      "description": "Customer-extensible offline ASL and CloudFormation template test suite"
+    },
+    {
+      "relativePath": "workflow.asl.json",
+      "mediaType": "application/json",
+      "ownership": "rippflow_generated",
+      "sha256": "3c807e4b296c96536810be21a7881a8fc1cf4100d8dbc537ceb5b38b4235a424",
+      "sizeBytes": 2766,
+      "description": "Deterministic Amazon States Language (Standard) state machine definition"
+    }
+  ]
+}

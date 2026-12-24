@@ -1,0 +1,5 @@
+{
+  "transferId": "tx-501",
+  "amountCents": 45000,
+  "simulateGatewayFailure": false
+}

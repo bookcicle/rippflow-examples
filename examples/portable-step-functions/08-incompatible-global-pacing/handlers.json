@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "handlers": {
+    "contract-llm-worker": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    }
+  }
+}

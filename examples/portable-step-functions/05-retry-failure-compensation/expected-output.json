@@ -1,0 +1,8 @@
+{
+  "transferId": "tx-501",
+  "amountCents": 45000,
+  "simulateGatewayFailure": false,
+  "ledgerDebited": true,
+  "wireConfirmed": true,
+  "status": "SETTLED"
+}

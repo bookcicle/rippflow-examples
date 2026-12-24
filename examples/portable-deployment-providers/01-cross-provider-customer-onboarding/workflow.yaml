@@ -1,0 +1,38 @@
+name: cross-provider-customer-onboarding
+version: "1.0.0"
+default_group: python-standard
+phases:
+  validate_application:
+    requires: []
+    service: onboarding.validate
+    scope: root
+    mode: sync_lambda
+    sla:
+      timeout_secs: 20
+      max_attempts: 2
+      initial_interval: "1s"
+    outcomes:
+      completed:
+        next: [provision_tenant]
+  provision_tenant:
+    requires: [validate_application]
+    service: onboarding.provision
+    scope: fan_in_all
+    mode: sync_lambda
+    idempotent: true
+    sideEffecting: true
+    sla:
+      timeout_secs: 30
+      max_attempts: 3
+      initial_interval: "1s"
+    outcomes:
+      completed:
+        next: [send_welcome_email]
+  send_welcome_email:
+    requires: [provision_tenant]
+    service: onboarding.welcome_email
+    scope: fan_in_all
+    terminal: true
+    mode: sync_lambda
+    idempotent: true
+    sideEffecting: true

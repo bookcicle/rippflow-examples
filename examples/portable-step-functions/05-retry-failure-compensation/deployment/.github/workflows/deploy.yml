@@ -1,0 +1,97 @@
+name: Deploy Step Functions Stack (retry-failure-compensation)
+
+# Never deploys production on pull_request events.
+# Uses short-lived GitHub OIDC federation (aws-actions/configure-aws-credentials@v4)
+# with environment-scoped IAM deployment roles — zero long-lived AWS access keys.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: Highest environment to promote (dev, test, or prod)
+        required: false
+        default: prod
+        type: choice
+        options: [dev, test, prod]
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  verify:
+    name: Offline Artifact & Test Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install cfn-lint && bash ./scripts/validate-offline.sh
+
+  deploy-dev:
+    name: Deploy Dev Stack (Change Set)
+    needs: [verify]
+    runs-on: ubuntu-latest
+    environment: dev
+    outputs:
+      state_machine_arn: ${{ steps.outputs.outputs.state_machine_arn }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS OIDC credentials (dev)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN_DEV }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+      - name: Validate CloudFormation template against AWS API
+        run: aws cloudformation validate-template --template-body file://template.yaml
+      - name: Create and execute CloudFormation Change Set (dev)
+        env:
+          EXECUTE_CHANGE_SET: 'true'
+          STACK_NAME: retry-failure-compensation-dev
+        run: bash ./scripts/deploy-stack.sh dev
+      - name: Capture deployment outputs
+        id: outputs
+        run: |
+          ARN="$(aws cloudformation describe-stacks --stack-name retry-failure-compensation-dev --query "Stacks[0].Outputs[?OutputKey=='StateMachineArn'].OutputValue" --output text)"
+          echo "state_machine_arn=${ARN}" >> "$GITHUB_OUTPUT"
+
+  promote-test:
+    name: Promote to Test Stack
+    needs: [deploy-dev]
+    if: github.event_name == 'push' || inputs.target_environment == 'test' || inputs.target_environment == 'prod'
+    runs-on: ubuntu-latest
+    environment: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS OIDC credentials (test)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN_TEST }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+      - name: Create and execute CloudFormation Change Set (test)
+        env:
+          EXECUTE_CHANGE_SET: 'true'
+          STACK_NAME: retry-failure-compensation-test
+        run: bash ./scripts/deploy-stack.sh test
+
+  promote-production:
+    name: Promote to Production (Requires Protected Environment Approval)
+    needs: [promote-test]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.target_environment == 'prod'
+    runs-on: ubuntu-latest
+    # Configure required reviewers on the 'production' GitHub Environment before enabling!
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS OIDC credentials (production)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN_PROD }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+      - name: Generate production Change Set preview & execute after Environment approval
+        env:
+          EXECUTE_CHANGE_SET: 'true'
+          STACK_NAME: retry-failure-compensation-prod
+        run: bash ./scripts/deploy-stack.sh prod

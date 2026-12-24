@@ -1,0 +1,5 @@
+{
+  "ticketId": "tkt-901",
+  "prompt": "Summarize enterprise renewal terms",
+  "maxTokens": 512
+}

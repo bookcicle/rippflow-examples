@@ -1,0 +1,22 @@
+schemaVersion: "1.0.0"
+target: temporal
+defaultTaskQueue: customer-onboarding-queue
+handlers:
+  onboarding.validate:
+    kind: worker_activity
+    taskQueue: customer-onboarding-queue
+    activitySymbol: validateCustomerApplication
+    language: typescript
+    idempotentVerified: true
+  onboarding.provision:
+    kind: worker_activity
+    taskQueue: customer-onboarding-queue
+    activitySymbol: provisionCustomerTenant
+    language: typescript
+    idempotentVerified: true
+  onboarding.welcome_email:
+    kind: worker_activity
+    taskQueue: customer-onboarding-queue
+    activitySymbol: sendCustomerWelcomeEmail
+    language: typescript
+    idempotentVerified: true

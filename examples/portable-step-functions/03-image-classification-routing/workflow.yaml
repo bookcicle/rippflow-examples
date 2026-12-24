@@ -1,0 +1,26 @@
+version: "1.0"
+name: "image-classification-routing"
+phases:
+  classify_image:
+    service: "image-classifier"
+    scope: "root"
+    sla:
+      timeout_secs: 30
+      max_attempts: 2
+    outcomes:
+      catalog_ready:
+        next: ["publish_catalog"]
+      quarantine:
+        next: ["hold_for_review"]
+  publish_catalog:
+    service: "catalog-publisher"
+    scope: "root"
+    sla:
+      timeout_secs: 25
+      max_attempts: 2
+  hold_for_review:
+    service: "moderation-quarantine"
+    scope: "root"
+    sla:
+      timeout_secs: 20
+      max_attempts: 1

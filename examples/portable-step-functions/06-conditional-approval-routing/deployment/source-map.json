@@ -1,0 +1,114 @@
+{
+  "schemaVersion": "1.0.0",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "workflowName": "conditional-approval-routing",
+  "workflowVersion": "1.0",
+  "sourceDigestSha256": "b594a672b64c70fd3d821078714809820e3b55c98e3c84f6abe1d4d2df1d33bf",
+  "entries": {
+    "Choice_Evaluate_Policy": {
+      "targetConstructId": "Choice_Evaluate_Policy",
+      "targetConstructKind": "Choice",
+      "originalStepId": "evaluate_policy",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 4,
+        "column": 3,
+        "jsonPointer": "/phases/evaluate_policy"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": true,
+      "notes": "Conditional outcome router for step 'evaluate_policy'"
+    },
+    "Escalate_Director": {
+      "targetConstructId": "Escalate_Director",
+      "targetConstructKind": "Task",
+      "originalStepId": "escalate_director",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 30,
+        "column": 3,
+        "jsonPointer": "/phases/escalate_director"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "director-escalation",
+      "notes": "Compiled from Rippflow step 'escalate_director'"
+    },
+    "Evaluate_Policy": {
+      "targetConstructId": "Evaluate_Policy",
+      "targetConstructKind": "Task",
+      "originalStepId": "evaluate_policy",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 4,
+        "column": 3,
+        "jsonPointer": "/phases/evaluate_policy"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "policy-evaluator",
+      "notes": "Compiled from Rippflow step 'evaluate_policy'"
+    },
+    "Fail_Reject_Request": {
+      "targetConstructId": "Fail_Reject_Request",
+      "targetConstructKind": "Fail",
+      "originalStepId": "reject_request",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 36,
+        "column": 3,
+        "jsonPointer": "/phases/reject_request"
+      },
+      "classification": "NATIVE_EQUIVALENT",
+      "generatedIntermediate": true,
+      "notes": "Terminal Fail transition"
+    },
+    "Grant_Approval": {
+      "targetConstructId": "Grant_Approval",
+      "targetConstructKind": "Task",
+      "originalStepId": "grant_approval",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 17,
+        "column": 3,
+        "jsonPointer": "/phases/grant_approval"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "auto-grant",
+      "notes": "Compiled from Rippflow step 'grant_approval'"
+    },
+    "Reject_Request": {
+      "targetConstructId": "Reject_Request",
+      "targetConstructKind": "Pass",
+      "originalStepId": "reject_request",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 36,
+        "column": 3,
+        "jsonPointer": "/phases/reject_request"
+      },
+      "classification": "NATIVE_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "noop-fail",
+      "notes": "Compiled from Rippflow step 'reject_request'"
+    },
+    "Wait_Cooling_Window": {
+      "targetConstructId": "Wait_Cooling_Window",
+      "targetConstructKind": "Wait",
+      "originalStepId": "wait_cooling_window",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 23,
+        "column": 3,
+        "jsonPointer": "/phases/wait_cooling_window"
+      },
+      "classification": "NATIVE_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "noop-wait",
+      "notes": "Compiled from Rippflow step 'wait_cooling_window'"
+    }
+  }
+}

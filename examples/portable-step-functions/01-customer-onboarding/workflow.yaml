@@ -1,0 +1,23 @@
+version: "1.0"
+name: "customer-onboarding"
+phases:
+  verify_identity:
+    service: "kyc-verifier"
+    scope: "root"
+    sla:
+      timeout_secs: 30
+      max_attempts: 3
+  provision_workspace:
+    service: "workspace-provisioner"
+    scope: "root"
+    requires: ["verify_identity"]
+    sla:
+      timeout_secs: 45
+      max_attempts: 2
+  send_welcome:
+    service: "welcome-notifier"
+    scope: "root"
+    requires: ["provision_workspace"]
+    sla:
+      timeout_secs: 20
+      max_attempts: 2

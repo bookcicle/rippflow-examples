@@ -1,0 +1,12 @@
+schemaVersion: "1.0.0"
+target: rippflow-cloud
+handlers:
+  onboarding.validate:
+    kind: rippflow_wasm_component
+    componentPath: "components/onboarding-validate.wasm"
+  onboarding.provision:
+    kind: rippflow_wasm_component
+    componentPath: "components/onboarding-provision.wasm"
+  onboarding.welcome_email:
+    kind: rippflow_wasm_component
+    componentPath: "components/onboarding-welcome-email.wasm"

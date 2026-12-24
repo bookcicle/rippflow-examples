@@ -1,0 +1,16 @@
+schemaVersion: "1.0.0"
+target: "rippflow-cloud"
+workflow: "retry-failure-compensation"
+handlers:
+  ledger-debitor:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "ledger-debitor"
+  partner-gateway:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "partner-gateway"
+  ledger-compensator:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "ledger-compensator"

@@ -230,6 +230,41 @@
     "command": "cargo build --locked --target-dir target --bin rust-example-handler && javac examples/java/RippflowHandler.java && rippflow dev examples/polyglot/polyglot.workflow.json --handlers examples/polyglot/polyglot.handlers.json --shards stmt-jan.pdf,stmt-feb.pdf",
     "path": "examples/polyglot"
   },
+  "portable-deployment-providers": {
+    "title": "Unified deployment providers & MCP",
+    "capabilities": [
+      "Cloud",
+      "AI",
+      "Governance"
+    ],
+    "difficulty": "Advanced",
+    "setup": "10 min",
+    "requirements": "Python 3, optional Node 20+ & Temporal CLI",
+    "access": "Local preview, Step Functions, and Temporal",
+    "flow": "Author once → run cross-engine parity → export Step Functions or Temporal",
+    "result": "Verify portable customer onboarding, native Mode B Temporal TypeScript, and fail-closed pacing",
+    "customize": "Switch bindings/step-functions.yaml, bindings/temporal.yaml, and bindings/rippflow-cloud.yaml",
+    "next": "portable-step-functions",
+    "command": "python3 -m unittest discover -s examples/portable-deployment-providers -p 'test_*.py' -v",
+    "path": "examples/portable-deployment-providers"
+  },
+  "portable-step-functions": {
+    "title": "Portable and native Step Functions",
+    "capabilities": [
+      "Cloud",
+      "Governance"
+    ],
+    "difficulty": "Advanced",
+    "setup": "10 min",
+    "requirements": "Python 3",
+    "access": "Local preview and customer AWS",
+    "flow": "Author or import ASL → validate → export CloudFormation",
+    "result": "Verify 9 portable and native Step Functions Standard projects offline",
+    "customize": "Inspect 09-native-asl-progressive-portability or edit bindings/step-functions.yaml",
+    "next": "scoped-iam",
+    "command": "python3 -m unittest discover -s examples/portable-step-functions -p 'test_*.py' -v",
+    "path": "examples/portable-step-functions"
+  },
   "pr-pipeline": {
     "title": "Review pull requests",
     "capabilities": [
