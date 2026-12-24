@@ -1,0 +1,33 @@
+name: software-quality
+version: 1.0.0
+default_group: python-heavy
+phases:
+  inspect_repo:
+    service: inspect_repo
+    scope: root
+    requires: []
+  reproduce:
+    service: reproduce
+    scope: root
+    requires: [inspect_repo]
+  repair:
+    service: repair
+    scope: root
+    requires: [reproduce]
+  rework1:
+    service: rework1
+    scope: root
+    requires: [repair]
+  rework2:
+    service: rework2
+    scope: root
+    requires: [rework1]
+  rework3:
+    service: rework3
+    scope: root
+    requires: [rework2]
+  report:
+    service: report
+    scope: root
+    requires: [rework3]
+    terminal: true

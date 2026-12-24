@@ -1,0 +1,11 @@
+{
+  "url": "https://github.com/example/shop",
+  "issue": "A full refund should leave a zero balance.",
+  "sources": ["shop.py"],
+  "newTest": "test_refund.py",
+  "image": "python:3.13-slim",
+  "suite": ["python", "-m", "unittest", "discover"],
+  "focused": ["python", "-m", "unittest", "test_refund.py"],
+  "author": "author-model",
+  "reviewer": "review-model"
+}
