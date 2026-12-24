@@ -79,7 +79,12 @@ def check_diff(stats, sources, tests):
         and sum(lines) <= 200,
         "Cumulative diff exceeds policy",
     )
-    return {"production": counts[0], "tests": counts[1], "lines": sum(lines)}
+    return {
+        "productionLines": lines[0],
+        "production": counts[0],
+        "tests": counts[1],
+        "lines": sum(lines),
+    }
 
 
 class Pipeline:
@@ -320,7 +325,7 @@ class Pipeline:
             run(sys.executable, str(HERE / "model.py"), data=json.dumps(request))
         )
 
-    def reproduce(self):
+    def reproduce(self, *, defer=False):
         result = self.ask("investigate", newTest=self.test)
         if result.get("confirmed") is False:
             self.s["status"] = "unconfirmed"
@@ -361,6 +366,8 @@ class Pipeline:
                 self.s["status"] = "unconfirmed"
                 return
         self.s["status"] = "proven"
+        if defer:
+            return
         from triggers import proven
 
         proven(self)
@@ -425,7 +432,7 @@ class Pipeline:
             f"Assertion: {plain(s['failure'])}\n\nExit codes: {latest}\n\nCumulative diff: {s['diff']['lines']} lines."
         )
 
-    def repair(self, attempt):
+    def repair(self, attempt, *, defer=False):
         s = self.s
         if s["status"] not in ("proven", "rework"):
             return
@@ -486,6 +493,17 @@ class Pipeline:
             self.reject(str(exc))
             return
         (self.root / "verified.patch").write_text(patch + "\n")
+        s["status"] = "tested"
+        if not defer:
+            self.review()
+            if s["status"] == "approved":
+                self.accept()
+
+    def review(self):
+        s = self.s
+        require(s["status"] == "tested", "Verification required")
+        patch = (self.root / "verified.patch").read_text()
+        attempt = s["attempt"]
         if self.job.get("publish"):
             if not self.git("diff", "--cached", "--name-only", "HEAD"):
                 self.reject("No change from the last rejected revision")
@@ -509,6 +527,11 @@ class Pipeline:
         if verdict["decision"] == "reject":
             self.reject(verdict["reason"])
             return
+        s["status"] = "approved"
+
+    def accept(self):
+        s = self.s
+        require(s["status"] == "approved", "Approval required")
         s["status"] = "verified"
         if self.job.get("publish"):
             pr = self.api(f"/pulls/{s['number']}")

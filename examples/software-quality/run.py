@@ -14,6 +14,8 @@ def execute(job, mode, engine, output=None):
     lockdir.mkdir(exist_ok=True, parents=True, mode=0o700)
     with (lockdir / "active.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        require(mode in ("local", "cloud"), "Unknown mode")
+        require(mode != "cloud" or engine == "rippflow", "Cloud requires WASM")
         job = job.copy()
         if not prepare(job):
             return {"status": "idle"}
@@ -27,7 +29,11 @@ def process(job, mode, engine, output):
         (root / "job.json").write_text(json.dumps(job))
         os.environ["QUALITY_RUN"] = tmp
         try:
-            if engine == "rippflow":
+            if mode == "cloud":
+                from wasm_host import drive
+
+                drive(Pipeline(root, job))
+            elif engine == "rippflow":
                 result = json.loads(
                     run(
                         "rippflow",
@@ -55,6 +61,7 @@ def process(job, mode, engine, output):
                     target.write((root / "verified.patch").read_bytes())
             return {
                 "repo": slug,
+                "runtime": "wasm" if mode == "cloud" else engine,
                 **{
                     k: state[k]
                     for k in (

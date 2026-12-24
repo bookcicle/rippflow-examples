@@ -162,6 +162,14 @@ class Fixture(unittest.TestCase):
             self.job["url"] + ".git",
         )
 
+    def test_cloud_requires_wasm(self):
+        with self.assertRaisesRegex(ValueError, "Cloud requires WASM"):
+            execute(self.job, "cloud", "worker")
+        with patch("wasm_host.CLOUD", self.root):
+            with self.assertRaisesRegex(ValueError, "Build the WASM"):
+                execute(self.job, "cloud", "rippflow")
+        self.assertFalse((self.root / "events").exists())
+
     def test_pipeline(self):
         self.job.pop("sources")
         self.server.reject = 1
@@ -184,7 +192,7 @@ class Fixture(unittest.TestCase):
 
         self.server.calls.clear()
         with self.assertRaisesRegex(ValueError, "Existing repair branch"):
-            execute(self.job, MODE, ENGINE)
+            execute(self.job, "local", "worker")
         self.assertEqual(self.server.calls, [])
 
     def test_discover_and_repair(self):
@@ -275,7 +283,7 @@ class Fixture(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not reproduced"):
                 p.step("reproduce")
             self.assertEqual(
-                execute(dict(self.job, discover=True), "cloud", "worker")["status"],
+                execute(dict(self.job, discover=True), "local", "worker")["status"],
                 "unconfirmed",
             )
             self.assertFalse((self.root / "issue").exists())

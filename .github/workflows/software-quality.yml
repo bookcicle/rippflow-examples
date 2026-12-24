@@ -43,7 +43,6 @@ jobs:
         include:
           - {engine: rippflow, mode: local}
           - {engine: rippflow, mode: cloud}
-          - {engine: worker, mode: cloud}
     defaults:
       run:
         working-directory: examples/software-quality
@@ -55,14 +54,15 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install -r requirements.txt
-      - name: Install pinned Rippflow CLI
-        if: matrix.engine == 'rippflow'
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSL --retry 3 https://images.bookcicle.com/rippflow-cli/linux-x64/rippflow-v0.1.35-x86_64-linux-gnu.tar.gz -o rippflow.tar.gz
-          echo "c42d8be95caec268f2cbcf72a86fcb09c1fcd3fe1a87619fe2a399f17457e3da  rippflow.tar.gz" | sha256sum --check
-          tar -xzf rippflow.tar.gz
-          echo "$RUNNER_TEMP/rippflow-v0.1.35-x86_64-linux-gnu/bin" >> "$GITHUB_PATH"
+      - run: bash cloud/install-cli.sh
+      - run: rippflow --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - if: matrix.mode == 'cloud'
+        run: cd cloud && npm ci && npm run build
+      - if: matrix.mode == 'cloud'
+        run: cd cloud && rippflow wasm validate-deployment workflow.json --handlers handlers.json --wasm dist/handler.wasm --json
       - run: docker pull python:3.13-slim
       - run: python -m unittest -v
         env:
@@ -96,9 +96,15 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install -r requirements.txt
+      - if: vars.QUALITY_RUNNER == ''
+        run: bash cloud/install-cli.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: cd cloud && npm ci && npm run build
+      - run: cd cloud && rippflow wasm validate-deployment workflow.json --handlers handlers.json --wasm dist/handler.wasm --json
       - name: Run one approved profile
         env:
-          ENGINE: ${{ vars.QUALITY_RUNNER && 'rippflow' || 'worker' }}
           URL: ${{ inputs.repository_url }}
           OPERATION: ${{ inputs.operation }}
           ISSUE: ${{ inputs.issue_number || github.event.issue.number || github.event.client_payload.issue_number }}
@@ -144,4 +150,4 @@ jobs:
             *) exit 1 ;;
           esac
           if [[ "$PUBLISH" == true ]]; then args+=(--publish); fi
-          python run.py "$RUNNER_TEMP/job.json" --url "$URL" --mode cloud --engine "$ENGINE" "${args[@]}"
+          python run.py "$RUNNER_TEMP/job.json" --url "$URL" --mode cloud "${args[@]}"

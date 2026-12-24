@@ -33,8 +33,9 @@ python -m pip install -r requirements.txt
 docker pull python:3.13-slim
 rippflow validate workflow.yaml --handlers handlers.json
 python -m unittest -v
+# Cloud integration also requires Node 24
+(cd cloud && npm ci && npm run build)
 MODE=cloud python -m unittest -v
-ENGINE=worker MODE=cloud python -m unittest -v
 ```
 
 The tests create a disposable Git remote and an isolated worktree. A shop adds the refund instead of subtracting it. A zero-value refund passes the original suite. The new test expects the balance after a full refund to be zero. Git, Docker and Rippflow run for real. A scripted HTTP server stands in for both models, and a fake gh client records requests. No provider account, real notification or remote write is needed.
@@ -89,18 +90,20 @@ Opening an issue alone does not start a local run. Keep the watcher running and 
 
 Discovery skips an open report with the same source paths and assertion fingerprint. A different assertion can produce a separate report. An unconfirmed discovery creates nothing. In publish mode, a supplied issue gets a result comment and loses the queue label on completion, including when unconfirmed. Errors can leave the label in place. Inspect failures before retrying. Update the profile's new test path and focused command after a patch lands.
 
-## Cloud worker
+## Cloud WASM workflow
 
-On a disposable Linux worker with Rippflow installed, use the same command with `--mode cloud`. Rippflow orchestrates seven local phases on that worker. This needs Git, Docker and persistent local disk for the duration of one job. Selecting cloud mode alone does not provision infrastructure.
+Local runs use the native command handlers in this directory. Cloud runs require the [WASI component](cloud/README.md). Build it with Node 24 using the commands above, then append `--mode cloud` to any trigger command. The worker validates the built artifact and runs every decision under Wasmtime. Missing or rejected components stop the run.
 
-The [GitHub Actions workflow](../../.github/workflows/software-quality.yml) also runs on hosted Ubuntu. This engine uses the same Python stages directly without installing Rippflow. Pull requests run the disposable integration suite three ways on Ubuntu using the Rippflow CLI in local and cloud modes and the Python worker in cloud mode. For a live manual dispatch, configure the **software-quality** GitHub environment with required reviewers, trusted branch restrictions and these settings.
+The controller chooses the next action from test results, change counts and review status. An external worker performs Git, Docker, model and GitHub operations in one disposable workspace. The [Actions workflow](../../.github/workflows/software-quality.yml) runs both integration suites on hosted Ubuntu. The cloud job builds and executes the component there. Running the CLI on a laptop exercises the same component locally without deploying to a managed Rippflow installation.
+
+For a live manual dispatch, configure the **software-quality** GitHub environment with required reviewers, trusted branch restrictions and these settings.
 
 | Settings | Values |
 | --- | --- |
 | Variables | QUALITY_PROFILE (job JSON), QUALITY_REPOS, AUTHOR_URL, REVIEW_URL |
 | Secrets | QUALITY_GITHUB_TOKEN for the target, AUTHOR_KEY, REVIEW_KEY |
 
-For Rippflow orchestration in Actions, set the repository variable `QUALITY_RUNNER` to an isolated, ephemeral Linux runner label with Rippflow, gh, Git and Docker installed. The dispatch will use the CLI in cloud mode instead of the hosted Python driver.
+Hosted Ubuntu installs the pinned CLI. To use your own worker, set `QUALITY_RUNNER` to an isolated, ephemeral Linux runner label with Rippflow, gh, jq, Git and Docker installed. Both configurations require WASM.
 
 From the examples repository run
 
