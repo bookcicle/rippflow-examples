@@ -1,0 +1,16 @@
+{
+  "settled": true,
+  "parallelBranchCount": 2,
+  "branches": [
+    {
+      "branch": "tax",
+      "taxCents": 1598,
+      "orderId": "ord-770"
+    },
+    {
+      "branch": "fraud",
+      "fraudDecision": "ALLOW",
+      "orderId": "ord-770"
+    }
+  ]
+}

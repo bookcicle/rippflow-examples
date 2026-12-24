@@ -1,0 +1,15 @@
+name: globally-paced-llm-enrichment
+version: "1.0.0"
+default_group: python-standard
+controls:
+  pacing:
+    requestsPerSecond: 25
+    burst: 50
+    fairnessKey: "$.tenantId"
+phases:
+  enrich_document:
+    requires: []
+    service: llm.enrich
+    scope: root
+    terminal: true
+    mode: sync_lambda

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1.0.0",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "workflowName": "customer-order-flow",
+  "workflowVersion": "1.0.0",
+  "sourceDigestSha256": "916173d23d8f9a59c82bd10e6af406704c0a36cff8bfb5f3043b6fdde1e5b843",
+  "bindingsProvided": true,
+  "compatibleForCompilation": true,
+  "compatibleForDeployment": true,
+  "summaryCounts": {
+    "PORTABLE": 3,
+    "PROVIDER_SPECIFIC": 1,
+    "REQUIRES_ADAPTATION": 1,
+    "UNVERIFIED": 0
+  },
+  "featureEvaluations": [],
+  "diagnostics": [],
+  "requiresLiveAwsVerification": [
+    "$.States.AwaitFinanceCallbackToken (Task)",
+    "$.States.PersistOrderDynamo (Task)"
+  ]
+}

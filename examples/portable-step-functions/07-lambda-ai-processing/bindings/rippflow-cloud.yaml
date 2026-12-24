@@ -1,0 +1,16 @@
+schemaVersion: "1.0.0"
+target: "rippflow-cloud"
+workflow: "lambda-ai-processing"
+handlers:
+  pii-redactor:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "pii-redactor"
+  bedrock-inference-lambda:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "bedrock-inference-lambda"
+  safety-verifier:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "safety-verifier"

@@ -1,0 +1,16 @@
+schemaVersion: "1.0.0"
+target: "rippflow-cloud"
+workflow: "customer-onboarding"
+handlers:
+  kyc-verifier:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "kyc-verifier"
+  workspace-provisioner:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "workspace-provisioner"
+  welcome-notifier:
+    kind: "worker_activity"
+    taskQueue: "default"
+    activitySymbol: "welcome-notifier"

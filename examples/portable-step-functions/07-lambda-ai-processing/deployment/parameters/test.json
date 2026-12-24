@@ -1,0 +1,34 @@
+[
+  {
+    "ParameterKey": "Environment",
+    "ParameterValue": "test"
+  },
+  {
+    "ParameterKey": "StateMachineNamePrefix",
+    "ParameterValue": "customer-workflow-lambda-ai-processing"
+  },
+  {
+    "ParameterKey": "LogLevel",
+    "ParameterValue": "ERROR"
+  },
+  {
+    "ParameterKey": "LogRetentionDays",
+    "ParameterValue": "30"
+  },
+  {
+    "ParameterKey": "EnableXRayTracing",
+    "ParameterValue": "false"
+  },
+  {
+    "ParameterKey": "BedrockInferenceLambdaLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:bedrock-inference-lambda"
+  },
+  {
+    "ParameterKey": "PiiRedactorLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:pii-redactor"
+  },
+  {
+    "ParameterKey": "SafetyVerifierLambdaArn",
+    "ParameterValue": "arn:aws:lambda:us-east-1:111122223333:function:safety-verifier"
+  }
+]

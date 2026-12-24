@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "error": {
+    "code": "UNSUPPORTED_CAPABILITY",
+    "exitCode": 22,
+    "message": "SFN_GLOBAL_PACING_UNSUPPORTED [UNSUPPORTED @ workflow.yaml:2]: AWS Step Functions Standard cannot enforce cross-execution GCRA request rates, per-key fairness, or durable admission parking without active polling infrastructure. Remediation: Deploy to Rippflow Cloud / BYOC (`rippflow deploy workflow.yaml --target rippflow-cloud`) to preserve workflow pacing, or explicitly remove `controls.pacing` if external rate control is handled outside the workflow. | SFN_TOKEN_PACING_UNSUPPORTED [UNSUPPORTED @ workflow.yaml:2]: AWS Step Functions does not track or reserve LLM input/output token or USD budgets across runs. Remediation: Deploy to Rippflow Cloud / BYOC for native token-aware quota pacing, or remove token quota/budget controls.",
+    "remediation": null,
+    "diagnostics": [
+      {
+        "code": "SFN_GLOBAL_PACING_UNSUPPORTED",
+        "workflow": "paced-enterprise-llm-batch",
+        "sourceLocation": {
+          "file": "workflow.yaml",
+          "line": 2,
+          "column": 1,
+          "jsonPointer": "/controls/pacing"
+        },
+        "classification": "UNSUPPORTED",
+        "blocking": true,
+        "unsupportedCapability": "global_workflow_pacing",
+        "targetLimitation": "AWS Step Functions Standard cannot enforce cross-execution GCRA request rates, per-key fairness, or durable admission parking without active polling infrastructure.",
+        "remediation": "Deploy to Rippflow Cloud / BYOC (`rippflow deploy workflow.yaml --target rippflow-cloud`) to preserve workflow pacing, or explicitly remove `controls.pacing` if external rate control is handled outside the workflow.",
+        "nativeRippflowSupported": true
+      },
+      {
+        "code": "SFN_TOKEN_PACING_UNSUPPORTED",
+        "workflow": "paced-enterprise-llm-batch",
+        "sourceLocation": {
+          "file": "workflow.yaml",
+          "line": 2,
+          "column": 1,
+          "jsonPointer": "/name"
+        },
+        "classification": "UNSUPPORTED",
+        "blocking": true,
+        "unsupportedCapability": "token_aware_llm_pacing (custom(\"tokens\"))",
+        "targetLimitation": "AWS Step Functions does not track or reserve LLM input/output token or USD budgets across runs.",
+        "remediation": "Deploy to Rippflow Cloud / BYOC for native token-aware quota pacing, or remove token quota/budget controls.",
+        "nativeRippflowSupported": true
+      },
+      {
+        "code": "SFN_HANDLER_BINDING_REQUIRED",
+        "workflow": "paced-enterprise-llm-batch",
+        "step": "summarize_contract",
+        "sourceLocation": {
+          "file": "workflow.yaml",
+          "line": 14,
+          "column": 3,
+          "jsonPointer": "/phases/summarize_contract"
+        },
+        "classification": "REQUIRES_BINDING",
+        "blocking": false,
+        "unsupportedCapability": "lambda_binding_for_contract-llm-worker",
+        "targetLimitation": "Step 'summarize_contract' (service 'contract-llm-worker') requires an explicit AWS Lambda binding (`aws_lambda_arn`, `packaged_lambda_source`, or opt-in `wasm_lambda_adapter`) before AWS deployment.",
+        "remediation": "Add `handlers.contract-llm-worker` to `bindings/step-functions.yaml`.",
+        "nativeRippflowSupported": true
+      }
+    ]
+  }
+}

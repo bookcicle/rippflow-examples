@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.0.0",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "workflowName": "retry-failure-compensation",
+  "workflowVersion": "1.0",
+  "sourceDigestSha256": "3c01183bb6341660230615c1e7c3d546ed7811991af41a255d5f5ae560f00f21",
+  "entries": {
+    "Compensate_Ledger": {
+      "targetConstructId": "Compensate_Ledger",
+      "targetConstructKind": "Task",
+      "originalStepId": "compensate_ledger",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 25,
+        "column": 3,
+        "jsonPointer": "/phases/compensate_ledger"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "ledger-compensator",
+      "notes": "Compiled from Rippflow step 'compensate_ledger'"
+    },
+    "Debit_Ledger": {
+      "targetConstructId": "Debit_Ledger",
+      "targetConstructKind": "Task",
+      "originalStepId": "debit_ledger",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 4,
+        "column": 3,
+        "jsonPointer": "/phases/debit_ledger"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "ledger-debitor",
+      "notes": "Compiled from Rippflow step 'debit_ledger'"
+    },
+    "Dispatch_Partner_Wire": {
+      "targetConstructId": "Dispatch_Partner_Wire",
+      "targetConstructKind": "Task",
+      "originalStepId": "dispatch_partner_wire",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 10,
+        "column": 3,
+        "jsonPointer": "/phases/dispatch_partner_wire"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "partner-gateway",
+      "notes": "Compiled from Rippflow step 'dispatch_partner_wire'"
+    }
+  }
+}

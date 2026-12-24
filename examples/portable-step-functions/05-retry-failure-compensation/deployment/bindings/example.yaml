@@ -1,0 +1,24 @@
+schemaVersion: "1.0.0"
+target: step-functions
+workflow: retry-failure-compensation
+handlers:
+  ledger-compensator:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:ledger-compensator
+    envelope: payload_only
+  ledger-debitor:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:ledger-debitor
+    envelope: payload_only
+  partner-gateway:
+    kind: aws_lambda_arn
+    function_arn: arn:aws:lambda:us-east-1:111122223333:function:partner-gateway
+    envelope: payload_only
+infrastructure:
+  stackNamePrefix: customer-workflow
+  logLevel: ERROR
+  includeExecutionDataInLogs: false
+  logRetentionDays: 30
+  enableXrayTracing: false
+  publishVersionAndAlias: true
+  aliasName: live

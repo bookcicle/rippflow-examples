@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "1.0.0",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "workflowName": "image-classification-routing",
+  "workflowVersion": "1.0",
+  "sourceDigestSha256": "fb0db3114bdd0f80fe3cfd716cd734f8c1004296d5518b259b766f21c21ac6eb",
+  "entries": {
+    "Choice_Classify_Image": {
+      "targetConstructId": "Choice_Classify_Image",
+      "targetConstructKind": "Choice",
+      "originalStepId": "classify_image",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 4,
+        "column": 3,
+        "jsonPointer": "/phases/classify_image"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": true,
+      "notes": "Conditional outcome router for step 'classify_image'"
+    },
+    "Classify_Image": {
+      "targetConstructId": "Classify_Image",
+      "targetConstructKind": "Task",
+      "originalStepId": "classify_image",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 4,
+        "column": 3,
+        "jsonPointer": "/phases/classify_image"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "image-classifier",
+      "notes": "Compiled from Rippflow step 'classify_image'"
+    },
+    "Hold_For_Review": {
+      "targetConstructId": "Hold_For_Review",
+      "targetConstructKind": "Task",
+      "originalStepId": "hold_for_review",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 21,
+        "column": 3,
+        "jsonPointer": "/phases/hold_for_review"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "moderation-quarantine",
+      "notes": "Compiled from Rippflow step 'hold_for_review'"
+    },
+    "Publish_Catalog": {
+      "targetConstructId": "Publish_Catalog",
+      "targetConstructKind": "Task",
+      "originalStepId": "publish_catalog",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 15,
+        "column": 3,
+        "jsonPointer": "/phases/publish_catalog"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "catalog-publisher",
+      "notes": "Compiled from Rippflow step 'publish_catalog'"
+    }
+  }
+}

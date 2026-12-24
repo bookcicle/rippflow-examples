@@ -1,0 +1,23 @@
+version: "1.0"
+name: "document-processing"
+phases:
+  extract_text:
+    service: "ocr-extractor"
+    scope: "root"
+    sla:
+      timeout_secs: 60
+      max_attempts: 3
+  validate_schema:
+    service: "schema-validator"
+    scope: "root"
+    requires: ["extract_text"]
+    sla:
+      timeout_secs: 25
+      max_attempts: 2
+  index_entities:
+    service: "entity-indexer"
+    scope: "root"
+    requires: ["validate_schema"]
+    sla:
+      timeout_secs: 30
+      max_attempts: 2

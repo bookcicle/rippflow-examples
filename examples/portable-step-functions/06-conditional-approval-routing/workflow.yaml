@@ -1,0 +1,42 @@
+version: "1.0"
+name: "conditional-approval-routing"
+phases:
+  evaluate_policy:
+    service: "policy-evaluator"
+    scope: "root"
+    sla:
+      timeout_secs: 20
+      max_attempts: 2
+    outcomes:
+      fast_track:
+        next: ["grant_approval"]
+      cooling_off:
+        next: ["wait_cooling_window"]
+      denied:
+        next: ["reject_request"]
+  grant_approval:
+    service: "auto-grant"
+    scope: "root"
+    sla:
+      timeout_secs: 15
+      max_attempts: 1
+  wait_cooling_window:
+    service: "noop-wait"
+    scope: "root"
+    waitDuration: "1m"
+    outcomes:
+      completed:
+        next: ["escalate_director"]
+  escalate_director:
+    service: "director-escalation"
+    scope: "root"
+    sla:
+      timeout_secs: 20
+      max_attempts: 2
+  reject_request:
+    service: "noop-fail"
+    scope: "root"
+    inputs:
+      terminalKind: "fail"
+      failError: "PolicyThresholdDenied"
+      failCause: "Request exceeded maximum departmental budget policy"

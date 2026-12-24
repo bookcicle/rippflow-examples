@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "handlers": {
+    "policy-evaluator": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "auto-grant": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    },
+    "director-escalation": {
+      "command": [
+        "python3",
+        "handler.py"
+      ],
+      "timeoutSeconds": 30
+    }
+  }
+}

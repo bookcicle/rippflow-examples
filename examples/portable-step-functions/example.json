@@ -1,0 +1,16 @@
+{
+  "title": "Portable and native Step Functions",
+  "capabilities": [
+    "Cloud",
+    "Governance"
+  ],
+  "difficulty": "Advanced",
+  "setup": "10 min",
+  "requirements": "Python 3",
+  "access": "Local preview and customer AWS",
+  "flow": "Author or import ASL → validate → export CloudFormation",
+  "result": "Verify 9 portable and native Step Functions Standard projects offline",
+  "customize": "Inspect 09-native-asl-progressive-portability or edit bindings/step-functions.yaml",
+  "next": "scoped-iam",
+  "command": "python3 -m unittest discover -s examples/portable-step-functions -p 'test_*.py' -v"
+}

@@ -1,0 +1,93 @@
+{
+  "schemaVersion": "1.0.0",
+  "contractVersion": "1.0.0",
+  "workflowName": "retry-failure-compensation",
+  "workflowVersion": "1.0",
+  "sourceDefinitionDigest": "3c01183bb6341660230615c1e7c3d546ed7811991af41a255d5f5ae560f00f21",
+  "bindingsDigest": "a41836901496a6e7110f45b2eb8172817f5b5dfeb818ae4239840936c8262e26",
+  "providerId": "step-functions",
+  "providerVersionPin": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "files": {
+    ".github/workflows/deploy.yml": {
+      "ownership": "rippflow_generated",
+      "generatedSha256": "54414ce1286a6a4c66dab8cc03be4e865a4be2df7591e82d127360a9a533cb47",
+      "sizeBytes": 3730
+    },
+    ".github/workflows/validate.yml": {
+      "ownership": "rippflow_generated",
+      "generatedSha256": "87afec18845ba8469d1b625630a2019d2e8a00da5d0ccb17b407eb44963261ff",
+      "sizeBytes": 654
+    },
+    "README.md": {
+      "ownership": "rippflow_generated",
+      "generatedSha256": "c9b29fc64e9f589f54af95031ffaec9413649d7031bf328a1d9b4469d9872ed6",
+      "sizeBytes": 2645
+    },
+    "artifact-manifest.json": {
+      "ownership": "rippflow_generated",
+      "generatedSha256": "8fa2e4a9ed5cd6ad16aceeebf2cf8c6c4a00cbdda9887640f327022d7de5eaa4",
+      "sizeBytes": 5708
+    },
+    "bindings/example.yaml": {
+      "ownership": "customer_owned_source",
+      "generatedSha256": "fa1e6a01d70c2cb5a2fb258a21d1a47f67330de86e8093f615a96dcb362bc5a8",
+      "sizeBytes": 759
+    },
+    "compatibility.json": {
+      "ownership": "rippflow_generated",
+      "generatedSha256": "5c3ce4192583021448680241aae16cada55bbb5e052868f891b14cd8849635da",
+      "sizeBytes": 11636
+    },
+    "handlers/README.md": {
+      "ownership": "customer_handler_implementation",
+      "generatedSha256": "113a9b8c0a78d504048cf49902b7775665fb3cdad774bc05362a75a26959b72b",
+      "sizeBytes": 327
+    },
+    "parameters/dev.json": {
+      "ownership": "environment_configuration",
+      "generatedSha256": "89fa7af01efbbfabf2a36ce02d21b67df2bac14fd8371500f9e9dfee54031cc8",
+      "sizeBytes": 859
+    },
+    "parameters/prod.json": {
+      "ownership": "environment_configuration",
+      "generatedSha256": "4ac375fd8db1a8079403a79e7aaf953f567b533e6a3367f191d4c56fb9c74005",
+      "sizeBytes": 860
+    },
+    "parameters/test.json": {
+      "ownership": "environment_configuration",
+      "generatedSha256": "b57e7165a86ea4e5632861b09825a48ebbc2170177894c0e656d56464c533520",
+      "sizeBytes": 860
+    },
+    "scripts/deploy-stack.sh": {
+      "ownership": "rippflow_generated",
+      "generatedSha256": "4260cbb63c6bea147a6e4ef905d9f97574f1e37da0de55f9f8c4a5cb132a62a9",
+      "sizeBytes": 2365
+    },
+    "scripts/validate-offline.sh": {
+      "ownership": "rippflow_generated",
+      "generatedSha256": "a8bc4495cd32b1cad0688da4aa02cc2ca18ecd86d5d58381c77415b768f985cb",
+      "sizeBytes": 446
+    },
+    "source-map.json": {
+      "ownership": "rippflow_generated",
+      "generatedSha256": "3511e8afbf95c5bc7790b76d557fbbed85de93d34a961c3264464ee89301ca96",
+      "sizeBytes": 1874
+    },
+    "template.yaml": {
+      "ownership": "rippflow_generated",
+      "generatedSha256": "c0e4b7b121a1d0fd8179d79bfce92ced00e81ef220bf14b4932a5f5803ef7145",
+      "sizeBytes": 11828
+    },
+    "tests/test_generated_project.py": {
+      "ownership": "extension_point",
+      "generatedSha256": "6173b8d24b29a8917ae376d082d94756a9a9e822da363bcf3f6b8fb86cb984a6",
+      "sizeBytes": 1369
+    },
+    "workflow.asl.json": {
+      "ownership": "rippflow_generated",
+      "generatedSha256": "b70bbdea2318e77b176a6a04d0cc67d4b2dbf5b11aeb6b89496314a448c7e529",
+      "sizeBytes": 2465
+    }
+  }
+}

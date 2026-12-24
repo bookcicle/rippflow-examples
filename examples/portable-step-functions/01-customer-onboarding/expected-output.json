@@ -1,0 +1,9 @@
+{
+  "customerId": "cust-1001",
+  "email": "ada@example.com",
+  "plan": "team",
+  "kycVerified": true,
+  "workspaceId": "ws-cust-1001",
+  "welcomeSent": true,
+  "onboardingStatus": "ACTIVE"
+}

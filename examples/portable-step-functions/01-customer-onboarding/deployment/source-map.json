@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.0.0",
+  "providerId": "step-functions",
+  "providerVersion": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "workflowName": "customer-onboarding",
+  "workflowVersion": "1.0",
+  "sourceDigestSha256": "bf9579dc97398644ed5b531f8ac369dfa615f0fa2bc7be18f793d2a908af4b80",
+  "entries": {
+    "Provision_Workspace": {
+      "targetConstructId": "Provision_Workspace",
+      "targetConstructKind": "Task",
+      "originalStepId": "provision_workspace",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 10,
+        "column": 3,
+        "jsonPointer": "/phases/provision_workspace"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "workspace-provisioner",
+      "notes": "Compiled from Rippflow step 'provision_workspace'"
+    },
+    "Send_Welcome": {
+      "targetConstructId": "Send_Welcome",
+      "targetConstructKind": "Task",
+      "originalStepId": "send_welcome",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 17,
+        "column": 3,
+        "jsonPointer": "/phases/send_welcome"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "welcome-notifier",
+      "notes": "Compiled from Rippflow step 'send_welcome'"
+    },
+    "Verify_Identity": {
+      "targetConstructId": "Verify_Identity",
+      "targetConstructKind": "Task",
+      "originalStepId": "verify_identity",
+      "sourceLocation": {
+        "file": "workflow.yaml",
+        "line": 4,
+        "column": 3,
+        "jsonPointer": "/phases/verify_identity"
+      },
+      "classification": "TRANSLATED_EQUIVALENT",
+      "generatedIntermediate": false,
+      "handlerBindingRef": "kyc-verifier",
+      "notes": "Compiled from Rippflow step 'verify_identity'"
+    }
+  }
+}

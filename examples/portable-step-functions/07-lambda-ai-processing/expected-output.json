@@ -1,0 +1,11 @@
+{
+  "ticketId": "tkt-901",
+  "prompt": "Summarize enterprise renewal terms",
+  "maxTokens": 512,
+  "piiRedacted": true,
+  "sanitizedPrompt": "Summarize enterprise renewal terms",
+  "summary": "Enterprise renewal includes 99.95% SLA and annual true-up.",
+  "model": "claude-3-5-haiku",
+  "safetyPassed": true,
+  "status": "READY_FOR_CUSTOMER"
+}

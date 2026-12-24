@@ -1,0 +1,13 @@
+{
+  "handlers": {
+    "onboarding.validate": {
+      "command": ["python3", "handlers/onboarding_handler.py"]
+    },
+    "onboarding.provision": {
+      "command": ["python3", "handlers/onboarding_handler.py"]
+    },
+    "onboarding.welcome_email": {
+      "command": ["python3", "handlers/onboarding_handler.py"]
+    }
+  }
+}

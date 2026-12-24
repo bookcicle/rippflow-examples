@@ -1,0 +1,19 @@
+version: "1.0"
+name: "paced-enterprise-llm-batch"
+controls:
+  pacing:
+    rate:
+      requests: 120
+      per: "1m"
+      burst: 20
+  budgets:
+    - resource: "tokens"
+      limit: 250000
+      unit: "tokens"
+phases:
+  summarize_contract:
+    service: "contract-llm-worker"
+    scope: "root"
+    sla:
+      timeout_secs: 45
+      max_attempts: 2

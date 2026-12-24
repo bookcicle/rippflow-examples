@@ -1,0 +1,325 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Customer-owned AWS Step Functions Standard deployment stack for workflow 'retry-failure-compensation' v1.0.
+  Generated deterministically by Rippflow Step Functions Provider (zero Rippflow runtime dependencies).
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - test
+      - prod
+    Description: Target deployment environment identifier.
+  StateMachineNamePrefix:
+    Type: String
+    Default: customer-workflow-retry-failure-compensation
+    AllowedPattern: '^[A-Za-z0-9-_]{1,64}$'
+    Description: Prefix for the Step Functions Standard state machine name.
+  LogLevel:
+    Type: String
+    Default: ERROR
+    AllowedValues:
+      - ALL
+      - ERROR
+      - FATAL
+      - OFF
+    Description: Step Functions execution history CloudWatch logging level.
+  IncludeExecutionData:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Whether execution payloads are included in CloudWatch Logs.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1827, 3653]
+    Description: CloudWatch Logs retention period in days.
+  EnableXRayTracing:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Enable AWS X-Ray active tracing on the state machine.
+  AliasName:
+    Type: String
+    Default: live
+    AllowedPattern: '^[A-Za-z0-9-_]{1,64}$'
+    Description: State machine routing alias name pointing to the deployed version.
+  CustomerExtensionPolicyArn:
+    Type: String
+    Default: ''
+    Description: Optional customer-managed IAM Policy ARN attached to StateMachineExecutionRole for native AWS service integrations (e.g., DynamoDB, SQS, ECS, SNS).
+  LedgerCompensatorLambdaArn:
+    Type: String
+    Default: 'arn:aws:lambda:us-east-1:111122223333:function:ledger-compensator'
+    AllowedPattern: '^arn:aws(-[a-z]+)*:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9-_]+(:[A-Za-z0-9-_$]+)?$'
+    Description: Existing customer-owned AWS Lambda ARN for workflow service 'ledger-compensator'.
+  LedgerDebitorLambdaArn:
+    Type: String
+    Default: 'arn:aws:lambda:us-east-1:111122223333:function:ledger-debitor'
+    AllowedPattern: '^arn:aws(-[a-z]+)*:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9-_]+(:[A-Za-z0-9-_$]+)?$'
+    Description: Existing customer-owned AWS Lambda ARN for workflow service 'ledger-debitor'.
+  PartnerGatewayLambdaArn:
+    Type: String
+    Default: 'arn:aws:lambda:us-east-1:111122223333:function:partner-gateway'
+    AllowedPattern: '^arn:aws(-[a-z]+)*:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9-_]+(:[A-Za-z0-9-_$]+)?$'
+    Description: Existing customer-owned AWS Lambda ARN for workflow service 'partner-gateway'.
+
+Conditions:
+  IsXRayEnabled:
+    Fn::Equals:
+      - { Ref: EnableXRayTracing }
+      - 'true'
+  IsIncludeExecutionData:
+    Fn::Equals:
+      - { Ref: IncludeExecutionData }
+      - 'true'
+  HasCustomerExtensionPolicy:
+    Fn::Not:
+      - Fn::Equals:
+          - { Ref: CustomerExtensionPolicyArn }
+          - ''
+
+Resources:
+  ExecutionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: { 'Fn::Sub': '/aws/vendedlogs/states/${StateMachineNamePrefix}-${Environment}' }
+      RetentionInDays: { Ref: LogRetentionDays }
+      Tags:
+        - Key: Workflow
+          Value: 'retry-failure-compensation'
+        - Key: WorkflowVersion
+          Value: '1.0'
+        - Key: Environment
+          Value: { Ref: Environment }
+
+  StateMachineExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: { Ref: 'AWS::AccountId' }
+      ManagedPolicyArns:
+        - Fn::If:
+            - HasCustomerExtensionPolicy
+            - { Ref: CustomerExtensionPolicyArn }
+            - { Ref: 'AWS::NoValue' }
+      Policies:
+        - PolicyName: ScopedLambdaInvokePolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: InvokeBoundWorkflowHandlersOnly
+                Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource:
+                  - { Ref: LedgerCompensatorLambdaArn }
+                  - { 'Fn::Sub': '${LedgerCompensatorLambdaArn}:*' }
+                  - { Ref: LedgerDebitorLambdaArn }
+                  - { 'Fn::Sub': '${LedgerDebitorLambdaArn}:*' }
+                  - { Ref: PartnerGatewayLambdaArn }
+                  - { 'Fn::Sub': '${PartnerGatewayLambdaArn}:*' }
+        - PolicyName: StepFunctionsCloudWatchLogsDelivery
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AllowVendedLogsDelivery
+                Effect: Allow
+                Action:
+                  - logs:CreateLogDelivery
+                  - logs:GetLogDelivery
+                  - logs:UpdateLogDelivery
+                  - logs:DeleteLogDelivery
+                  - logs:ListLogDeliveries
+                  - logs:PutResourcePolicy
+                  - logs:DescribeResourcePolicies
+                  - logs:DescribeLogGroups
+                Resource: '*'
+              - Sid: ScopedExecutionLogGroupWrite
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource: { 'Fn::GetAtt': [ExecutionLogGroup, Arn] }
+        - Fn::If:
+            - IsXRayEnabled
+            - PolicyName: StepFunctionsXRayTracing
+              PolicyDocument:
+                Version: '2012-10-17'
+                Statement:
+                  - Sid: XRayTraceDelivery
+                    Effect: Allow
+                    Action:
+                      - xray:PutTraceSegments
+                      - xray:PutTelemetryRecords
+                      - xray:GetSamplingRules
+                      - xray:GetSamplingTargets
+                    Resource: '*'
+            - { Ref: 'AWS::NoValue' }
+
+  WorkflowStateMachine:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: { 'Fn::Sub': '${StateMachineNamePrefix}-${Environment}' }
+      StateMachineType: STANDARD
+      RoleArn: { 'Fn::GetAtt': [StateMachineExecutionRole, Arn] }
+      DefinitionSubstitutions:
+        LedgerCompensatorFunctionArn: { Ref: LedgerCompensatorLambdaArn }
+        LedgerDebitorFunctionArn: { Ref: LedgerDebitorLambdaArn }
+        PartnerGatewayFunctionArn: { Ref: PartnerGatewayLambdaArn }
+      DefinitionString: |
+        {
+          "Comment": "Generated by Rippflow Step Functions Provider v0.1.0 (compiler v0.1.0) for retry-failure-compensation v1.0 [source sha256:3c01183bb6341660]",
+          "QueryLanguage": "JSONPath",
+          "StartAt": "Debit_Ledger",
+          "States": {
+            "Compensate_Ledger": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${LedgerCompensatorFunctionArn}",
+                "Payload.$": "$"
+              },
+              "OutputPath": "$.Payload",
+              "TimeoutSeconds": 25,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.AWSLambdaException",
+                    "Lambda.SdkClientException",
+                    "States.TaskFailed"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 2,
+                  "BackoffRate": 2.0
+                }
+              ],
+              "End": true
+            },
+            "Debit_Ledger": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${LedgerDebitorFunctionArn}",
+                "Payload.$": "$"
+              },
+              "OutputPath": "$.Payload",
+              "TimeoutSeconds": 20,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.AWSLambdaException",
+                    "Lambda.SdkClientException",
+                    "States.TaskFailed"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 1,
+                  "BackoffRate": 2.0
+                }
+              ],
+              "Next": "Dispatch_Partner_Wire"
+            },
+            "Dispatch_Partner_Wire": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Parameters": {
+                "FunctionName": "${PartnerGatewayFunctionArn}",
+                "Payload.$": "$"
+              },
+              "OutputPath": "$.Payload",
+              "TimeoutSeconds": 30,
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.AWSLambdaException",
+                    "Lambda.SdkClientException",
+                    "States.TaskFailed"
+                  ],
+                  "IntervalSeconds": 2,
+                  "MaxAttempts": 3,
+                  "BackoffRate": 2.0,
+                  "MaxDelaySeconds": 16
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": [
+                    "States.ALL"
+                  ],
+                  "ResultPath": "$.gatewayError",
+                  "Next": "Compensate_Ledger"
+                }
+              ],
+              "End": true
+            }
+          }
+        }
+      LoggingConfiguration:
+        Level: { Ref: LogLevel }
+        IncludeExecutionData:
+          Fn::If: [IsIncludeExecutionData, true, false]
+        Destinations:
+          - CloudWatchLogsLogGroup:
+              LogGroupArn: { 'Fn::GetAtt': [ExecutionLogGroup, Arn] }
+      TracingConfiguration:
+        Enabled:
+          Fn::If: [IsXRayEnabled, true, false]
+      Tags:
+        - Key: WorkflowName
+          Value: 'retry-failure-compensation'
+        - Key: WorkflowVersion
+          Value: '1.0'
+        - Key: Environment
+          Value: { Ref: Environment }
+        - Key: GeneratedBy
+          Value: rippflow-provider-aws-step-functions
+
+  WorkflowStateMachineVersion:
+    Type: AWS::StepFunctions::StateMachineVersion
+    Properties:
+      StateMachineArn: { Ref: WorkflowStateMachine }
+      Description: 'Immutable snapshot for retry-failure-compensation v1.0'
+
+  WorkflowStateMachineAlias:
+    Type: AWS::StepFunctions::StateMachineAlias
+    Properties:
+      Name: { Ref: AliasName }
+      Description: 'Active traffic alias for customer Step Functions Standard workflow'
+      RoutingConfiguration:
+        - StateMachineVersionArn: { Ref: WorkflowStateMachineVersion }
+          Weight: 100
+
+Outputs:
+  StateMachineArn:
+    Description: ARN of the deployed AWS Step Functions Standard State Machine
+    Value: { Ref: WorkflowStateMachine }
+  StateMachineVersionArn:
+    Description: Immutable State Machine Version ARN
+    Value: { Ref: WorkflowStateMachineVersion }
+  StateMachineAliasArn:
+    Description: Routing Alias ARN for client StartExecution calls
+    Value: { Ref: WorkflowStateMachineAlias }
+  ExecutionRoleArn:
+    Description: Least-privilege IAM Role ARN assumed by Step Functions
+    Value: { 'Fn::GetAtt': [StateMachineExecutionRole, Arn] }
+  LogGroupName:
+    Description: CloudWatch Logs group capturing Step Functions execution events
+    Value: { Ref: ExecutionLogGroup }
