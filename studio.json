@@ -90,6 +90,12 @@
         "examples/polyglot"
       ],
       [
+        "Unified deployment providers & MCP",
+        "Cloud, AI, Governance",
+        "Advanced",
+        "examples/portable-deployment-providers"
+      ],
+      [
         "Portable and native Step Functions",
         "Cloud, Governance",
         "Advanced",

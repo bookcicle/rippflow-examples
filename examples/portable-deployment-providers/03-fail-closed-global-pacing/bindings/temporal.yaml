@@ -1,0 +1,10 @@
+schemaVersion: "1.0.0"
+target: temporal
+defaultTaskQueue: llm-enrichment-queue
+handlers:
+  llm.enrich:
+    kind: worker_activity
+    taskQueue: llm-enrichment-queue
+    activitySymbol: enrichDocumentWithLlm
+    language: typescript
+    idempotentVerified: true

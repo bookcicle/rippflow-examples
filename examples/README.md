@@ -75,6 +75,7 @@ Times are setup estimates. Start with local validation before connecting live se
 | --- | --- | --- |
 | [Test seven portable workflows](../examples/local-parity-reference/README.md) | Load fixture → execute → verify | WASI 0.2 runtime · 30+ min |
 | [Schedule repository upkeep](../examples/nightwatch/README.md) | Schedule → audit → check changes | Python · Git · live integrations need accounts · 30+ min |
+| [Unified deployment providers & MCP](../examples/portable-deployment-providers/README.md) | Author once → run cross-engine parity → export Step Functions or Temporal | Python 3, optional Node 20+ & Temporal CLI · 10 min |
 | [Portable and native Step Functions](../examples/portable-step-functions/README.md) | Author or import ASL → validate → export CloudFormation | Python 3 · 10 min |
 | [Review pull requests](../examples/pr-pipeline/README.md) | Isolate → implement → test → review | Python · GitHub identities · AI provider · 30+ min |
 | [Coordinate releases](../examples/release-train/README.md) | Plan → update repositories → release | Python · GitHub · optional cloud services · 30+ min |

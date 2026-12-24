@@ -1,0 +1,6 @@
+schemaVersion: "1.0.0"
+target: step-functions
+handlers:
+  llm.enrich:
+    kind: aws_lambda_arn
+    functionArn: "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:llm-enrich"
