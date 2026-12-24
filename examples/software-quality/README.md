@@ -33,7 +33,8 @@ python -m pip install -r requirements.txt
 docker pull python:3.13-slim
 rippflow validate workflow.yaml --handlers handlers.json
 python -m unittest -v
-MODE=cloud python -m unittest test_quality.Fixture.test_pipeline
+MODE=cloud python -m unittest -v
+ENGINE=worker MODE=cloud python -m unittest -v
 ```
 
 The tests create a disposable Git remote and an isolated worktree. A shop adds the refund instead of subtracting it. A zero-value refund passes the original suite. The new test expects the balance after a full refund to be zero. Git, Docker and Rippflow run for real. A scripted HTTP server stands in for both models, and a fake gh client records requests. No provider account, real notification or remote write is needed.
@@ -92,7 +93,7 @@ Discovery skips an open report with the same source paths and assertion fingerpr
 
 On a disposable Linux worker with Rippflow installed, use the same command with `--mode cloud`. Rippflow orchestrates seven local phases on that worker. This needs Git, Docker and persistent local disk for the duration of one job. Selecting cloud mode alone does not provision infrastructure.
 
-The [GitHub Actions workflow](../../.github/workflows/software-quality.yml) also runs on hosted Ubuntu. This engine uses the same Python stages directly without installing Rippflow. Pull requests run only the disposable integration fixture. For a live manual dispatch, configure the **software-quality** GitHub environment with required reviewers, trusted branch restrictions and these settings.
+The [GitHub Actions workflow](../../.github/workflows/software-quality.yml) also runs on hosted Ubuntu. This engine uses the same Python stages directly without installing Rippflow. Pull requests run the disposable integration suite three ways on Ubuntu using the Rippflow CLI in local and cloud modes and the Python worker in cloud mode. For a live manual dispatch, configure the **software-quality** GitHub environment with required reviewers, trusted branch restrictions and these settings.
 
 | Settings | Values |
 | --- | --- |

@@ -11,6 +11,9 @@ from unittest.mock import patch
 from quality import HERE, Pipeline, STAGES, check_diff, run, repository
 from run import execute
 
+MODE = os.getenv("MODE", "local")
+ENGINE = os.getenv("ENGINE", "rippflow")
+
 TEST = """import unittest
 from shop import refund
 
@@ -162,9 +165,7 @@ class Fixture(unittest.TestCase):
     def test_pipeline(self):
         self.job.pop("sources")
         self.server.reject = 1
-        report = execute(
-            self.job, os.getenv("MODE", "local"), os.getenv("ENGINE", "rippflow")
-        )
+        report = execute(self.job, MODE, ENGINE)
         self.assertEqual(report["status"], "ready")
         self.assertEqual(report["attempt"], 1)
         self.assertEqual(
@@ -183,13 +184,11 @@ class Fixture(unittest.TestCase):
 
         self.server.calls.clear()
         with self.assertRaisesRegex(ValueError, "Existing repair branch"):
-            execute(self.job, "cloud", "worker")
+            execute(self.job, MODE, ENGINE)
         self.assertEqual(self.server.calls, [])
 
     def test_discover_and_repair(self):
-        result = execute(
-            dict(self.job, discover=True), "cloud", os.getenv("ENGINE", "rippflow")
-        )
+        result = execute(dict(self.job, discover=True), MODE, ENGINE)
         self.assertEqual(result["status"], "ready")
         self.assertEqual(result["issueNumber"], 42)
         log = (self.root / "events").read_text()
@@ -197,20 +196,19 @@ class Fixture(unittest.TestCase):
         self.assertNotIn("rippflow:repair", log)
 
     def test_queue(self):
-        engine = os.getenv("ENGINE", "rippflow")
         job = dict(self.job, discover=True, issueOnly=True)
-        result = execute(job, os.getenv("MODE", "local"), engine)
+        result = execute(job, MODE, ENGINE)
         self.assertEqual(result["status"], "filed")
         self.assertEqual([r[1] for r in result["runs"]], [0, 1, 1, 1])
-        self.assertEqual(execute(job, "cloud", engine)["status"], "duplicate")
+        self.assertEqual(execute(job, MODE, ENGINE)["status"], "duplicate")
         self.assertNotIn("patch", self.server.calls)
         intake = dict(self.job, poll=True, humanReviewer="alice")
-        report = execute(intake, "cloud", engine)
+        report = execute(intake, MODE, ENGINE)
         self.assertEqual(report["status"], "ready")
         self.assertEqual(report["issueNumber"], 42)
-        self.assertEqual(execute(intake, "cloud", engine)["status"], "idle")
+        self.assertEqual(execute(intake, MODE, ENGINE)["status"], "idle")
         self.assertEqual(
-            execute(dict(self.job, issueNumber=42, requireLabel=True), "cloud", engine)[
+            execute(dict(self.job, issueNumber=42, requireLabel=True), MODE, ENGINE)[
                 "status"
             ],
             "idle",
@@ -247,7 +245,7 @@ class Fixture(unittest.TestCase):
     def test_dry_run(self):
         self.job.update(publish=False, discover=True)
         out = self.root / "verified.patch"
-        report = execute(self.job, "cloud", os.getenv("ENGINE", "rippflow"), out)
+        report = execute(self.job, MODE, ENGINE, out)
         self.assertEqual(report["status"], "verified")
         self.assertFalse((self.root / "events").exists())
         run("git", "-C", str(self.root / "app"), "apply", "--check", str(out))
@@ -255,7 +253,7 @@ class Fixture(unittest.TestCase):
     def test_exhaustion(self):
         self.job.pop("sources")
         self.server.reject = 10
-        result = execute(self.job, "cloud", os.getenv("ENGINE", "rippflow"))
+        result = execute(self.job, MODE, ENGINE)
         self.assertEqual(result["status"], "escalated")
         self.assertEqual(result["attempt"], 3)
         self.assertEqual(self.server.calls.count("review"), 4)
