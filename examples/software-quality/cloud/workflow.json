@@ -1,0 +1,15 @@
+{
+  "name": "software-quality",
+  "version": "1.0.0",
+  "runtime": "wasm",
+  "defaultGroup": "wasm-micro",
+  "phases": {
+    "decide": {
+      "service": "wasm-worker",
+      "scope": "root",
+      "group": "wasm-micro",
+      "terminal": true,
+      "outcomes": {"completed": {}}
+    }
+  }
+}

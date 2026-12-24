@@ -138,6 +138,12 @@
         "examples/scoped-iam"
       ],
       [
+        "Prove and repair a functional bug",
+        "AI, Human review, Cloud, Recovery",
+        "Advanced",
+        "examples/software-quality"
+      ],
+      [
         "Check a desktop release",
         "WASM, Desktop, Governance",
         "Advanced",

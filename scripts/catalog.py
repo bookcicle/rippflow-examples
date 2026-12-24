@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 START = ['hello', 'resume', 'failure', 'async-callback']
 FEATURED = ['video-editor', 'async-research-agent', 'multi-model-review',
-            'nightwatch', 'pr-pipeline', 'release-train', 'fintech-reconciliation']
+            'nightwatch', 'software-quality', 'pr-pipeline', 'release-train', 'fintech-reconciliation']
 BEGIN = '<!-- catalog:start -->'
 END = '<!-- catalog:end -->'
 
@@ -31,7 +31,7 @@ def collect():
 PATHS = [
     ("Edit recordings", ["media", "video-editor"], "Try simulated clips before processing an OBS recording."),
     ("Build an AI review process", ["local-async-tools", "multi-model-review", "async-research-agent"], "Wait for workers, compare their results and require approval."),
-    ("Maintain a codebase", ["nightwatch", "pr-pipeline", "release-train"], "Schedule maintenance, review changes and coordinate releases."),
+    ("Maintain a codebase", ["nightwatch", "software-quality", "pr-pipeline", "release-train"], "Schedule maintenance, review changes and coordinate releases."),
     ("Process data safely", ["fintech-reconciliation", "scoped-iam", "s3-pipeline"], "Retry a single statement before connecting a storage service."),
     ("Run your own code", ["polyglot", "edge-native", "studio-certification"], "Compare native language handlers with portable WASM."),
 ]

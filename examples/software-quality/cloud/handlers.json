@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "handlers": {
+    "wasm-worker": {
+      "wasm": "dist/handler.wasm",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 5,
+      "wasmCapabilities": {
+        "httpOutbound": {
+          "enabled": false,
+          "allowedHosts": [],
+          "requireHttps": true,
+          "allowRippflowAuthSigning": false
+        },
+        "contextMutations": {
+          "enabled": false,
+          "allowedKeys": []
+        },
+        "allowAsyncContinuation": false
+      }
+    }
+  }
+}

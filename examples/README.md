@@ -16,7 +16,7 @@ Pick a goal and follow the links from left to right.
 
 **Maintain a codebase** — Schedule maintenance, review changes and coordinate releases.
 
-[Schedule repository upkeep](../examples/nightwatch/README.md) → [Review pull requests](../examples/pr-pipeline/README.md) → [Coordinate releases](../examples/release-train/README.md)
+[Schedule repository upkeep](../examples/nightwatch/README.md) → [Prove and repair a functional bug](../examples/software-quality/README.md) → [Review pull requests](../examples/pr-pipeline/README.md) → [Coordinate releases](../examples/release-train/README.md)
 
 **Process data safely** — Retry a single statement before connecting a storage service.
 
@@ -80,5 +80,6 @@ Times are setup estimates. Start with local validation before connecting live se
 | [Review pull requests](../examples/pr-pipeline/README.md) | Isolate → implement → test → review | Python · GitHub identities · AI provider · 30+ min |
 | [Coordinate releases](../examples/release-train/README.md) | Plan → update repositories → release | Python · GitHub · optional cloud services · 30+ min |
 | [Replay an order score](../examples/replayable-order-scoring/README.md) | Score branches → deterministic join | 1.11.0+ · replayable-execution-v1 · 30+ min |
+| [Prove and repair a functional bug](../examples/software-quality/README.md) | Assess → reproduce → patch → verify → draft → review | Python 3.11+ · Git · Docker · Rippflow CLI · 15–30 min |
 | [Check a desktop release](../examples/studio-certification/README.md) | Collect evidence → check → decide | WASI 0.2 runtime · 30+ min |
 | [Edit an OBS recording](../examples/video-editor/README.md) | Record → transcribe → review → export | Linux · Python 3.13 · FFmpeg · local model · 30+ min |

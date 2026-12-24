@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "handlers": {
+    "inspect_repo": {
+      "command": [
+        "python3",
+        "quality.py",
+        "inspect_repo"
+      ],
+      "timeoutSeconds": 300
+    },
+    "reproduce": {
+      "command": [
+        "python3",
+        "quality.py",
+        "reproduce"
+      ],
+      "timeoutSeconds": 300
+    },
+    "repair": {
+      "command": [
+        "python3",
+        "quality.py",
+        "repair"
+      ],
+      "timeoutSeconds": 300
+    },
+    "rework1": {
+      "command": [
+        "python3",
+        "quality.py",
+        "rework1"
+      ],
+      "timeoutSeconds": 300
+    },
+    "rework2": {
+      "command": [
+        "python3",
+        "quality.py",
+        "rework2"
+      ],
+      "timeoutSeconds": 300
+    },
+    "rework3": {
+      "command": [
+        "python3",
+        "quality.py",
+        "rework3"
+      ],
+      "timeoutSeconds": 300
+    },
+    "report": {
+      "command": [
+        "python3",
+        "quality.py",
+        "report"
+      ],
+      "timeoutSeconds": 300
+    }
+  }
+}

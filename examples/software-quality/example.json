@@ -1,0 +1,13 @@
+{
+  "title": "Prove and repair a functional bug",
+  "capabilities": ["AI", "Human review", "Cloud", "Recovery"],
+  "difficulty": "Advanced",
+  "setup": "15–30 min",
+  "requirements": "Python 3.11+ · Git · Docker · Rippflow CLI",
+  "access": "Offline fixture after setup · live models may incur charges",
+  "flow": "Assess → reproduce → patch → verify → draft → review",
+  "result": "Leave one independently reviewed fix for a human to merge",
+  "customize": "Change the scripted reviewer to reject every patch and inspect escalation",
+  "next": "pr-pipeline",
+  "command": "(cd examples/software-quality && python3 -m unittest -v)"
+}
