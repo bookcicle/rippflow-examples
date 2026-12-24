@@ -89,11 +89,22 @@ class Pipeline:
         self.tree = self.root / "work"
         self.state = self.root / "state.json"
         self.s = json.loads(self.state.read_text()) if self.state.exists() else {}
+        if job.get("issueNumber"):
+            self.s["issueNumber"] = job["issueNumber"]
         self.sources = self.s.get("scope", job.get("sources", []))
         self.test = safe_path(job["newTest"])
         self.branch = (
             "quality/"
-            + hashlib.sha256((self.repo.lower() + self.test).encode()).hexdigest()[:16]
+            + hashlib.sha256(
+                (
+                    self.repo.lower()
+                    + (
+                        f"issue-{job['issueNumber']}"
+                        if job.get("issueNumber")
+                        else self.test
+                    )
+                ).encode()
+            ).hexdigest()[:16]
         )
         require(
             isinstance(self.sources, list)
@@ -284,6 +295,8 @@ class Pipeline:
             self.s.setdefault("runs", []).append(
                 [key, p.returncode, hashlib.sha256(output.encode()).hexdigest()]
             )
+            if p.returncode not in (0, 1):
+                raise RuntimeError(f"{key} exited unexpectedly ({p.returncode})")
             if red:
                 require(
                     p.returncode == 1 and self.s["failure"] in output,
@@ -340,8 +353,17 @@ class Pipeline:
         test.write_text(text)
         self.git("add", "--", self.test)
         for _ in range(3):
-            self.s["red"] = self.test_run("focused", red=True)
+            try:
+                self.s["red"] = self.test_run("focused", red=True)
+            except ValueError:
+                if not (self.job.get("issueNumber") or self.job.get("discover")):
+                    raise
+                self.s["status"] = "unconfirmed"
+                return
         self.s["status"] = "proven"
+        from triggers import proven
+
+        proven(self)
 
     def owners(self, files):
         from codeowners import CodeOwners
@@ -385,7 +407,8 @@ class Pipeline:
                 draft=True,
                 head=branch,
                 base=s["target"],
-                body="Automated functional repair. Human merge required.\n\n"
+                body=(f"Refs #{s['issueNumber']}\n\n" if s.get("issueNumber") else "")
+                + "Automated functional repair. Human merge required.\n\n"
                 + self.evidence(),
             )
             s.update(number=pr["number"], url=pr["html_url"])
@@ -516,7 +539,11 @@ class Pipeline:
         require(STAGES[self.s.get("index", 0)] == phase, "Invalid stage order")
         if phase.startswith("rework") or phase == "repair":
             self.repair(STAGES.index(phase) - 2)
-        elif phase != "report":
+        elif phase == "report":
+            from triggers import finish
+
+            finish(self)
+        else:
             getattr(self, phase)()
         self.s["index"] = self.s.get("index", 0) + 1
         self.state.write_text(json.dumps(self.s))

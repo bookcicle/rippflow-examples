@@ -43,7 +43,8 @@ flowchart TD
   A[Fetch default branch and run baseline] --> B[Add one test]
   B --> C{Same assertion fails three times?}
   C -->|No| D[Stop without a PR]
-  C -->|Yes| E[Apply bounded patch]
+  C -->|Yes| K1[Discovery files the issue or reuses an open report]
+  K1 -->|Repair requested for a new finding or supplied issue| E[Apply bounded patch]
   E --> F[Verify green, reverse, restore, run suite]
   F -->|Pass| G[Open or update draft]
   G --> H{Independent review}
@@ -70,6 +71,23 @@ python run.py job.local.json --url https://github.com/your-org/shop --publish
 
 The first command writes an approved patch only if the destination does not exist. The second runs again from the latest default branch. Each invocation accepts one HTTPS github.com URL. Repeat with another URL and its matching test profile for the next run. Do not commit generated patches, credentials or private reports.
 
+## Choose a trigger
+
+Give gh issue read access for intake and issue write access for publication. Create the label `rippflow:repair` in the target repository before using the queue. Put a GitHub login without the @ sign in `humanReviewer` in the job JSON or supply `--reviewer LOGIN`. Use a reviewer other than the publishing account.
+
+| Command from this directory | Behavior |
+| --- | --- |
+| `python run.py job.local.json --issue 42` | Read open issue 42, reproduce and verify locally without publishing |
+| `python run.py job.local.json --issue 42 --publish` | Repair that issue directly, even without the label |
+| `python run.py job.local.json --poll --publish` | Take the oldest open labeled issue, skipping PRs, or return idle |
+| `python run.py job.local.json --poll --publish --watch` | Poll locally every five minutes until interrupted |
+| `python run.py job.local.json --discover --publish` | Ignore the profile's issue text, prove one functional defect, file an issue and attempt repair |
+| `python run.py job.local.json --discover --publish --issue-only` | File the proven issue with the queue label and stop before patching |
+
+Opening an issue alone does not start a local run. Keep the watcher running and apply the label when ready. Each intake fetches the latest default branch and proves the defect again. Only the title and body supply issue context. Commands, paths and models come from the trusted profile. Issue text can reach both providers. Discovery publishes the proposed test and assertion text, so use only material suitable for the target repository.
+
+Discovery skips an open report with the same source paths and assertion fingerprint. A different assertion can produce a separate report. An unconfirmed discovery creates nothing. In publish mode, a supplied issue gets a result comment and loses the queue label on completion, including when unconfirmed. Errors can leave the label in place. Inspect failures before retrying. Update the profile's new test path and focused command after a patch lands.
+
 ## Cloud worker
 
 On a disposable Linux worker with Rippflow installed, use the same command with `--mode cloud`. Rippflow orchestrates seven local phases on that worker. This needs Git, Docker and persistent local disk for the duration of one job. Selecting cloud mode alone does not provision infrastructure.
@@ -88,6 +106,13 @@ From the examples repository run
 ```sh
 gh workflow run software-quality.yml --ref main -f repository_url=https://github.com/your-org/shop -f publish=false
 ```
+
+Add `-f operation=issue -f issue_number=42` to repair a specific issue. Other operations are `profile` (default), `poll`, `discover` and `file` (requires publication). Manual runs default to dry runs.
+
+Automatic runs on main **publish changes** and use the URL in `QUALITY_PROFILE`. They are disabled unless you opt in with repository variables.
+
+- Set `QUALITY_POLL_ENABLED=true` to poll every five minutes and accept label events in the workflow repository. For an external target, polling needs no webhook. For immediate delivery, a trusted integration can send a `repository_dispatch` event of type `rippflow-repair` with `client_payload` such as `{"repository_url":"https://github.com/your-org/shop","issue_number":42}`. The worker matches the configured URL and rechecks the label.
+- Set `QUALITY_DISCOVERY_ENABLED=true` to discover and repair one finding daily at 03:17 UTC. Scheduled runs consume runner time and may incur provider charges.
 
 Check the job report, then use `publish=true` to allow a new run to push. Submit the next repository after completion. The hosted worker serializes repairs. Local runs use a per-user lock. Avoid running multiple independent installations against the same target.
 

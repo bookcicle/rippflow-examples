@@ -4,12 +4,27 @@ on:
     paths:
       - examples/software-quality/**
       - .github/workflows/software-quality.yml
+  schedule:
+    - cron: '*/5 * * * *'
+    - cron: '17 3 * * *'
+  repository_dispatch:
+    types: [rippflow-repair]
+  issues:
+    types: [labeled]
   workflow_dispatch:
     inputs:
       repository_url:
         description: Approved HTTPS GitHub repository
         type: string
         required: true
+      operation:
+        description: Use profile, repair an issue, poll, discover and repair, or file for later
+        type: choice
+        options: [profile, issue, poll, discover, file]
+        default: profile
+      issue_number:
+        description: Required for issue operation
+        type: string
       publish:
         description: Open a draft and request human review after verification
         type: boolean
@@ -19,6 +34,7 @@ permissions:
 
 jobs:
   integration:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -40,7 +56,14 @@ jobs:
 
   repair:
     needs: integration
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && needs.integration.result == 'success') ||
+      (github.event.schedule == '17 3 * * *' && vars.QUALITY_DISCOVERY_ENABLED == 'true') ||
+      (vars.QUALITY_POLL_ENABLED == 'true' &&
+        (github.event.schedule == '*/5 * * * *' ||
+         github.event_name == 'repository_dispatch' ||
+         (github.event_name == 'issues' && github.event.label.name == 'rippflow:repair'))))
     environment: software-quality
     runs-on: ${{ vars.QUALITY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
@@ -62,6 +85,11 @@ jobs:
         env:
           ENGINE: ${{ vars.QUALITY_RUNNER && 'rippflow' || 'worker' }}
           URL: ${{ inputs.repository_url }}
+          OPERATION: ${{ inputs.operation }}
+          ISSUE: ${{ inputs.issue_number || github.event.issue.number || github.event.client_payload.issue_number }}
+          EVENT_URL: ${{ github.event.repository.html_url }}
+          DISPATCH_URL: ${{ github.event.client_payload.repository_url }}
+          CRON: ${{ github.event.schedule }}
           PUBLISH: ${{ inputs.publish }}
           PROFILE: ${{ vars.QUALITY_PROFILE }}
           QUALITY_REPOS: ${{ vars.QUALITY_REPOS }}
@@ -78,5 +106,27 @@ jobs:
           gh auth setup-git
           printf '%s' "$PROFILE" > "$RUNNER_TEMP/job.json"
           args=()
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            PUBLISH=true
+            case "$GITHUB_EVENT_NAME" in
+              schedule)
+                OPERATION=poll
+                if [[ "$CRON" == '17 3 * * *' ]]; then OPERATION=discover; fi ;;
+              issues|repository_dispatch)
+                if [[ "$GITHUB_EVENT_NAME" == repository_dispatch ]]; then EVENT_URL="$DISPATCH_URL"; fi
+                [[ -n "$EVENT_URL" && "$EVENT_URL" == "$(jq -er .url "$RUNNER_TEMP/job.json")" ]] || exit 1
+                OPERATION=issue
+                args+=(--require-label) ;;
+              *) exit 1 ;;
+            esac
+          fi
+          case "$OPERATION" in
+            profile) ;;
+            issue) [[ "$ISSUE" =~ ^[1-9][0-9]*$ ]] || exit 1; args+=(--issue "$ISSUE") ;;
+            poll) args+=(--poll) ;;
+            discover) args+=(--discover) ;;
+            file) args+=(--discover --issue-only) ;;
+            *) exit 1 ;;
+          esac
           if [[ "$PUBLISH" == true ]]; then args+=(--publish); fi
           python run.py "$RUNNER_TEMP/job.json" --url "$URL" --mode cloud --engine "$ENGINE" "${args[@]}"

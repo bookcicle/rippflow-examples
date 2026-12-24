@@ -27,7 +27,21 @@ payload=json.load(sys.stdin) if '--input' in args else {}
 with (root/'events').open('a') as log: print(json.dumps([args,payload]),file=log)
 if args[:2]==['pr','ready']: sys.exit(0)
 assert args[0]=='api'
-if '?' in args[1]: print('[]')
+issue=root/'issue'
+if '--slurp' in args:
+    row=json.loads(issue.read_text()) if issue.exists() else None
+    include=row and ('labels=' not in args[-1] or row['labels'])
+    print(json.dumps([[{'pull_request':{},'number':1}],[row] if include else []]))
+elif 'DELETE' in args:
+    assert args[-1].endswith('/issues/42/labels/rippflow%3Arepair')
+    issue.write_text(json.dumps(dict(json.loads(issue.read_text()),labels=[])))
+elif args[1].endswith('/issues'):
+    row=dict(payload,number=42,state='open',html_url='https://github.com/example/shop/issues/42',
+             labels=[dict(name=l) for l in payload.get('labels',[])])
+    issue.write_text(json.dumps(row))
+    print(issue.read_text())
+elif args[1].endswith('/issues/42'): print(issue.read_text())
+elif '?' in args[1]: print('[]')
 elif args[1].endswith('/pulls'):
     assert payload['draft'] and payload['base']=='main'
     (root/'branch').write_text(payload['head'])
@@ -172,6 +186,52 @@ class Fixture(unittest.TestCase):
             execute(self.job, "cloud", "worker")
         self.assertEqual(self.server.calls, [])
 
+    def test_discover_and_repair(self):
+        result = execute(
+            dict(self.job, discover=True), "cloud", os.getenv("ENGINE", "rippflow")
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["issueNumber"], 42)
+        log = (self.root / "events").read_text()
+        self.assertLess(log.index("Proposed regression test"), log.index("Refs #42"))
+        self.assertNotIn("rippflow:repair", log)
+
+    def test_queue(self):
+        engine = os.getenv("ENGINE", "rippflow")
+        job = dict(self.job, discover=True, issueOnly=True)
+        result = execute(job, os.getenv("MODE", "local"), engine)
+        self.assertEqual(result["status"], "filed")
+        self.assertEqual([r[1] for r in result["runs"]], [0, 1, 1, 1])
+        self.assertEqual(execute(job, "cloud", engine)["status"], "duplicate")
+        self.assertNotIn("patch", self.server.calls)
+        intake = dict(self.job, poll=True, humanReviewer="alice")
+        report = execute(intake, "cloud", engine)
+        self.assertEqual(report["status"], "ready")
+        self.assertEqual(report["issueNumber"], 42)
+        self.assertEqual(execute(intake, "cloud", engine)["status"], "idle")
+        self.assertEqual(
+            execute(dict(self.job, issueNumber=42, requireLabel=True), "cloud", engine)[
+                "status"
+            ],
+            "idle",
+        )
+        log = (self.root / "events").read_text()
+        self.assertIn("Refs #42", log)
+        self.assertIn("/pulls/17/requested_reviewers", log)
+        self.assertIn("/issues/42/comments", log)
+
+    def test_unconfirmed_issue(self):
+        (self.root / "issue").write_text(
+            json.dumps(dict(state="open", title="Already fixed", labels=[]))
+        )
+        with patch.object(Pipeline, "ask", return_value=dict(confirmed=False)):
+            self.assertEqual(
+                execute(dict(self.job, issueNumber=42), "local", "worker")["status"],
+                "unconfirmed",
+            )
+        self.assertIn("Could not reproduce", (self.root / "events").read_text())
+        self.assertFalse((self.root / "branch").exists())
+
     def test_oversized_patch(self):
         p = Pipeline(self.root, self.job)
         p.step("inspect_repo")
@@ -185,7 +245,7 @@ class Fixture(unittest.TestCase):
         self.assertEqual(self.server.calls, ["investigate"])
 
     def test_dry_run(self):
-        self.job["publish"] = False
+        self.job.update(publish=False, discover=True)
         out = self.root / "verified.patch"
         report = execute(self.job, "cloud", os.getenv("ENGINE", "rippflow"), out)
         self.assertEqual(report["status"], "verified")
@@ -216,6 +276,11 @@ class Fixture(unittest.TestCase):
             p.step("inspect_repo")
             with self.assertRaisesRegex(ValueError, "not reproduced"):
                 p.step("reproduce")
+            self.assertEqual(
+                execute(dict(self.job, discover=True), "cloud", "worker")["status"],
+                "unconfirmed",
+            )
+            self.assertFalse((self.root / "issue").exists())
             self.assertNotIn("/comments", (self.root / "events").read_text())
 
     def test_limits(self):

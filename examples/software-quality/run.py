@@ -1,4 +1,6 @@
 import argparse
+import time
+from triggers import prepare
 import fcntl
 import json
 import os
@@ -12,6 +14,9 @@ def execute(job, mode, engine, output=None):
     lockdir.mkdir(exist_ok=True, parents=True, mode=0o700)
     with (lockdir / "active.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        job = job.copy()
+        if not prepare(job):
+            return {"status": "idle"}
         return process(job, mode, engine, output)
 
 
@@ -54,6 +59,8 @@ def process(job, mode, engine, output):
                     k: state[k]
                     for k in (
                         "status",
+                        "issueNumber",
+                        "issueUrl",
                         "base",
                         "attempt",
                         "url",
@@ -86,12 +93,40 @@ if __name__ == "__main__":
     parser.add_argument("--publish", action="store_true")
     parser.add_argument("--mode", choices=["local", "cloud"], default="local")
     parser.add_argument("--engine", choices=["rippflow", "worker"], default="rippflow")
+    trigger = parser.add_mutually_exclusive_group()
+    trigger.add_argument("--issue", type=int)
+    trigger.add_argument("--poll", action="store_true")
+    trigger.add_argument("--discover", action="store_true")
+    parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--require-label", action="store_true")
+    parser.add_argument("--issue-only", action="store_true")
+    parser.add_argument("--reviewer")
     args = parser.parse_args()
+    require(
+        not args.issue_only or (args.discover and args.publish),
+        "Use --discover --publish --issue-only",
+    )
+    require(
+        not args.watch or (args.poll and args.publish), "Use --poll --publish --watch"
+    )
+    require(not args.require_label or args.issue, "Use --issue with --require-label")
     job = json.loads(args.job.read_text())
     if args.audit_summary:
         job["auditSummary"] = args.audit_summary.read_text()[:3000]
     job.update(url=args.url or job["url"], publish=args.publish)
-    report = execute(job, args.mode, args.engine, args.output)
-    print(json.dumps(report))
-    if report["status"] not in ("ready", "verified", "unconfirmed"):
-        raise SystemExit(2)
+    job.update(
+        issueNumber=args.issue,
+        poll=args.poll,
+        discover=args.discover,
+        issueOnly=args.issue_only,
+        requireLabel=args.require_label,
+        humanReviewer=args.reviewer or job.get("humanReviewer"),
+    )
+    while True:
+        report = execute(job, args.mode, args.engine, args.output)
+        print(json.dumps(report), flush=True)
+        if not args.watch:
+            if report["status"] == "escalated":
+                raise SystemExit(2)
+            break
+        time.sleep(300)
