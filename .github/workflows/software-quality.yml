@@ -1,16 +1,5 @@
 name: Software quality
 on:
-  pull_request:
-    paths:
-      - examples/software-quality/**
-      - .github/workflows/software-quality.yml
-  schedule:
-    - cron: '*/5 * * * *'
-    - cron: '17 3 * * *'
-  repository_dispatch:
-    types: [rippflow-repair]
-  issues:
-    types: [labeled]
   workflow_dispatch:
     inputs:
       repository_url:
@@ -29,6 +18,7 @@ on:
         description: Open a draft and request human review after verification
         type: boolean
         default: false
+
 permissions:
   contents: read
 
