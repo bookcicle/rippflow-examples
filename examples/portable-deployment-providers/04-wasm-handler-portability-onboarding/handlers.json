@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "handlers": {
+    "onboarding.provision_workspace": {
+      "wasm": "../../local-parity-reference/dist/local_parity_handlers.wasm",
+      "wasmSha256": "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "allowContextRead": true,
+        "allowStructuredLogs": true,
+        "allowContextMutations": false,
+        "allowHttp": false
+      }
+    },
+    "onboarding.verify_kyc": {
+      "wasm": "../../local-parity-reference/dist/local_parity_handlers.wasm",
+      "wasmSha256": "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "allowContextRead": true,
+        "allowStructuredLogs": true,
+        "allowContextMutations": false,
+        "allowHttp": false
+      }
+    },
+    "onboarding.compensate_workspace": {
+      "wasm": "../../local-parity-reference/dist/local_parity_handlers.wasm",
+      "wasmSha256": "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "allowContextRead": true,
+        "allowStructuredLogs": true,
+        "allowContextMutations": false,
+        "allowHttp": false
+      }
+    },
+    "onboarding.activate_account": {
+      "wasm": "../../local-parity-reference/dist/local_parity_handlers.wasm",
+      "wasmSha256": "b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca",
+      "runtimeGroup": "wasm-micro",
+      "timeoutSeconds": 10,
+      "wasmCapabilities": {
+        "allowContextRead": true,
+        "allowStructuredLogs": true,
+        "allowContextMutations": false,
+        "allowHttp": false
+      }
+    }
+  }
+}

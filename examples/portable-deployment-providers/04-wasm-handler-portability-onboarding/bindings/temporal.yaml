@@ -1,0 +1,72 @@
+schemaVersion: "1.0.0"
+target: temporal
+defaultTaskQueue: customer-onboarding-wasm-queue
+handlers:
+  onboarding.provision_workspace:
+    kind: worker_activity
+    taskQueue: customer-onboarding-wasm-queue
+    activitySymbol: provisionWorkspace
+    module: ./adapters/temporal/wasm_onboarding_activities
+    wasmPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+    wasmSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+    idempotentVerified: true
+    adaptation:
+      strategy: hosting_adapter_wrapper
+      classification: ADAPTED_HANDLER_EXECUTED
+      originalRuntime: wasi_p2_component
+      originalArtifactPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+      originalArtifactSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+      reusesOriginalArtifact: true
+      adapterPath: ../adapters/temporal/wasm_onboarding_activities.ts
+      businessLogicRewritten: false
+  onboarding.verify_kyc:
+    kind: worker_activity
+    taskQueue: customer-onboarding-wasm-queue
+    activitySymbol: verifyKyc
+    module: ./adapters/temporal/wasm_onboarding_activities
+    wasmPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+    wasmSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+    idempotentVerified: true
+    adaptation:
+      strategy: hosting_adapter_wrapper
+      classification: ADAPTED_HANDLER_EXECUTED
+      originalRuntime: wasi_p2_component
+      originalArtifactPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+      originalArtifactSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+      reusesOriginalArtifact: true
+      adapterPath: ../adapters/temporal/wasm_onboarding_activities.ts
+      businessLogicRewritten: false
+  onboarding.compensate_workspace:
+    kind: worker_activity
+    taskQueue: customer-onboarding-wasm-queue
+    activitySymbol: compensateWorkspace
+    module: ./adapters/temporal/wasm_onboarding_activities
+    wasmPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+    wasmSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+    idempotentVerified: true
+    adaptation:
+      strategy: hosting_adapter_wrapper
+      classification: ADAPTED_HANDLER_EXECUTED
+      originalRuntime: wasi_p2_component
+      originalArtifactPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+      originalArtifactSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+      reusesOriginalArtifact: true
+      adapterPath: ../adapters/temporal/wasm_onboarding_activities.ts
+      businessLogicRewritten: false
+  onboarding.activate_account:
+    kind: worker_activity
+    taskQueue: customer-onboarding-wasm-queue
+    activitySymbol: activateAccount
+    module: ./adapters/temporal/wasm_onboarding_activities
+    wasmPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+    wasmSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+    idempotentVerified: true
+    adaptation:
+      strategy: hosting_adapter_wrapper
+      classification: ADAPTED_HANDLER_EXECUTED
+      originalRuntime: wasi_p2_component
+      originalArtifactPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+      originalArtifactSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+      reusesOriginalArtifact: true
+      adapterPath: ../adapters/temporal/wasm_onboarding_activities.ts
+      businessLogicRewritten: false

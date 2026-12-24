@@ -1,0 +1,71 @@
+schemaVersion: "1.0.0"
+target: step-functions
+handlers:
+  onboarding.provision_workspace:
+    kind: packaged_lambda_source
+    runtime: python3.12
+    sourceDir: ../adapters/aws-lambda
+    handler: handler.provision_workspace_handler
+    architecture: arm64
+    memoryMb: 256
+    timeoutSecs: 30
+    adaptation:
+      strategy: hosting_adapter_wrapper
+      classification: ADAPTED_HANDLER_EXECUTED
+      originalRuntime: wasi_p2_component
+      originalArtifactPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+      originalArtifactSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+      reusesOriginalArtifact: true
+      adapterPath: ../adapters/aws-lambda/handler.py
+      businessLogicRewritten: false
+  onboarding.verify_kyc:
+    kind: packaged_lambda_source
+    runtime: python3.12
+    sourceDir: ../adapters/aws-lambda
+    handler: handler.verify_kyc_handler
+    architecture: arm64
+    memoryMb: 256
+    timeoutSecs: 60
+    adaptation:
+      strategy: hosting_adapter_wrapper
+      classification: ADAPTED_HANDLER_EXECUTED
+      originalRuntime: wasi_p2_component
+      originalArtifactPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+      originalArtifactSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+      reusesOriginalArtifact: true
+      adapterPath: ../adapters/aws-lambda/handler.py
+      businessLogicRewritten: false
+  onboarding.compensate_workspace:
+    kind: packaged_lambda_source
+    runtime: python3.12
+    sourceDir: ../adapters/aws-lambda
+    handler: handler.compensate_workspace_handler
+    architecture: arm64
+    memoryMb: 256
+    timeoutSecs: 30
+    adaptation:
+      strategy: hosting_adapter_wrapper
+      classification: ADAPTED_HANDLER_EXECUTED
+      originalRuntime: wasi_p2_component
+      originalArtifactPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+      originalArtifactSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+      reusesOriginalArtifact: true
+      adapterPath: ../adapters/aws-lambda/handler.py
+      businessLogicRewritten: false
+  onboarding.activate_account:
+    kind: packaged_lambda_source
+    runtime: python3.12
+    sourceDir: ../adapters/aws-lambda
+    handler: handler.activate_account_handler
+    architecture: arm64
+    memoryMb: 256
+    timeoutSecs: 30
+    adaptation:
+      strategy: hosting_adapter_wrapper
+      classification: ADAPTED_HANDLER_EXECUTED
+      originalRuntime: wasi_p2_component
+      originalArtifactPath: ../../../local-parity-reference/dist/local_parity_handlers.wasm
+      originalArtifactSha256: b5906c13243095b346724bc326f113057021e1bb5f9c96a17f6e7afbf502acca
+      reusesOriginalArtifact: true
+      adapterPath: ../adapters/aws-lambda/handler.py
+      businessLogicRewritten: false

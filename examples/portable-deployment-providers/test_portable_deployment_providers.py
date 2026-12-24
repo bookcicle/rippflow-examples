@@ -19,7 +19,7 @@ class PortableDeploymentProvidersExampleSuite(unittest.TestCase):
             if (
                 not path.is_file()
                 or "__pycache__" in path.parts
-                or path.suffix == ".pyc"
+                or path.suffix in (".pyc", ".wasm")
                 or path.name == "test_portable_deployment_providers.py"
             ):
                 continue
@@ -81,6 +81,25 @@ class PortableDeploymentProvidersExampleSuite(unittest.TestCase):
         wf_raw = (HERE / "03-fail-closed-global-pacing" / "workflow.yaml").read_text(encoding="utf-8")
         self.assertIn("pacing:", wf_raw)
         self.assertIn("requestsPerSecond: 25", wf_raw)
+
+    def test_wasm_handler_portability_onboarding_reuses_pinned_wasi_component(self) -> None:
+        import hashlib
+
+        proj = HERE / "04-wasm-handler-portability-onboarding"
+        handlers = json.loads((proj / "handlers.json").read_text(encoding="utf-8"))["handlers"]
+        self.assertEqual(len(handlers), 4)
+        for svc, spec in handlers.items():
+            wasm_file = (proj / spec["wasm"]).resolve()
+            self.assertTrue(wasm_file.is_file(), f"missing WASM component for {svc}: {wasm_file}")
+            digest = hashlib.sha256(wasm_file.read_bytes()).hexdigest()
+            self.assertEqual(digest, spec["wasmSha256"])
+
+        lambda_py = (proj / "adapters" / "aws-lambda" / "handler.py").read_text(encoding="utf-8")
+        temporal_ts = (proj / "adapters" / "temporal" / "wasm_onboarding_activities.ts").read_text(encoding="utf-8")
+        self.assertIn("@rippflow-handler-classification: ADAPTED_HANDLER_EXECUTED", lambda_py)
+        self.assertIn("@rippflow-handler-classification: ADAPTED_HANDLER_EXECUTED", temporal_ts)
+        fixtures = json.loads((proj / "fixtures.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(fixtures), 2)
 
 
 if __name__ == "__main__":
