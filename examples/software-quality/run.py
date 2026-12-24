@@ -52,7 +52,15 @@ def process(job, mode, engine, output):
                 "repo": slug,
                 **{
                     k: state[k]
-                    for k in ("status", "base", "attempt", "url", "diff", "runs")
+                    for k in (
+                        "status",
+                        "base",
+                        "attempt",
+                        "url",
+                        "diff",
+                        "runs",
+                        "scope",
+                    )
                     if k in state
                 },
             }
@@ -71,12 +79,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("job", type=Path)
     parser.add_argument("--url")
+    parser.add_argument(
+        "--audit-summary", type=Path, help="Sanitized existing advisory summary"
+    )
     parser.add_argument("--output", type=Path, help="New file for the approved patch")
     parser.add_argument("--publish", action="store_true")
     parser.add_argument("--mode", choices=["local", "cloud"], default="local")
     parser.add_argument("--engine", choices=["rippflow", "worker"], default="rippflow")
     args = parser.parse_args()
     job = json.loads(args.job.read_text())
+    if args.audit_summary:
+        job["auditSummary"] = args.audit_summary.read_text()[:3000]
     job.update(url=args.url or job["url"], publish=args.publish)
     report = execute(job, args.mode, args.engine, args.output)
     print(json.dumps(report))

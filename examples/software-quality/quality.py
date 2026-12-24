@@ -40,7 +40,7 @@ def run(*args, cwd=None, data=None, timeout=90):
     )
     if p.returncode:
         raise RuntimeError(f"{args[0]} {args[1]} exited {p.returncode}")
-    return p.stdout.strip()
+    return p.stdout.rstrip("\n")
 
 
 def repository(url):
@@ -91,6 +91,10 @@ class Pipeline:
         self.s = json.loads(self.state.read_text()) if self.state.exists() else {}
         self.sources = self.s.get("scope", job.get("sources", []))
         self.test = safe_path(job["newTest"])
+        self.branch = (
+            "quality/"
+            + hashlib.sha256((self.repo.lower() + self.test).encode()).hexdigest()[:16]
+        )
         require(
             isinstance(self.sources, list)
             and len(self.sources) <= 3
@@ -185,6 +189,17 @@ class Pipeline:
             ).split("/", 1)[1],
         )
         require(not self.file(self.test).exists(), "Test must be new")
+        if self.job.get("publish"):
+            pulls = self.api("/pulls?state=open&per_page=100")
+            require(
+                len(pulls) < 100
+                and sum(p["head"]["ref"].startswith("quality/") for p in pulls) < 3,
+                "Check open PR limit",
+            )
+            require(
+                not self.git("ls-remote", "origin", "refs/heads/" + self.branch),
+                "Existing repair branch",
+            )
         if not self.sources:
             candidates = [
                 name
@@ -221,13 +236,6 @@ class Pipeline:
             )
             code[name] = self.file(name).read_text()
         self.s["original"] = code
-        if self.job.get("publish"):
-            pulls = self.api("/pulls?state=open&per_page=100")
-            require(
-                len(pulls) < 100
-                and sum(p["head"]["ref"].startswith("quality/") for p in pulls) < 3,
-                "Check open PR limit",
-            )
         self.test_run("suite")
         self.s["status"] = "baseline passed"
 
@@ -354,13 +362,13 @@ class Pipeline:
 
     def publish(self, attempt):
         s = self.s
-        branch = (
-            "quality/"
-            + hashlib.sha256((self.repo + self.test).encode()).hexdigest()[:16]
-        )
+        branch = self.branch
         remote = self.git("ls-remote", "origin", "refs/heads/" + s["target"]).split()
         require(remote and remote[0] == s["base"], "Default branch moved")
-        self.git("commit", "-m", "Fix reproduced regression in " + self.sources[0])
+        changed = self.git(
+            "diff", "--cached", "--name-only", s["base"], "--", *self.sources
+        ).splitlines()
+        self.git("commit", "-m", "Fix reproduced regression in " + changed[0])
         head = self.git("rev-parse", "HEAD")
         # A first push must create the branch. Subsequent pushes only fast-forward.
         if "number" not in s:
@@ -373,7 +381,7 @@ class Pipeline:
         if "number" not in s:
             pr = self.api(
                 "/pulls",
-                title="Fix verified regression in " + self.sources[0],
+                title="Fix verified regression in " + changed[0],
                 draft=True,
                 head=branch,
                 base=s["target"],

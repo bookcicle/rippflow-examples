@@ -56,7 +56,7 @@ flowchart TD
 
 ## Run one repository locally
 
-1. Copy [job.example.json](job.example.json) to `job.local.json`. Set the issue, production files and a **new** test path. Omit `sources` to let the model choose up to three paths from a small repository. Omit `issue` to ask for a functional defect. An optional `auditSummary` can contain an existing, sanitized report for context. No vulnerability scans are run.
+1. Copy [job.example.json](job.example.json) to `job.local.json`. Set the issue, production files and a **new** test path. Omit `sources` to let the model choose up to three paths from a small repository. Omit `issue` to ask for a functional defect. An optional `--audit-summary report.txt` or profile field `auditSummary` can contain an existing, sanitized report for context. No vulnerability scans are run.
 2. Choose a trusted image with the repository's dependencies preinstalled. Set `suite` and `focused` to argument arrays. The latter must include the exact new test path. Both run in /src without network, Git metadata or host tokens, as an unprivileged user with a read-only checkout. Only /tmp is writable. Use a disposable worker for untrusted projects. Each test command has 40 seconds. Tests that need writable build caches must redirect them to /tmp.
 3. Set `author` and `reviewer` to distinct model IDs. Configure `AUTHOR_URL` and `REVIEW_URL` as full HTTPS Chat Completions endpoints supporting JSON responses, or local HTTP endpoints on 127.0.0.1. Supply `AUTHOR_KEY` and `REVIEW_KEY` through your environment when needed. Use approved providers. File paths, selected source, test output excerpts, audit summary and patch data can leave the machine. Model findings and review summaries can appear publicly.
 4. Configure Git credentials and commit identity. For publication, authenticate gh with push, pull request and comment access to the target. Set `QUALITY_REPOS` to a comma-separated allowlist of owner/repository names. Use only repositories authorized for these models and this worker.
@@ -80,6 +80,8 @@ The [GitHub Actions workflow](../../.github/workflows/software-quality.yml) also
 | --- | --- |
 | Variables | QUALITY_PROFILE (job JSON), QUALITY_REPOS, AUTHOR_URL, REVIEW_URL |
 | Secrets | QUALITY_GITHUB_TOKEN for the target, AUTHOR_KEY, REVIEW_KEY |
+
+For Rippflow orchestration in Actions, set the repository variable `QUALITY_RUNNER` to an isolated, ephemeral Linux runner label with Rippflow, gh, Git and Docker installed. The dispatch will use the CLI in cloud mode instead of the hosted Python driver.
 
 From the examples repository run
 

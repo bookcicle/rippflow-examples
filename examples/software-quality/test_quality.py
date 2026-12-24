@@ -167,6 +167,23 @@ class Fixture(unittest.TestCase):
         self.assertNotIn('"merge"', events)
         self.assertIn("Independent review", events)
 
+        self.server.calls.clear()
+        with self.assertRaisesRegex(ValueError, "Existing repair branch"):
+            execute(self.job, "cloud", "worker")
+        self.assertEqual(self.server.calls, [])
+
+    def test_oversized_patch(self):
+        p = Pipeline(self.root, self.job)
+        p.step("inspect_repo")
+        p.step("reproduce")
+        with patch.object(
+            Pipeline, "ask", return_value={"files": {"shop.py": "pass\n" * 101}}
+        ):
+            with self.assertRaisesRegex(ValueError, "Cumulative diff"):
+                p.step("repair")
+        self.assertFalse((self.root / "branch").exists())
+        self.assertEqual(self.server.calls, ["investigate"])
+
     def test_dry_run(self):
         self.job["publish"] = False
         out = self.root / "verified.patch"

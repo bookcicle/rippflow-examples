@@ -42,7 +42,7 @@ jobs:
     needs: integration
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment: software-quality
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.QUALITY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     concurrency:
       group: software-quality-repair
@@ -60,6 +60,7 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - name: Run one approved profile
         env:
+          ENGINE: ${{ vars.QUALITY_RUNNER && 'rippflow' || 'worker' }}
           URL: ${{ inputs.repository_url }}
           PUBLISH: ${{ inputs.publish }}
           PROFILE: ${{ vars.QUALITY_PROFILE }}
@@ -71,10 +72,11 @@ jobs:
           GH_TOKEN: ${{ secrets.QUALITY_GITHUB_TOKEN }}
         run: |
           set -eu
+          export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/quality.gitconfig"
           git config --global user.name 'Quality automation'
           git config --global user.email 'quality@users.noreply.github.com'
           gh auth setup-git
           printf '%s' "$PROFILE" > "$RUNNER_TEMP/job.json"
           args=()
           if [[ "$PUBLISH" == true ]]; then args+=(--publish); fi
-          python run.py "$RUNNER_TEMP/job.json" --url "$URL" --mode cloud --engine worker "${args[@]}"
+          python run.py "$RUNNER_TEMP/job.json" --url "$URL" --mode cloud --engine "$ENGINE" "${args[@]}"
