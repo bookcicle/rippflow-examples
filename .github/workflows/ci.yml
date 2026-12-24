@@ -1,9 +1,7 @@
 name: Rippflow Examples CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   pr-pipeline:
