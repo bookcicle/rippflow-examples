@@ -98,8 +98,84 @@ class PortableDeploymentProvidersExampleSuite(unittest.TestCase):
         temporal_ts = (proj / "adapters" / "temporal" / "wasm_onboarding_activities.ts").read_text(encoding="utf-8")
         self.assertIn("@rippflow-handler-classification: ADAPTED_HANDLER_EXECUTED", lambda_py)
         self.assertIn("@rippflow-handler-classification: ADAPTED_HANDLER_EXECUTED", temporal_ts)
+        self.assertNotIn('get("payload") or {}', lambda_py)
+        self.assertNotIn("input ?? {}", temporal_ts)
         fixtures = json.loads((proj / "fixtures.json").read_text(encoding="utf-8"))
-        self.assertGreaterEqual(len(fixtures), 2)
+        self.assertGreaterEqual(len(fixtures), 3)
+
+    def test_lambda_wasm_adapter_preserves_falsy_json_payloads_and_packaged_binary_discovery(self) -> None:
+        import importlib.util
+        import os
+        import tempfile
+        from unittest import mock
+
+        adapter_path = (
+            HERE
+            / "04-wasm-handler-portability-onboarding"
+            / "adapters"
+            / "aws-lambda"
+            / "handler.py"
+        )
+        spec = importlib.util.spec_from_file_location("wasm_lambda_adapter_mod", adapter_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        # 1. Envelope extraction must preserve falsy valid JSON values (`False`, `0`, `""`, `[]`, `None`) verbatim
+        for falsy in (False, 0, "", [], None):
+            envelope = {
+                "requestId": "req-falsy-check",
+                "service": "onboarding.provision_workspace",
+                "phase": "provision_workspace",
+                "payload": falsy,
+            }
+            self.assertIs(type(mod._extract_payload(envelope)), type(falsy))
+            self.assertEqual(mod._extract_payload(envelope), falsy)
+            self.assertIs(type(mod._extract_payload(falsy)), type(falsy))
+            self.assertEqual(mod._extract_payload(falsy), falsy)
+
+            captured_stdin = []
+
+            def fake_run(cmd, *, input=None, **kwargs):
+                captured_stdin.append((cmd, input))
+
+                class _Proc:
+                    returncode = 0
+                    stdout = json.dumps({"ok": True, "outcome": "completed", "payload": falsy})
+                    stderr = ""
+
+                return _Proc()
+
+            with mock.patch.object(mod.subprocess, "run", side_effect=fake_run):
+                returned = mod.provision_workspace_handler(envelope, None)
+            self.assertIs(type(returned), type(falsy))
+            self.assertEqual(returned, falsy)
+            self.assertEqual(json.loads(captured_stdin[0][1]), falsy)
+
+        # 2. Packaged self-contained `bin/rippflow-wasm-host` discovery works in a clean PATH-less environment
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            bin_dir = tmp_dir / "bin"
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            fake_bin = bin_dir / ("rippflow-wasm-host.exe" if os.name == "nt" else "rippflow-wasm-host")
+            fake_bin.write_bytes(b"#!/bin/sh\nexit 0\n")
+            fake_bin.chmod(0o755)
+
+            fake_wasm_dir = tmp_dir / "wasm"
+            fake_wasm_dir.mkdir(parents=True, exist_ok=True)
+            fake_wasm = fake_wasm_dir / "local_parity_handlers.wasm"
+            fake_wasm.write_bytes(b"\x00asm\x01\x00\x00\x00")
+
+            copied_handler = tmp_dir / "handler.py"
+            copied_handler.write_text(adapter_path.read_text(encoding="utf-8"), encoding="utf-8")
+            spec2 = importlib.util.spec_from_file_location("clean_pkg_mod", copied_handler)
+            assert spec2 is not None and spec2.loader is not None
+            mod2 = importlib.util.module_from_spec(spec2)
+            spec2.loader.exec_module(mod2)
+
+            with mock.patch.dict(os.environ, {"PATH": ""}, clear=True):
+                self.assertEqual(Path(mod2._resolve_wasm_host_bin()), fake_bin)
+                self.assertEqual(Path(mod2._resolve_wasm_path()), fake_wasm)
 
 
 if __name__ == "__main__":

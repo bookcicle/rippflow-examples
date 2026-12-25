@@ -30,12 +30,21 @@ function invokeWasmComponent(
   meta: TemporalActivityInvocationMeta,
 ): unknown {
   const attempt = Context.current().info.attempt;
+  const packagedWasm = path.resolve(
+    __dirname,
+    '../../wasm',
+    service.replace(/[^A-Za-z0-9]+/g, '_'),
+    'local_parity_handlers.wasm',
+  );
+  const repoWasm = path.resolve(
+    __dirname,
+    '../../../../local-parity-reference/dist/local_parity_handlers.wasm',
+  );
   const wasmAbs =
-    process.env.RIPPFLOW_WASM_ARTIFACT_PATH ||
-    path.resolve(
-      __dirname,
-      '../../../../local-parity-reference/dist/local_parity_handlers.wasm',
-    );
+    (process.env.RIPPFLOW_WASM_ARTIFACT_PATH &&
+      fs.existsSync(process.env.RIPPFLOW_WASM_ARTIFACT_PATH) &&
+      process.env.RIPPFLOW_WASM_ARTIFACT_PATH) ||
+    (fs.existsSync(packagedWasm) ? packagedWasm : repoWasm);
   const actualSha = createHash('sha256').update(fs.readFileSync(wasmAbs)).digest('hex');
   if (actualSha !== PINNED_WASM_SHA256) {
     throw ApplicationFailure.nonRetryable(
@@ -43,8 +52,20 @@ function invokeWasmComponent(
       'WasmDigestMismatchError',
     );
   }
+  const packagedHostBin = path.resolve(
+    __dirname,
+    '../../bin',
+    process.platform === 'win32' ? 'rippflow-wasm-host.exe' : 'rippflow-wasm-host',
+  );
   const hostBin =
-    process.env.RIPPFLOW_WASM_HOST_BIN || process.env.RIPPFLOW_NATIVE_BIN || 'rippflow';
+    (process.env.RIPPFLOW_WASM_HOST_BIN &&
+      fs.existsSync(process.env.RIPPFLOW_WASM_HOST_BIN) &&
+      process.env.RIPPFLOW_WASM_HOST_BIN) ||
+    (fs.existsSync(packagedHostBin) && packagedHostBin) ||
+    (process.env.RIPPFLOW_NATIVE_BIN &&
+      fs.existsSync(process.env.RIPPFLOW_NATIVE_BIN) &&
+      process.env.RIPPFLOW_NATIVE_BIN) ||
+    'rippflow-wasm-host';
   const proc = spawnSync(
     hostBin,
     [
@@ -79,16 +100,19 @@ function invokeWasmComponent(
       '--json',
     ],
     {
-      input: JSON.stringify(input ?? {}),
+      input: JSON.stringify(input === undefined ? null : input),
       encoding: 'utf8',
       timeout: 30000,
     },
   );
+  if (proc.error) {
+    throw ApplicationFailure.retryable(proc.error.message, 'WasmHostSpawnError');
+  }
   const parsed = JSON.parse((proc.stdout || '{}').trim());
   if (parsed.ok) {
     return {
       __rippflowOutcome: parsed.outcome || 'completed',
-      payload: parsed.payload !== undefined ? parsed.payload : input,
+      payload: 'payload' in parsed ? parsed.payload : input,
     };
   }
   if (parsed.retryable) {

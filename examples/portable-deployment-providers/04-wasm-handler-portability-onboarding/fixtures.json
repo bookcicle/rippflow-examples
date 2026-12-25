@@ -19,5 +19,16 @@
       "status": "CUSTOMER_ACTIVE",
       "welcomeDispatched": true
     }
+  },
+  {
+    "name": "kyc_failure_routes_to_saga_compensation",
+    "input": {
+      "customerId": "cust-2026-03",
+      "kycVerificationFails": true
+    },
+    "expectedOutput": {
+      "status": "COMPENSATED_AND_ABORTED",
+      "workspaceRolledBack": true
+    }
   }
 ]

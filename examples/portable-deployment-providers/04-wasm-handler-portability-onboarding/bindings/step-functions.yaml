@@ -6,7 +6,7 @@ handlers:
     runtime: python3.12
     sourceDir: ../adapters/aws-lambda
     handler: handler.provision_workspace_handler
-    architecture: arm64
+    architecture: x86_64
     memoryMb: 256
     timeoutSecs: 30
     adaptation:
@@ -23,7 +23,7 @@ handlers:
     runtime: python3.12
     sourceDir: ../adapters/aws-lambda
     handler: handler.verify_kyc_handler
-    architecture: arm64
+    architecture: x86_64
     memoryMb: 256
     timeoutSecs: 60
     adaptation:
@@ -40,7 +40,7 @@ handlers:
     runtime: python3.12
     sourceDir: ../adapters/aws-lambda
     handler: handler.compensate_workspace_handler
-    architecture: arm64
+    architecture: x86_64
     memoryMb: 256
     timeoutSecs: 30
     adaptation:
@@ -57,7 +57,7 @@ handlers:
     runtime: python3.12
     sourceDir: ../adapters/aws-lambda
     handler: handler.activate_account_handler
-    architecture: arm64
+    architecture: x86_64
     memoryMb: 256
     timeoutSecs: 30
     adaptation:

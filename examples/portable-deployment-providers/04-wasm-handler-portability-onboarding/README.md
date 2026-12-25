@@ -33,4 +33,10 @@ rippflow providers handlers verify workflow.yaml --target temporal --fixtures fi
 # 4. Run cross-provider differential parity (positive path + transient retry recovery)
 rippflow providers parity workflow.yaml --handlers handlers.json --input '{"customerId":"cust-2026-01"}' --json
 rippflow providers parity workflow.yaml --handlers handlers.json --input '{"customerId":"cust-2026-02","simulateTransientFailurePhase":"provision_workspace"}' --json
+
+# 5. Export self-contained Temporal Worker container & AWS Step Functions Lambda .zip deployment bundles
+rippflow export workflow.yaml --target temporal --bindings bindings/temporal.yaml --iac docker --ci github --output ./exported-temporal
+node ./exported-temporal/scripts/verify-production-readiness.js --require-linux-wasm-host
+rippflow export workflow.yaml --target step-functions --bindings bindings/step-functions.yaml --iac cloudformation --ci github --output ./exported-step-functions
+python3 ./exported-step-functions/scripts/verify-production-readiness.py --require-lambda-packages
 ```
