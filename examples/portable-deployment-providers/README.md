@@ -34,6 +34,8 @@ This directory demonstrates how a single Rippflow installation and MCP configura
    - For native Amazon States Language (`*.asl.json`) Mode B examples, see [`../portable-step-functions/09-native-asl-progressive-portability/`](../portable-step-functions/09-native-asl-progressive-portability).
 3. [`03-fail-closed-global-pacing/`](./03-fail-closed-global-pacing) — **Fail-Closed Unsupported Capability Guard:**
    - Uses Rippflow's distributed `controls.pacing` (`requestsPerSecond`, `burst`). Validates natively for Rippflow, and fails closed with exact source-level diagnostics (`SFN_GLOBAL_PACING_UNSUPPORTED` on Step Functions and `TEMPORAL_PACING_UNSUPPORTED` on Temporal) rather than silently discarding pacing guarantees.
+4. [`04-wasm-handler-portability-onboarding/`](./04-wasm-handler-portability-onboarding) — **Agent-Assisted WASI 0.2 WASM Handler Portability:**
+   - Reuses the unmodified WASI 0.2 (`rippflow:handler@1.0.0`) `local_parity_handlers.wasm` artifact across native Rippflow (`ORIGINAL_HANDLER_EXECUTED`), AWS Lambda hosting adapters (`ADAPTED_HANDLER_EXECUTED`), and Temporal TypeScript Activity wrappers (`ADAPTED_HANDLER_EXECUTED`), verified against independent `fixtures.json` scenarios with anti-false-positive parity and `UNRESOLVED_PLACEHOLDER_HANDLER_BLOCKED` production gates.
 
 ## Quick Verification
 

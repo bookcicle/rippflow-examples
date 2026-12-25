@@ -1,0 +1,34 @@
+[
+  {
+    "name": "positive_customer_activation",
+    "input": {
+      "customerId": "cust-2026-01"
+    },
+    "expectedOutput": {
+      "status": "CUSTOMER_ACTIVE",
+      "welcomeDispatched": true
+    }
+  },
+  {
+    "name": "transient_http_429_retry_recovery_on_provision",
+    "input": {
+      "customerId": "cust-2026-02",
+      "simulateTransientFailurePhase": "provision_workspace"
+    },
+    "expectedOutput": {
+      "status": "CUSTOMER_ACTIVE",
+      "welcomeDispatched": true
+    }
+  },
+  {
+    "name": "kyc_failure_routes_to_saga_compensation",
+    "input": {
+      "customerId": "cust-2026-03",
+      "kycVerificationFails": true
+    },
+    "expectedOutput": {
+      "status": "COMPENSATED_AND_ABORTED",
+      "workspaceRolledBack": true
+    }
+  }
+]
