@@ -1,0 +1,20 @@
+name: flash-drive-local-to-cloud-exchange
+version: "1.0.0"
+default_group: python-standard
+phases:
+  preflight_artifact:
+    requires: []
+    service: flash_drive.exchange.preflight
+    scope: root
+    mode: sync_lambda
+  process_artifact:
+    requires: [preflight_artifact]
+    service: flash_drive.exchange.process
+    scope: fan_in_all
+    mode: sync_lambda
+  publish_summary:
+    requires: [process_artifact]
+    service: flash_drive.exchange.publish
+    scope: fan_in_all
+    terminal: true
+    mode: sync_lambda

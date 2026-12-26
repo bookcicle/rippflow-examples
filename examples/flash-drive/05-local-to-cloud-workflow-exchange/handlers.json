@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "handlers": {
+    "flash_drive.exchange.preflight": {
+      "command": ["python3", "handlers/exchange_handler.py"],
+      "timeoutSeconds": 30
+    },
+    "flash_drive.exchange.process": {
+      "command": ["python3", "handlers/exchange_handler.py"],
+      "timeoutSeconds": 30
+    },
+    "flash_drive.exchange.publish": {
+      "command": ["python3", "handlers/exchange_handler.py"],
+      "timeoutSeconds": 30
+    }
+  }
+}
