@@ -60,6 +60,7 @@ Times are setup estimates. Start with local validation before connecting live se
 | [Research with a budget](../examples/async-research-agent/README.md) | Plan → research → publish | CLI · simulated research · 10–20 min |
 | [Process sensor readings](../examples/edge-native/README.md) | Build → validate → run | Rust · Cargo · 10–20 min |
 | [Reconcile statements](../examples/fintech-reconciliation/README.md) | Read → reconcile → retry one statement | Python 3 · simulated statements · 10–20 min |
+| [Exchange artifacts with Flash Drive](../examples/flash-drive/README.md) | Publish artifact → share compact flash:// URI → verify SHA-256 on retrieve | Python 3, optional Rippflow CLI · 10 min |
 | [Control tool access](../examples/governed-tools/README.md) | Read → approve writes → limit research | Dev or test CLI · preview tools · 10–20 min |
 | [Wait for external work](../examples/local-async-tools/README.md) | Build → two reviews → finish | Python 3 · 10–20 min |
 | [Process video segments](../examples/media/README.md) | Split → check loudness → assemble | Python 3 · simulated media · 10–20 min |

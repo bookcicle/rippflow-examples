@@ -1,0 +1,6 @@
+{
+  "changeId": "chg-2026-042",
+  "profileId": "dev-pipeline",
+  "repository": "checkout-service",
+  "targetBranch": "main"
+}

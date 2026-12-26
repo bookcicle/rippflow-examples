@@ -1,0 +1,30 @@
+{
+  "name": "flash-drive-multi-agent-review",
+  "version": "1.0.0",
+  "default_group": "python-standard",
+  "phases": {
+    "build_patch": {
+      "requires": [],
+      "service": "flash_drive.pipeline.build",
+      "scope": "root",
+      "mode": "sync_lambda"
+    },
+    "review_patch": {
+      "requires": [
+        "build_patch"
+      ],
+      "service": "flash_drive.pipeline.review",
+      "scope": "fan_in_all",
+      "mode": "sync_lambda"
+    },
+    "package_release_summary": {
+      "requires": [
+        "review_patch"
+      ],
+      "service": "flash_drive.pipeline.release",
+      "scope": "fan_in_all",
+      "terminal": true,
+      "mode": "sync_lambda"
+    }
+  }
+}
