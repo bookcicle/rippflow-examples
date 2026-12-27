@@ -129,6 +129,25 @@ class FlashDriveExamplesSuite(unittest.TestCase):
         self.assertEqual(s06["symlinkBlocked"], "FLASH_DRIVE_UNSAFE_ARCHIVE_LINK")
         self.assertEqual(s06["overwriteBlocked"], "FLASH_DRIVE_OVERWRITE_BLOCKED")
 
+    def test_cloudfront_origin_allowlist_uses_canonical_lane_subdomains(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import flash_drive_demo_lib as fd
+
+        for valid in (
+            "https://storage.dev.rippflow.com/dl/objects/fd_0123456789abcdef",
+            "https://storage.test.rippflow.com/dl/objects/fd_0123456789abcdef",
+            "https://storage.rippflow.com/dl/objects/fd_0123456789abcdef",
+        ):
+            fd.assert_cloudfront_transfer_url(valid)
+
+        for invalid in (
+            "https://dev.storage.rippflow.com/dl/objects/fd_0123456789abcdef",
+            "https://test.storage.rippflow.com/dl/objects/fd_0123456789abcdef",
+            "https://rippflow-bucket.s3.us-east-1.amazonaws.com/object",
+        ):
+            with self.assertRaises(fd.FlashDriveError):
+                fd.assert_cloudfront_transfer_url(invalid)
+
 
 if __name__ == "__main__":
     unittest.main()

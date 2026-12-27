@@ -40,7 +40,8 @@ RETENTION_DAYS = 12
 RETENTION_SECONDS = 1_036_800         # 12 * 86_400
 
 CLOUDFRONT_PRODUCTION_ORIGIN = "https://storage.rippflow.com"
-CLOUDFRONT_DEV_ORIGIN = "https://dev.storage.rippflow.com"
+CLOUDFRONT_DEV_ORIGIN = "https://storage.dev.rippflow.com"
+CLOUDFRONT_TEST_ORIGIN = "https://storage.test.rippflow.com"
 
 # Default sensitive-material and build/dependency cache exclusions (Section 12).
 DEFAULT_SENSITIVE_AND_CACHE_EXCLUDES: tuple[str, ...] = (
@@ -198,7 +199,7 @@ def assert_cloudfront_transfer_url(url: str, *, allowed_loopback_origin: str | N
             f"Direct Amazon S3 endpoint {host!r} is forbidden; use CloudFront storage.rippflow.com.",
         )
     origin = f"{parsed.scheme}://{parsed.netloc}"
-    allowed = {CLOUDFRONT_PRODUCTION_ORIGIN, CLOUDFRONT_DEV_ORIGIN}
+    allowed = {CLOUDFRONT_PRODUCTION_ORIGIN, CLOUDFRONT_DEV_ORIGIN, CLOUDFRONT_TEST_ORIGIN}
     if allowed_loopback_origin:
         allowed.add(allowed_loopback_origin)
     if origin not in allowed:
