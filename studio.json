@@ -42,6 +42,12 @@
         "examples/fintech-reconciliation"
       ],
       [
+        "Exchange artifacts with Flash Drive",
+        "AI, Async work, Cloud, Desktop, Governance",
+        "Intermediate",
+        "examples/flash-drive"
+      ],
+      [
         "Control tool access",
         "Governance, Human review, AI",
         "Intermediate",

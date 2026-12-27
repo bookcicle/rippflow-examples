@@ -1,0 +1,8 @@
+{
+  "jobId": "job-byoc-2026-001",
+  "deploymentMode": "byoc",
+  "records": [
+    { "sku": "alpha", "qty": 4 },
+    { "sku": "beta", "qty": 6 }
+  ]
+}

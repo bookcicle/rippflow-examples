@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "handlers": {
+    "flash_drive.pipeline.build": {
+      "command": ["python3", "handlers/pipeline_handler.py"],
+      "timeoutSeconds": 30
+    },
+    "flash_drive.pipeline.review": {
+      "command": ["python3", "handlers/pipeline_handler.py"],
+      "timeoutSeconds": 30
+    },
+    "flash_drive.pipeline.release": {
+      "command": ["python3", "handlers/pipeline_handler.py"],
+      "timeoutSeconds": 30
+    }
+  }
+}

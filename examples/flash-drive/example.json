@@ -1,0 +1,19 @@
+{
+  "title": "Exchange artifacts with Flash Drive",
+  "capabilities": [
+    "AI",
+    "Async work",
+    "Cloud",
+    "Desktop",
+    "Governance"
+  ],
+  "difficulty": "Intermediate",
+  "setup": "10 min",
+  "requirements": "Python 3, optional Rippflow CLI",
+  "access": "Local offline & CloudFront preview",
+  "flow": "Publish artifact → share compact flash:// URI → verify SHA-256 on retrieve",
+  "result": "Verify six Flash Drive handoff, workflow, and safe directory packaging scenarios",
+  "customize": "Switch --mode simulated and --mode cli or add custom --exclude patterns",
+  "next": "portable-deployment-providers",
+  "command": "python3 -m unittest discover -s examples/flash-drive -p 'test_*.py' -v"
+}

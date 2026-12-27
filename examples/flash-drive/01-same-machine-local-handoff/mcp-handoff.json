@@ -1,0 +1,31 @@
+{
+  "scenario": "01-same-machine-local-handoff",
+  "invariant": "MCP messages exchange compact flash://v1/... URIs only; never inline binary payloads or base64 blobs.",
+  "uploadCall": {
+    "tool": "rippflow_flash_drive_upload",
+    "arguments": {
+      "path": "./build-output",
+      "provider": "local",
+      "package": true,
+      "profile": "dev-local",
+      "agentId": "neon"
+    }
+  },
+  "handoffEnvelope": {
+    "fromAgent": "neon",
+    "toAgent": "astra",
+    "artifactUri": "flash://v1/local/dev-local/fd_0123456789abcdef0123456789abcdef",
+    "provider": "local",
+    "cloudBytesUsed": 0
+  },
+  "downloadCall": {
+    "tool": "rippflow_flash_drive_download",
+    "arguments": {
+      "uri": "flash://v1/local/dev-local/fd_0123456789abcdef0123456789abcdef",
+      "destination": "./astra-checkout",
+      "extract": true,
+      "profile": "dev-local",
+      "agentId": "astra"
+    }
+  }
+}
